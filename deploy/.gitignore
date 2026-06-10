@@ -1,0 +1,4 @@
+hostinger.env
+*.local
+last-action-token.txt
+*.log

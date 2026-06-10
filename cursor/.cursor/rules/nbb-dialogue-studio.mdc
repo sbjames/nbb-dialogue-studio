@@ -1,0 +1,17 @@
+---
+description: NBB Dialogue Studio project rules
+alwaysApply: true
+---
+
+# NBB Dialogue Studio Rules
+
+- Hostinger shared hosting compatible: PHP + MySQL only.
+- No Composer, no Node, no framework, no build step.
+- Use PDO prepared statements for every SQL query.
+- Never create an endpoint that accepts raw SQL.
+- Keep GPT context packets compact: thin, normal, deep.
+- Generate in GPT chat first; save only accepted material.
+- Keep database saves additive unless a user-facing confirmation is added.
+- If API schema changes, update `gpt/ACTIONS_OPENAPI.yaml` and `tests/openapi_static_test.py`.
+- If database schema changes, update `app/sql/schema.sql`, Repository methods, and docs.
+- Run `bash scripts/test_all.sh` before considering the project done.

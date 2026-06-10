@@ -1,0 +1,474 @@
+openapi: 3.1.0
+info:
+  title: NBB Dialogue Studio Actions
+  version: 1.0.0
+  description: >
+    Custom GPT Actions for a PHP/MySQL musical writing control panel. The GPT reads compact writing packets,
+    previews pressure/dialogue recipes against the active scene, and saves accepted dialogue/canon updates only when requested.
+servers:
+  - url: https://nnb.choirbuddy.com
+    description: Hostinger deployment, no trailing slash.
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: token
+  schemas:
+    DialogueLine:
+      type: object
+      additionalProperties: false
+      properties:
+        speaker:
+          type: string
+          description: Character name.
+        line:
+          type: string
+          description: Spoken dialogue line.
+        body:
+          type: string
+          description: Alternate field for spoken dialogue line.
+        stage_direction:
+          type: string
+        locked:
+          type: boolean
+        beat:
+          type: string
+        pressure_shift:
+          type: string
+        status_shift:
+          type: string
+        evidence_used:
+          type: string
+      required:
+        - speaker
+        - line
+    RecipePreview:
+      type: object
+      additionalProperties: true
+      properties:
+        recipe_id:
+          type: integer
+        recipe_slug:
+          type: string
+        label:
+          type: string
+        fit_label:
+          type: string
+          enum: [Very strong, Strong, Medium, Weak, Very weak]
+        fit_score:
+          type: integer
+          minimum: 1
+          maximum: 100
+        tailored_beats:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        pressure_path:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        sample_exchange:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                $ref: '#/components/schemas/DialogueLine'
+        best_use:
+          type: string
+        risk:
+          type: string
+        risk_notes:
+          type: string
+        song_potential:
+          type: string
+security:
+  - BearerAuth: []
+paths:
+  /api/ping.php:
+    get:
+      operationId: pingDialogueStudio
+      summary: Test whether the PHP site and action authentication work.
+      responses:
+        '200':
+          description: Health check response.
+  /api/diagnostics.php:
+    get:
+      operationId: getDialogueStudioDiagnostics
+      summary: Get database and content diagnostics.
+      responses:
+        '200':
+          description: Diagnostic summary.
+  /api/get-current-writing-packet.php:
+    get:
+      operationId: getCurrentWritingPacket
+      summary: Get a compact writing packet for the currently active scene.
+      description: Use this automatically for most writing requests. Use mode=thin for simple exchanges, normal for recipe previews, deep for continuity or structure checks.
+      parameters:
+        - in: query
+          name: mode
+          schema:
+            type: string
+            enum: [thin, normal, deep]
+            default: thin
+          required: false
+      responses:
+        '200':
+          description: Writing packet.
+  /api/get-writing-packet.php:
+    get:
+      operationId: getWritingPacketBySceneId
+      summary: Get a compact writing packet for a specific scene.
+      parameters:
+        - in: query
+          name: scene_id
+          required: true
+          schema:
+            type: integer
+        - in: query
+          name: mode
+          schema:
+            type: string
+            enum: [thin, normal, deep]
+            default: thin
+      responses:
+        '200':
+          description: Writing packet.
+  /api/get-recipes.php:
+    get:
+      operationId: listActiveRecipes
+      summary: List all active pressure/dialogue recipes.
+      description: Use for Recipe Lens previews if the current writing packet did not include enough recipe detail.
+      responses:
+        '200':
+          description: Recipe list.
+  /api/get-recipe.php:
+    get:
+      operationId: getRecipeDetail
+      summary: Get one recipe by slug or id.
+      parameters:
+        - in: query
+          name: recipe_slug
+          schema:
+            type: string
+          required: false
+        - in: query
+          name: id
+          schema:
+            type: integer
+          required: false
+      responses:
+        '200':
+          description: Recipe detail.
+  /api/get-recipe-previews.php:
+    get:
+      operationId: getSavedRecipePreviews
+      summary: Get saved recipe previews for a scene.
+      parameters:
+        - in: query
+          name: scene_id
+          schema:
+            type: integer
+          required: false
+          description: Defaults to active scene.
+      responses:
+        '200':
+          description: Saved previews.
+  /api/save-dialogue-version.php:
+    post:
+      operationId: saveDialogueVersion
+      summary: Save an accepted generated dialogue version.
+      description: Additive save. Use only after the user asks to save, keep, store, or accept the dialogue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scene_id:
+                  type: integer
+                  description: Defaults to active scene if omitted.
+                recipe_id:
+                  type: integer
+                recipe_slug:
+                  type: string
+                label:
+                  type: string
+                version_label:
+                  type: string
+                notes:
+                  type: string
+                source_prompt:
+                  type: string
+                make_current:
+                  type: boolean
+                  default: true
+                lines:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DialogueLine'
+              required:
+                - lines
+      responses:
+        '200':
+          description: Saved dialogue id.
+  /api/save-recipe-previews.php:
+    post:
+      operationId: saveRecipePreviews
+      summary: Save tailored recipe previews for a scene.
+      description: Use after showing Recipe Lens previews and receiving user permission to save them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scene_id:
+                  type: integer
+                previews:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/RecipePreview'
+              required:
+                - previews
+      responses:
+        '200':
+          description: Saved preview ids.
+  /api/save-canon-item.php:
+    post:
+      operationId: saveCanonItem
+      summary: Save a canon variable or implication.
+      description: Use only when the user explicitly asks to save/canonise a fact or chooses active/experimental/deprecated/locked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                entity_type:
+                  type: string
+                entity_id:
+                  type: integer
+                entity_name:
+                  type: string
+                key:
+                  type: string
+                item_key:
+                  type: string
+                value:
+                  type: string
+                item_value:
+                  type: string
+                status:
+                  type: string
+                  enum: [active, experimental, deprecated, locked, scene_specific, arc_future, contradiction]
+                scene_id:
+                  type: integer
+                source_label:
+                  type: string
+                priority:
+                  type: integer
+                  minimum: 1
+                  maximum: 9
+              required:
+                - key
+                - value
+      responses:
+        '200':
+          description: Saved canon item id.
+  /api/save-text-blob.php:
+    post:
+      operationId: saveTextBlob
+      summary: Save a flexible living-bible text item.
+      description: Use for callbacks, pressure debts, song triggers, banned patterns, image references, timeline notes, motifs, or design notes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                type:
+                  type: string
+                item_type:
+                  type: string
+                title:
+                  type: string
+                body:
+                  type: string
+                status:
+                  type: string
+                  enum: [active, experimental, deprecated, locked, scene_specific, arc_future, contradiction]
+                tags:
+                  type: string
+                scene_id:
+                  type: integer
+                character_id:
+                  type: integer
+                source_label:
+                  type: string
+              required:
+                - title
+                - body
+      responses:
+        '200':
+          description: Saved context item id.
+  /api/save-line-lock.php:
+    post:
+      operationId: saveLineLock
+      summary: Lock or unlock a single dialogue line.
+      description: Use only when the user explicitly asks to lock/unlock a line.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                line_id:
+                  type: integer
+                locked:
+                  type: boolean
+              required:
+                - line_id
+                - locked
+      responses:
+        '200':
+          description: Line lock state.
+  /api/upsert-character.php:
+    post:
+      operationId: upsertCharacter
+      summary: Create or update a character profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                slug:
+                  type: string
+                archetype:
+                  type: string
+                core_identity:
+                  type: string
+                current_want:
+                  type: string
+                current_fear:
+                  type: string
+                current_state:
+                  type: string
+                arc_notes:
+                  type: string
+                voice_notes:
+                  type: string
+                do_not_write:
+                  type: string
+                status:
+                  type: string
+              required:
+                - name
+      responses:
+        '200':
+          description: Character row.
+  /api/upsert-scene.php:
+    post:
+      operationId: upsertScene
+      summary: Create or update a scene.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                title:
+                  type: string
+                slug:
+                  type: string
+                act_number:
+                  type: integer
+                scene_number:
+                  type: number
+                location:
+                  type: string
+                summary:
+                  type: string
+                pressure:
+                  type: string
+                emotional_core:
+                  type: string
+                public_witnesses:
+                  type: string
+                evidence_object:
+                  type: string
+                deadline:
+                  type: string
+                exit_state:
+                  type: string
+                song_trigger:
+                  type: string
+                status:
+                  type: string
+                make_active:
+                  type: boolean
+              required:
+                - title
+      responses:
+        '200':
+          description: Scene row.
+  /api/upsert-recipe.php:
+    post:
+      operationId: upsertRecipe
+      summary: Create or update a pressure/dialogue recipe.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                title:
+                  type: string
+                slug:
+                  type: string
+                category:
+                  type: string
+                summary:
+                  type: string
+                abstract_beats:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+                pressure_type:
+                  type: string
+                fit_notes:
+                  type: string
+                risk_notes:
+                  type: string
+                is_active:
+                  type: boolean
+              required:
+                - title
+      responses:
+        '200':
+          description: Recipe row.
