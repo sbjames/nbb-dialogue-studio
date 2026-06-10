@@ -29,12 +29,17 @@ unset($_SESSION['flash_error']);
 
 function selected($a, $b): string { return (string)$a === (string)$b ? 'selected' : ''; }
 function checked($value): string { return $value ? 'checked' : ''; }
+function is_stage_direction_speaker(string $speaker): bool {
+    return in_array(strtolower(trim($speaker)), ['stage direction', 'stage directions'], true);
+}
 function speaker_options(array $characters, string $selectedSpeaker = ''): string {
     $html = '';
     $found = false;
     if (!$characters) {
         $selectedSpeaker = $selectedSpeaker !== '' ? $selectedSpeaker : 'Unknown';
-        return '<option value="' . h($selectedSpeaker) . '" selected>' . h($selectedSpeaker) . '</option>';
+        $stageSelected = is_stage_direction_speaker($selectedSpeaker);
+        $unknownOption = $stageSelected ? '' : '<option value="' . h($selectedSpeaker) . '" selected>' . h($selectedSpeaker) . '</option>';
+        return $unknownOption . '<option value="Stage Directions" ' . ($stageSelected ? 'selected' : '') . '>Stage Directions</option>';
     }
     foreach ($characters as $character) {
         $name = (string)$character['name'];
@@ -43,6 +48,12 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
             $found = true;
         }
         $html .= '<option value="' . h($name) . '" ' . ($isSelected ? 'selected' : '') . '>' . h($name) . '</option>';
+    }
+    if (!$found && is_stage_direction_speaker($selectedSpeaker)) {
+        $found = true;
+    }
+    if (!array_filter($characters, fn($character) => strcasecmp((string)$character['name'], 'Stage Directions') === 0)) {
+        $html .= '<option value="Stage Directions" ' . (is_stage_direction_speaker($selectedSpeaker) ? 'selected' : '') . '>Stage Directions</option>';
     }
     if ($selectedSpeaker !== '' && !$found) {
         $html = '<option value="' . h($selectedSpeaker) . '" selected>' . h($selectedSpeaker) . '</option>' . $html;
@@ -183,7 +194,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
             </label>
             <div class="dialogue-editor script-page" data-dialogue-editor>
               <?php foreach (($latest['lines'] ?? []) as $index => $line): ?>
-                <div class="script-line" data-dialogue-row>
+                <div class="script-line<?= is_stage_direction_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row>
                   <input type="hidden" name="lines[<?= (int)$index ?>][id]" value="<?= (int)$line['id'] ?>">
                   <input type="hidden" name="lines[<?= (int)$index ?>][delete]" value="0" data-delete-input>
                   <input type="hidden" name="lines[<?= (int)$index ?>][stage_direction]" value="<?= h($line['stage_direction']) ?>">

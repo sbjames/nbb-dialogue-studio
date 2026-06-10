@@ -34,10 +34,25 @@
       textarea.style.height = 'auto';
       textarea.style.height = `${textarea.scrollHeight}px`;
     }
+    function isStageDirectionSpeaker(value) {
+      const normalized = String(value || '').trim().toLowerCase();
+      return normalized === 'stage direction' || normalized === 'stage directions';
+    }
+    function updateStageDirectionState(row) {
+      if (!row) return;
+      const select = row.querySelector('.script-speaker-select');
+      row.classList.toggle('is-stage-direction', isStageDirectionSpeaker(select ? select.value : ''));
+    }
     dialogueEditor.querySelectorAll('.script-line-text').forEach(autoSizeTextarea);
+    dialogueEditor.querySelectorAll('[data-dialogue-row]').forEach(updateStageDirectionState);
     dialogueEditor.addEventListener('input', (event) => {
       if (event.target.matches('.script-line-text')) {
         autoSizeTextarea(event.target);
+      }
+    });
+    dialogueEditor.addEventListener('change', (event) => {
+      if (event.target.matches('.script-speaker-select')) {
+        updateStageDirectionState(event.target.closest('[data-dialogue-row]'));
       }
     });
     function buildDialogueLine() {
@@ -63,6 +78,7 @@
       } else {
         dialogueEditor.append(row);
       }
+      updateStageDirectionState(row);
       focusDialogueLine(row);
     }
     addDialogueLineButton.addEventListener('click', () => addDialogueLine('end'));

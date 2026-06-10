@@ -71,6 +71,10 @@ textarea { resize: vertical; }
 .script-line { position:relative; display:grid; grid-template-columns: 178px minmax(0, 1fr); gap:.55rem; align-items:start; padding:.1rem .25rem; border-radius:5px; }
 .script-line:hover, .script-line:focus-within { background:rgba(140,107,79,.07); }
 .script-line.is-deleted { display:none; }
+.script-line.is-stage-direction .script-text-field { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:start; gap:.08rem; }
+.script-line.is-stage-direction .script-text-field::before { content:"["; font-family:Georgia, "Times New Roman", serif; font-size:.92rem; line-height:1.5; color:var(--muted); padding-top:.16rem; }
+.script-line.is-stage-direction .script-text-field::after { content:"]"; font-family:Georgia, "Times New Roman", serif; font-size:.92rem; line-height:1.5; color:var(--muted); padding-top:.16rem; }
+.script-line.is-stage-direction .script-line-text { font-style:italic; color:#4f4841; }
 .script-speaker-cell { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:.24rem; align-items:center; min-width:0; }
 .script-text-cell { display:grid; grid-template-columns:minmax(0, 1fr) 18px; gap:.3rem; align-items:start; min-width:0; }
 .script-speaker-field, .script-text-field { display:block; min-width:0; }

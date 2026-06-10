@@ -514,7 +514,7 @@ final class Repository
         $insert = db()->prepare('INSERT INTO dialogue_lines (dialogue_version_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $order = 1;
         foreach ($lines as $line) {
-            $speaker = trim((string)($line['speaker'] ?? 'Unknown'));
+            $speaker = self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown'));
             $body = trim((string)($line['line'] ?? $line['body'] ?? ''));
             if ($body === '') {
                 continue;
@@ -535,6 +535,17 @@ final class Repository
             $order++;
         }
         return $versionId;
+    }
+
+    private static function normalizeDialogueSpeaker(string $speaker): string
+    {
+        $speaker = trim($speaker) ?: 'Unknown';
+        $normalized = strtolower(preg_replace('/[^a-z0-9]+/i', ' ', $speaker) ?? $speaker);
+        $normalized = trim(preg_replace('/\s+/', ' ', $normalized) ?? $normalized);
+        if (in_array($normalized, ['stage direction', 'stage directions', 'stage', 'direction', 'directions'], true)) {
+            return 'Stage Directions';
+        }
+        return $speaker;
     }
 
     public static function saveRecipePreview(int $sceneId, array $preview): int
