@@ -79,3 +79,43 @@ Do not use A/B placeholders. Rewrite the previews using actual names, object, cu
 ```
 
 The GPT instructions already say this, but this prompt forces correction.
+
+## Local app will not start
+
+Run:
+
+```bash
+scripts/local_start.sh
+```
+
+Then check:
+
+```text
+.local-dev/logs/php.log
+.local-dev/logs/mysql.log
+```
+
+The local app uses:
+
+```text
+App: http://127.0.0.1:47071
+MySQL: 127.0.0.1:47072
+```
+
+If another process is using one of those ports, stop it or override `APP_PORT` / `DB_PORT` when starting the script.
+
+## Local data looks stale
+
+Pull the live Hostinger database into the local database:
+
+```bash
+scripts/local_pull_live_data.sh
+```
+
+The script replaces only the local database and then restores the local URL, login, and Action token.
+
+## Stop local services
+
+```bash
+scripts/local_stop.sh
+```

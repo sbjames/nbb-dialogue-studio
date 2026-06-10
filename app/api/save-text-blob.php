@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../src/bootstrap.php';
 require_action_auth();
+Repository::ensureRevisionTables();
 $data = read_json_body();
 $title = trim((string)($data['title'] ?? ''));
 $body = trim((string)($data['body'] ?? ''));
@@ -19,4 +20,6 @@ $stmt->execute([
     isset($data['character_id']) ? (int)$data['character_id'] : null,
     (string)($data['source_label'] ?? 'gpt'),
 ]);
-json_response(['ok' => true, 'context_item_id' => (int)db()->lastInsertId(), 'status' => $status]);
+$id = (int)db()->lastInsertId();
+Repository::logRevision('context_items', $id, 'create', null, Repository::snapshotRecord('context_items', $id), 'gpt', 'save-text-blob');
+json_response(['ok' => true, 'context_item_id' => $id, 'status' => $status]);

@@ -23,4 +23,72 @@
       }
     });
   });
+
+  const dialogueEditor = document.querySelector('[data-dialogue-editor]');
+  const addDialogueLineButton = document.querySelector('[data-add-dialogue-line]');
+  const dialogueLineTemplate = document.getElementById('dialogue-line-template');
+  if (dialogueEditor && addDialogueLineButton && dialogueLineTemplate) {
+    let nextDialogueIndex = dialogueEditor.querySelectorAll('[data-dialogue-row]').length;
+    function autoSizeTextarea(textarea) {
+      if (!textarea) return;
+      textarea.style.height = 'auto';
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    }
+    dialogueEditor.querySelectorAll('.script-line-text').forEach(autoSizeTextarea);
+    dialogueEditor.addEventListener('input', (event) => {
+      if (event.target.matches('.script-line-text')) {
+        autoSizeTextarea(event.target);
+      }
+    });
+    function buildDialogueLine() {
+      const html = dialogueLineTemplate.innerHTML.replaceAll('__INDEX__', String(nextDialogueIndex));
+      nextDialogueIndex += 1;
+      const template = document.createElement('template');
+      template.innerHTML = html.trim();
+      return template.content.firstElementChild;
+    }
+    function focusDialogueLine(row) {
+      const textarea = row ? row.querySelector('textarea') : null;
+      if (textarea) {
+        autoSizeTextarea(textarea);
+        textarea.focus();
+      }
+    }
+    function addDialogueLine(position, anchor) {
+      const row = buildDialogueLine();
+      if (anchor && position === 'above') {
+        anchor.before(row);
+      } else if (anchor && position === 'below') {
+        anchor.after(row);
+      } else {
+        dialogueEditor.append(row);
+      }
+      focusDialogueLine(row);
+    }
+    addDialogueLineButton.addEventListener('click', () => addDialogueLine('end'));
+    dialogueEditor.addEventListener('click', (event) => {
+      const addButton = event.target.closest('[data-add-dialogue-row]');
+      if (addButton) {
+        const row = addButton.closest('[data-dialogue-row]');
+        addDialogueLine(addButton.getAttribute('data-add-dialogue-row'), row);
+        return;
+      }
+      const deleteButton = event.target.closest('[data-delete-dialogue-row]');
+      if (deleteButton) {
+        const row = deleteButton.closest('[data-dialogue-row]');
+        if (!row) return;
+        const idInput = row.querySelector('input[name$="[id]"]');
+        const deleteInput = row.querySelector('[data-delete-input]');
+        if (idInput && idInput.value !== 'new' && deleteInput) {
+          deleteInput.value = '1';
+          row.classList.add('is-deleted');
+        } else {
+          row.remove();
+        }
+      }
+    });
+    if (nextDialogueIndex === 0) {
+      addDialogueLine('end');
+    }
+  }
 })();

@@ -1,0 +1,3 @@
+.local-dev/
+app/private/config.local.php
+app/private/SECRETS_DO_NOT_SHARE.txt

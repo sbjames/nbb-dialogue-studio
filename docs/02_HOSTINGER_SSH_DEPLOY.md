@@ -133,6 +133,20 @@ Run:
 bash scripts/deploy_hostinger_ssh.sh deploy/hostinger.env
 ```
 
+For this repository's configured production domain, prefer:
+
+```bash
+bash scripts/deploy_nnb_choirbuddy.sh
+```
+
+That wrapper validates that `deploy/hostinger.env` points at `https://nnb.choirbuddy.com` before deploying.
+
+To verify the target without changing production:
+
+```bash
+DRY_RUN=1 bash scripts/deploy_nnb_choirbuddy.sh
+```
+
 The script should print something like:
 
 ```text
@@ -194,6 +208,12 @@ After you edit files in Cursor, run:
 
 ```bash
 bash scripts/deploy_hostinger_ssh.sh deploy/hostinger.env
+```
+
+For `nnb.choirbuddy.com`, run:
+
+```bash
+bash scripts/deploy_nnb_choirbuddy.sh
 ```
 
 The script backs up the current remote site before replacing files. It preserves:

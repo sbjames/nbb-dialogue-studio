@@ -3,6 +3,166 @@ declare(strict_types=1);
 
 final class Repository
 {
+    private const REVISION_COLUMNS = [
+        'characters' => ['slug', 'name', 'archetype', 'core_identity', 'current_want', 'current_fear', 'current_state', 'arc_notes', 'voice_notes', 'do_not_write', 'status'],
+        'scenes' => ['slug', 'title', 'act_number', 'scene_number', 'location', 'summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger', 'active_rule_set_id', 'status'],
+        'scene_characters' => ['scene_id', 'character_id', 'role_label', 'scene_want', 'tactic', 'leverage_notes', 'risk_notes', 'current_state'],
+        'recipes' => ['slug', 'title', 'category', 'summary', 'abstract_beats_json', 'pressure_type', 'fit_notes', 'risk_notes', 'is_active'],
+        'rule_sets' => ['slug', 'title', 'rules_text', 'status', 'is_active'],
+        'canon_items' => ['entity_type', 'entity_id', 'entity_name', 'item_key', 'item_value', 'status', 'scene_id', 'source_label', 'priority'],
+        'context_items' => ['item_type', 'title', 'body', 'status', 'tags', 'scene_id', 'character_id', 'source_label'],
+        'recipe_previews' => ['scene_id', 'recipe_id', 'recipe_slug', 'label', 'fit_label', 'fit_score', 'tailored_beats', 'pressure_path', 'sample_exchange', 'best_use', 'risk_notes', 'song_potential', 'created_by'],
+    ];
+
+    public static function ensureRevisionTables(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS change_batches (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                label VARCHAR(190) NOT NULL,
+                created_by VARCHAR(80) NOT NULL DEFAULT "user",
+                source_label VARCHAR(190) NULL,
+                notes LONGTEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_change_batches_created (created_at),
+                INDEX idx_change_batches_actor (created_by)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS record_revisions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                batch_id INT NULL,
+                entity_table VARCHAR(80) NOT NULL,
+                entity_id INT NOT NULL,
+                entity_label VARCHAR(190) NULL,
+                action VARCHAR(40) NOT NULL DEFAULT "update",
+                old_snapshot LONGTEXT NULL,
+                new_snapshot LONGTEXT NULL,
+                created_by VARCHAR(80) NOT NULL DEFAULT "user",
+                source_label VARCHAR(190) NULL,
+                notes LONGTEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_record_revisions_entity (entity_table, entity_id, created_at),
+                INDEX idx_record_revisions_created (created_at),
+                INDEX idx_record_revisions_batch (batch_id),
+                CONSTRAINT fk_record_revisions_batch FOREIGN KEY (batch_id) REFERENCES change_batches(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        $ensured = true;
+    }
+
+    public static function createChangeBatch(string $label, string $createdBy = 'user', ?string $sourceLabel = null, ?string $notes = null): int
+    {
+        self::ensureRevisionTables();
+        $stmt = db()->prepare('INSERT INTO change_batches (label, created_by, source_label, notes) VALUES (?, ?, ?, ?)');
+        $stmt->execute([$label, $createdBy, $sourceLabel, $notes]);
+        return (int)db()->lastInsertId();
+    }
+
+    public static function snapshotRecord(string $table, int $id): ?array
+    {
+        self::assertRevisionTable($table);
+        $record = row('SELECT * FROM ' . $table . ' WHERE id = ?', [$id]);
+        return $record ? self::restorableSnapshot($table, $record) : null;
+    }
+
+    public static function logRevision(string $table, int $id, string $action, ?array $oldSnapshot, ?array $newSnapshot, string $createdBy = 'user', ?string $sourceLabel = null, ?int $batchId = null, ?string $notes = null): ?int
+    {
+        self::ensureRevisionTables();
+        self::assertRevisionTable($table);
+        $oldSnapshot = $oldSnapshot ? self::restorableSnapshot($table, $oldSnapshot) : null;
+        $newSnapshot = $newSnapshot ? self::restorableSnapshot($table, $newSnapshot) : null;
+        if ($oldSnapshot !== null && $newSnapshot !== null && self::canonicalJson($oldSnapshot) === self::canonicalJson($newSnapshot)) {
+            return null;
+        }
+        $label = self::revisionLabel($table, $newSnapshot ?: $oldSnapshot);
+        $stmt = db()->prepare(
+            'INSERT INTO record_revisions (batch_id, entity_table, entity_id, entity_label, action, old_snapshot, new_snapshot, created_by, source_label, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $batchId,
+            $table,
+            $id,
+            $label,
+            $action,
+            $oldSnapshot !== null ? self::canonicalJson($oldSnapshot) : null,
+            $newSnapshot !== null ? self::canonicalJson($newSnapshot) : null,
+            $createdBy,
+            $sourceLabel,
+            $notes,
+        ]);
+        return (int)db()->lastInsertId();
+    }
+
+    public static function recentRecordRevisions(int $limit = 80): array
+    {
+        self::ensureRevisionTables();
+        return rows(
+            'SELECT rr.*, cb.label AS batch_label
+             FROM record_revisions rr
+             LEFT JOIN change_batches cb ON cb.id = rr.batch_id
+             ORDER BY rr.created_at DESC, rr.id DESC
+             LIMIT ' . (int)$limit
+        );
+    }
+
+    public static function getRecordRevision(int $revisionId): ?array
+    {
+        self::ensureRevisionTables();
+        return row('SELECT * FROM record_revisions WHERE id = ?', [$revisionId]);
+    }
+
+    public static function restoreRevision(int $revisionId, string $createdBy = 'web-ui', ?string $notes = null): int
+    {
+        $revision = self::getRecordRevision($revisionId);
+        if (!$revision) {
+            throw new RuntimeException('Revision not found.');
+        }
+        $table = (string)$revision['entity_table'];
+        self::assertRevisionTable($table);
+        $snapshot = json_decode((string)$revision['new_snapshot'], true);
+        if (!is_array($snapshot) || !$snapshot) {
+            throw new RuntimeException('This revision does not have a restorable snapshot.');
+        }
+        $id = (int)$revision['entity_id'];
+        $before = self::snapshotRecord($table, $id);
+        $columns = self::REVISION_COLUMNS[$table];
+        $values = [];
+        foreach ($columns as $column) {
+            $values[$column] = $snapshot[$column] ?? null;
+        }
+        $batchId = self::createChangeBatch('Restored ' . self::revisionLabel($table, $snapshot), $createdBy, 'restore', $notes);
+        $deactivatedRules = [];
+        if ($table === 'rule_sets' && !empty($values['is_active'])) {
+            foreach (rows('SELECT id FROM rule_sets WHERE is_active = 1 AND id <> ?', [$id]) as $rule) {
+                $ruleId = (int)$rule['id'];
+                $deactivatedRules[$ruleId] = self::snapshotRecord('rule_sets', $ruleId);
+            }
+            execute_sql('UPDATE rule_sets SET is_active = 0 WHERE id <> ?', [$id]);
+        }
+
+        if ($before) {
+            $set = implode(', ', array_map(fn($column) => $column . ' = ?', array_keys($values)));
+            execute_sql('UPDATE ' . $table . ' SET ' . $set . ' WHERE id = ?', array_merge(array_values($values), [$id]));
+        } else {
+            $insertColumns = array_merge(['id'], array_keys($values));
+            $placeholders = implode(', ', array_fill(0, count($insertColumns), '?'));
+            execute_sql('INSERT INTO ' . $table . ' (' . implode(', ', $insertColumns) . ') VALUES (' . $placeholders . ')', array_merge([$id], array_values($values)));
+        }
+
+        foreach ($deactivatedRules as $ruleId => $ruleBefore) {
+            self::logRevision('rule_sets', $ruleId, 'update', $ruleBefore, self::snapshotRecord('rule_sets', $ruleId), $createdBy, 'restore', $batchId, 'Made inactive by restored active rule set.');
+        }
+        $after = self::snapshotRecord($table, $id);
+        self::logRevision($table, $id, 'restore', $before, $after, $createdBy, 'restore', $batchId, 'Restored from revision #' . $revisionId);
+        return $id;
+    }
+
     public static function getAllScenes(): array
     {
         return rows('SELECT * FROM scenes ORDER BY COALESCE(act_number, 99), COALESCE(scene_number, 999), title');
@@ -402,7 +562,9 @@ final class Repository
             (string)($preview['song_potential'] ?? ''),
             (string)($preview['created_by'] ?? 'gpt'),
         ]);
-        return (int)db()->lastInsertId();
+        $id = (int)db()->lastInsertId();
+        self::logRevision('recipe_previews', $id, 'create', null, self::snapshotRecord('recipe_previews', $id), (string)($preview['created_by'] ?? 'gpt'), 'save-recipe-preview');
+        return $id;
     }
 
     private static function jsonOrText(mixed $value): ?string
@@ -414,5 +576,43 @@ final class Repository
             return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         }
         return (string)$value;
+    }
+
+    private static function assertRevisionTable(string $table): void
+    {
+        if (!array_key_exists($table, self::REVISION_COLUMNS)) {
+            throw new RuntimeException('Revision history is not enabled for table: ' . $table);
+        }
+    }
+
+    private static function restorableSnapshot(string $table, array $record): array
+    {
+        self::assertRevisionTable($table);
+        $snapshot = [];
+        foreach (self::REVISION_COLUMNS[$table] as $column) {
+            $snapshot[$column] = $record[$column] ?? null;
+        }
+        return $snapshot;
+    }
+
+    private static function canonicalJson(array $value): string
+    {
+        return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) ?: '{}';
+    }
+
+    private static function revisionLabel(string $table, ?array $snapshot): string
+    {
+        if (!$snapshot) {
+            return $table;
+        }
+        foreach (['title', 'name', 'label', 'slug', 'item_key'] as $key) {
+            if (!empty($snapshot[$key])) {
+                return (string)$snapshot[$key];
+            }
+        }
+        if ($table === 'scene_characters') {
+            return 'Scene ' . (string)($snapshot['scene_id'] ?? '?') . ' / Character ' . (string)($snapshot['character_id'] ?? '?');
+        }
+        return $table;
     }
 }

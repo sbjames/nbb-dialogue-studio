@@ -7,6 +7,7 @@
 | Hostinger database password | Installer, then `private/config.local.php` |
 | Admin password | Installer only; stored as hash in database |
 | Action Bearer token | Custom GPT Action auth field |
+| Local dev database password | `.local-dev/local.env` and generated local app config only |
 
 ## Never put these in public chat or screenshots
 
@@ -14,6 +15,19 @@
 - Action Bearer token.
 - `private/config.local.php` contents.
 - `private/SECRETS_DO_NOT_SHARE.txt` contents.
+- `.local-dev/local.env`.
+- `deploy/hostinger.env`.
+
+## Local development secrets
+
+The local development scripts generate:
+
+```text
+.local-dev/
+app/private/config.local.php
+```
+
+These are ignored by git. They are for the MacBook local app only. The local scripts may pull live data into the local database, but they reapply the local-only login, local base URL, and local Action token after import.
 
 ## Endpoint protection
 

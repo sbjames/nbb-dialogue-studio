@@ -5,6 +5,7 @@ if (!is_installed()) {
     exit;
 }
 require_admin();
+Repository::ensureRevisionTables();
 
 $scenes = Repository::getAllScenes();
 $characters = Repository::getAllCharacters();
@@ -12,6 +13,7 @@ $recipes = Repository::getAllRecipes(false);
 $ruleSets = Repository::getRuleSets();
 $contextItems = Repository::allContextItems(80);
 $recentVersions = Repository::recentDialogueVersions(20);
+$recentRevisions = Repository::recentRecordRevisions(80);
 $activeSceneId = Repository::getCurrentSceneId();
 $activeScene = $activeSceneId ? Repository::findScene($activeSceneId) : ($scenes[0] ?? null);
 if ($activeScene && !$activeSceneId) {
@@ -27,6 +29,26 @@ unset($_SESSION['flash_error']);
 
 function selected($a, $b): string { return (string)$a === (string)$b ? 'selected' : ''; }
 function checked($value): string { return $value ? 'checked' : ''; }
+function speaker_options(array $characters, string $selectedSpeaker = ''): string {
+    $html = '';
+    $found = false;
+    if (!$characters) {
+        $selectedSpeaker = $selectedSpeaker !== '' ? $selectedSpeaker : 'Unknown';
+        return '<option value="' . h($selectedSpeaker) . '" selected>' . h($selectedSpeaker) . '</option>';
+    }
+    foreach ($characters as $character) {
+        $name = (string)$character['name'];
+        $isSelected = $selectedSpeaker !== '' && strcasecmp($name, $selectedSpeaker) === 0;
+        if ($isSelected) {
+            $found = true;
+        }
+        $html .= '<option value="' . h($name) . '" ' . ($isSelected ? 'selected' : '') . '>' . h($name) . '</option>';
+    }
+    if ($selectedSpeaker !== '' && !$found) {
+        $html = '<option value="' . h($selectedSpeaker) . '" selected>' . h($selectedSpeaker) . '</option>' . $html;
+    }
+    return $html;
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -55,6 +77,7 @@ function checked($value): string { return $value ? 'checked' : ''; }
       <a href="#bible">Living Bible</a>
       <a href="#recipes">Recipes</a>
       <a href="#rules">Rules</a>
+      <a href="#history">History</a>
       <a href="#setup">GPT Setup</a>
     </nav>
     <a class="logout" href="logout.php">Log out</a>
@@ -147,28 +170,119 @@ function checked($value): string { return $value ? 'checked' : ''; }
           <button class="btn primary">Save dialogue version</button>
         </form>
 
-        <div class="stacked-card">
+        <div class="stacked-card script-editor-card">
           <h3>Current dialogue for active scene</h3>
-          <?php if ($latest): ?>
-            <form method="post" action="admin-api.php">
-              <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
-              <input type="hidden" name="action" value="save_line_locks">
-              <input type="hidden" name="version_id" value="<?= (int)$latest['version']['id'] ?>">
-              <p class="muted">Version: <?= h($latest['version']['label']) ?></p>
-              <div class="line-list">
-                <?php foreach ($latest['lines'] as $line): ?>
-                  <label class="line-row">
-                    <input type="checkbox" name="locked[]" value="<?= (int)$line['id'] ?>" <?= checked($line['is_locked']) ?>>
-                    <span class="speaker"><?= h($line['speaker']) ?></span>
-                    <span><?= h($line['body']) ?></span>
+          <form method="post" action="admin-api.php" class="dialogue-edit-form">
+            <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+            <input type="hidden" name="action" value="save_dialogue_edits">
+            <input type="hidden" name="scene_id" value="<?= (int)$activeSceneId ?>">
+            <input type="hidden" name="version_id" value="<?= $latest ? (int)$latest['version']['id'] : 0 ?>">
+            <p class="muted">Version: <?= $latest ? h($latest['version']['label']) : 'No current version yet' ?></p>
+            <label>New version label
+              <input name="label" placeholder="Manual edit <?= h(date('Y-m-d H:i')) ?>">
+            </label>
+            <div class="dialogue-editor script-page" data-dialogue-editor>
+              <?php foreach (($latest['lines'] ?? []) as $index => $line): ?>
+                <div class="script-line" data-dialogue-row>
+                  <input type="hidden" name="lines[<?= (int)$index ?>][id]" value="<?= (int)$line['id'] ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][delete]" value="0" data-delete-input>
+                  <input type="hidden" name="lines[<?= (int)$index ?>][stage_direction]" value="<?= h($line['stage_direction']) ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][beat_label]" value="<?= h($line['beat_label']) ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][pressure_shift]" value="<?= h($line['pressure_shift']) ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][status_shift]" value="<?= h($line['status_shift']) ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][evidence_used]" value="<?= h($line['evidence_used']) ?>">
+                  <div class="script-speaker-cell">
+                    <label class="script-speaker-field">
+                      <span class="sr-only">Speaker</span>
+                      <select class="script-speaker-select" name="lines[<?= (int)$index ?>][speaker]" aria-label="Speaker">
+                        <?= speaker_options($characters, (string)$line['speaker']) ?>
+                      </select>
+                    </label>
+                    <div class="script-line-controls" aria-label="Line actions">
+                      <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                      <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                      <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                    </div>
+                  </div>
+                  <div class="script-text-cell">
+                    <label class="script-text-field">
+                      <span class="sr-only">Line</span>
+                      <textarea class="script-line-text" name="lines[<?= (int)$index ?>][body]" rows="1" aria-label="Line"><?= h($line['body']) ?></textarea>
+                    </label>
+                    <label class="script-lock" title="Keep this line locked">
+                      <input type="checkbox" name="lines[<?= (int)$index ?>][locked]" value="1" <?= checked($line['is_locked']) ?>>
+                      <span class="sr-only">Locked</span>
+                    </label>
+                  </div>
+                </div>
+              <?php endforeach; ?>
+              <?php if (!$latest): ?>
+                <div class="script-line" data-dialogue-row>
+                  <input type="hidden" name="lines[0][id]" value="new">
+                  <input type="hidden" name="lines[0][delete]" value="0" data-delete-input>
+                  <div class="script-speaker-cell">
+                    <label class="script-speaker-field">
+                      <span class="sr-only">Speaker</span>
+                      <select class="script-speaker-select" name="lines[0][speaker]" aria-label="Speaker">
+                        <?= speaker_options($characters) ?>
+                      </select>
+                    </label>
+                    <div class="script-line-controls" aria-label="Line actions">
+                      <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                      <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                      <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                    </div>
+                  </div>
+                  <div class="script-text-cell">
+                    <label class="script-text-field">
+                      <span class="sr-only">Line</span>
+                      <textarea class="script-line-text" name="lines[0][body]" rows="1" aria-label="Line"></textarea>
+                    </label>
+                    <label class="script-lock" title="Keep this line locked">
+                      <input type="checkbox" name="lines[0][locked]" value="1">
+                      <span class="sr-only">Locked</span>
+                    </label>
+                  </div>
+                </div>
+              <?php endif; ?>
+            </div>
+            <?php if (!$latest): ?>
+              <div class="empty-state">No dialogue version saved for this scene yet. Add lines below, then save.</div>
+            <?php endif; ?>
+            <template id="dialogue-line-template">
+              <div class="script-line" data-dialogue-row>
+                <input type="hidden" name="lines[__INDEX__][id]" value="new">
+                <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>
+                <div class="script-speaker-cell">
+                  <label class="script-speaker-field">
+                    <span class="sr-only">Speaker</span>
+                    <select class="script-speaker-select" name="lines[__INDEX__][speaker]" aria-label="Speaker">
+                      <?= speaker_options($characters) ?>
+                    </select>
                   </label>
-                <?php endforeach; ?>
+                  <div class="script-line-controls" aria-label="Line actions">
+                    <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                    <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                    <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                  </div>
+                </div>
+                <div class="script-text-cell">
+                  <label class="script-text-field">
+                    <span class="sr-only">Line</span>
+                    <textarea class="script-line-text" name="lines[__INDEX__][body]" rows="1" aria-label="Line"></textarea>
+                  </label>
+                  <label class="script-lock" title="Keep this line locked">
+                    <input type="checkbox" name="lines[__INDEX__][locked]" value="1">
+                    <span class="sr-only">Locked</span>
+                  </label>
+                </div>
               </div>
-              <button class="btn">Save locks</button>
-            </form>
-          <?php else: ?>
-            <div class="empty-state">No dialogue version saved for this scene yet.</div>
-          <?php endif; ?>
+            </template>
+            <div class="dialogue-actions">
+              <button class="btn subtle" type="button" data-add-dialogue-line>Add line at end</button>
+              <button class="btn primary">Save edited dialogue</button>
+            </div>
+          </form>
         </div>
       </div>
     </section>
@@ -341,6 +455,52 @@ function checked($value): string { return $value ? 'checked' : ''; }
             <details class="item-detail" <?= $rules['is_active'] ? 'open' : '' ?>><summary><strong><?= h($rules['title']) ?></strong> <span class="badge"><?= $rules['is_active'] ? 'active' : h($rules['status']) ?></span></summary><pre><?= h($rules['rules_text']) ?></pre></details>
           <?php endforeach; ?>
         </div>
+      </div>
+    </section>
+
+    <section id="history" class="panel">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Every non-dialogue change</p>
+          <h2>Version History</h2>
+          <p>Dialogue keeps its own draft versions. This log tracks scenes, characters, recipes, rules, canon, context, recipe previews, and scene-character state.</p>
+        </div>
+      </div>
+      <div class="history-list">
+        <?php foreach ($recentRevisions as $revision): ?>
+          <article class="history-item">
+            <div class="history-meta">
+              <span class="badge"><?= h($revision['action']) ?></span>
+              <strong><?= h($revision['entity_label'] ?: $revision['entity_table']) ?></strong>
+              <span class="muted"><?= h($revision['entity_table']) ?> #<?= (int)$revision['entity_id'] ?></span>
+              <span class="muted"><?= h($revision['created_at']) ?> by <?= h($revision['created_by']) ?></span>
+              <?php if ($revision['batch_label']): ?><span class="muted"><?= h($revision['batch_label']) ?></span><?php endif; ?>
+            </div>
+            <div class="history-actions">
+              <?php if ($revision['new_snapshot']): ?>
+                <form method="post" action="admin-api.php" onsubmit="return confirm('Restore this saved version into the live app? The restore itself will be logged as a new revision.');">
+                  <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+                  <input type="hidden" name="action" value="restore_revision">
+                  <input type="hidden" name="revision_id" value="<?= (int)$revision['id'] ?>">
+                  <button class="btn">Restore this version</button>
+                </form>
+              <?php endif; ?>
+            </div>
+            <details>
+              <summary>Show saved version</summary>
+              <pre><?= h($revision['new_snapshot'] ?: 'No saved snapshot.') ?></pre>
+            </details>
+            <?php if ($revision['old_snapshot']): ?>
+              <details>
+                <summary>Show previous version</summary>
+                <pre><?= h($revision['old_snapshot']) ?></pre>
+              </details>
+            <?php endif; ?>
+          </article>
+        <?php endforeach; ?>
+        <?php if (!$recentRevisions): ?>
+          <div class="empty-state">No non-dialogue revisions yet. New GPT and web UI saves will appear here.</div>
+        <?php endif; ?>
       </div>
     </section>
 

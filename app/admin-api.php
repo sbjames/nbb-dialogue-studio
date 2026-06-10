@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/src/bootstrap.php';
 require_admin();
+Repository::ensureRevisionTables();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: index.php');
@@ -23,6 +24,7 @@ try {
 
         case 'save_scene':
             $id = (int)($_POST['id'] ?? 0);
+            $before = $id > 0 ? Repository::snapshotRecord('scenes', $id) : null;
             $title = trim((string)($_POST['title'] ?? ''));
             if ($title === '') { throw new RuntimeException('Scene title is required.'); }
             $slug = trim((string)($_POST['slug'] ?? '')) ?: slugify($title);
@@ -46,12 +48,15 @@ try {
                 execute_sql('UPDATE scenes SET slug=?, title=?, act_number=?, scene_number=?, location=?, summary=?, pressure=?, emotional_core=?, public_witnesses=?, evidence_object=?, deadline=?, exit_state=?, song_trigger=?, status=? WHERE id=?', array_merge($params, [$id]));
             } else {
                 execute_sql('INSERT INTO scenes (slug, title, act_number, scene_number, location, summary, pressure, emotional_core, public_witnesses, evidence_object, deadline, exit_state, song_trigger, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', $params);
+                $id = (int)db()->lastInsertId();
             }
+            Repository::logRevision('scenes', $id, $before ? 'update' : 'create', $before, Repository::snapshotRecord('scenes', $id), 'web-ui', 'admin-api');
             $redirect .= '#scenes';
             break;
 
         case 'save_character':
             $id = (int)($_POST['id'] ?? 0);
+            $before = $id > 0 ? Repository::snapshotRecord('characters', $id) : null;
             $name = trim((string)($_POST['name'] ?? ''));
             if ($name === '') { throw new RuntimeException('Character name is required.'); }
             $slug = trim((string)($_POST['slug'] ?? '')) ?: slugify($name);
@@ -72,7 +77,9 @@ try {
                 execute_sql('UPDATE characters SET slug=?, name=?, archetype=?, core_identity=?, current_want=?, current_fear=?, current_state=?, arc_notes=?, voice_notes=?, do_not_write=?, status=? WHERE id=?', array_merge($params, [$id]));
             } else {
                 execute_sql('INSERT INTO characters (slug, name, archetype, core_identity, current_want, current_fear, current_state, arc_notes, voice_notes, do_not_write, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)', $params);
+                $id = (int)db()->lastInsertId();
             }
+            Repository::logRevision('characters', $id, $before ? 'update' : 'create', $before, Repository::snapshotRecord('characters', $id), 'web-ui', 'admin-api');
             $redirect .= '#characters';
             break;
 
@@ -80,6 +87,9 @@ try {
             $sceneId = (int)($_POST['scene_id'] ?? 0);
             $characterId = (int)($_POST['character_id'] ?? 0);
             if ($sceneId <= 0 || $characterId <= 0) { throw new RuntimeException('Scene and character are required.'); }
+            $existing = row('SELECT id FROM scene_characters WHERE scene_id = ? AND character_id = ?', [$sceneId, $characterId]);
+            $sceneCharacterId = $existing ? (int)$existing['id'] : 0;
+            $before = $sceneCharacterId > 0 ? Repository::snapshotRecord('scene_characters', $sceneCharacterId) : null;
             execute_sql(
                 'INSERT INTO scene_characters (scene_id, character_id, role_label, scene_want, tactic, leverage_notes, risk_notes, current_state) VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE role_label=VALUES(role_label), scene_want=VALUES(scene_want), tactic=VALUES(tactic), leverage_notes=VALUES(leverage_notes), risk_notes=VALUES(risk_notes), current_state=VALUES(current_state)',
                 [
@@ -93,11 +103,19 @@ try {
                     trim((string)($_POST['current_state'] ?? '')),
                 ]
             );
+            if ($sceneCharacterId <= 0) {
+                $created = row('SELECT id FROM scene_characters WHERE scene_id = ? AND character_id = ?', [$sceneId, $characterId]);
+                $sceneCharacterId = $created ? (int)$created['id'] : 0;
+            }
+            if ($sceneCharacterId > 0) {
+                Repository::logRevision('scene_characters', $sceneCharacterId, $before ? 'update' : 'create', $before, Repository::snapshotRecord('scene_characters', $sceneCharacterId), 'web-ui', 'admin-api');
+            }
             $redirect .= '#scenes';
             break;
 
         case 'save_recipe':
             $id = (int)($_POST['id'] ?? 0);
+            $before = $id > 0 ? Repository::snapshotRecord('recipes', $id) : null;
             $title = trim((string)($_POST['title'] ?? ''));
             if ($title === '') { throw new RuntimeException('Recipe title is required.'); }
             $slug = trim((string)($_POST['slug'] ?? '')) ?: slugify($title);
@@ -118,7 +136,9 @@ try {
                 execute_sql('UPDATE recipes SET slug=?, title=?, category=?, summary=?, abstract_beats_json=?, pressure_type=?, fit_notes=?, risk_notes=?, is_active=? WHERE id=?', array_merge($params, [$id]));
             } else {
                 execute_sql('INSERT INTO recipes (slug, title, category, summary, abstract_beats_json, pressure_type, fit_notes, risk_notes, is_active) VALUES (?,?,?,?,?,?,?,?,?)', $params);
+                $id = (int)db()->lastInsertId();
             }
+            Repository::logRevision('recipes', $id, $before ? 'update' : 'create', $before, Repository::snapshotRecord('recipes', $id), 'web-ui', 'admin-api');
             $redirect .= '#recipes';
             break;
 
@@ -128,8 +148,19 @@ try {
             if ($title === '' || $rules === '') { throw new RuntimeException('Rule set title and rules are required.'); }
             $slug = trim((string)($_POST['slug'] ?? '')) ?: slugify($title);
             $makeActive = !empty($_POST['is_active']);
+            $batchId = Repository::createChangeBatch('Rule set save: ' . $title, 'web-ui', 'admin-api');
+            $previousActiveRules = $makeActive ? rows('SELECT id FROM rule_sets WHERE is_active = 1') : [];
+            $previousSnapshots = [];
+            foreach ($previousActiveRules as $rule) {
+                $previousSnapshots[(int)$rule['id']] = Repository::snapshotRecord('rule_sets', (int)$rule['id']);
+            }
             if ($makeActive) { execute_sql('UPDATE rule_sets SET is_active = 0'); }
+            foreach ($previousSnapshots as $ruleId => $snapshot) {
+                Repository::logRevision('rule_sets', $ruleId, 'update', $snapshot, Repository::snapshotRecord('rule_sets', $ruleId), 'web-ui', 'admin-api', $batchId, 'Made inactive by new active rule set.');
+            }
             execute_sql('INSERT INTO rule_sets (slug, title, rules_text, status, is_active) VALUES (?,?,?,?,?)', [$slug, $title, $rules, trim((string)($_POST['status'] ?? 'active')), $makeActive ? 1 : 0]);
+            $id = (int)db()->lastInsertId();
+            Repository::logRevision('rule_sets', $id, 'create', null, Repository::snapshotRecord('rule_sets', $id), 'web-ui', 'admin-api', $batchId);
             $redirect .= '#rules';
             break;
 
@@ -150,6 +181,8 @@ try {
                     'web-ui',
                 ]
             );
+            $id = (int)db()->lastInsertId();
+            Repository::logRevision('context_items', $id, 'create', null, Repository::snapshotRecord('context_items', $id), 'web-ui', 'admin-api');
             $redirect .= '#bible';
             break;
 
@@ -170,6 +203,8 @@ try {
                     (int)($_POST['priority'] ?? 5),
                 ]
             );
+            $id = (int)db()->lastInsertId();
+            Repository::logRevision('canon_items', $id, 'create', null, Repository::snapshotRecord('canon_items', $id), 'web-ui', 'admin-api');
             $redirect .= '#bible';
             break;
 
@@ -182,6 +217,47 @@ try {
             $parsed = Repository::parseDialogueText($dialogueText);
             if (!$parsed) { throw new RuntimeException('No dialogue lines found. Use SPEAKER: line format.'); }
             Repository::saveDialogueVersion($sceneId, $recipe ? (int)$recipe['id'] : null, $label, $parsed, 'user', trim((string)($_POST['notes'] ?? '')), true);
+            $redirect .= '#dialogue';
+            break;
+
+        case 'save_dialogue_edits':
+            $sceneId = (int)($_POST['scene_id'] ?? 0);
+            if ($sceneId <= 0) { throw new RuntimeException('Scene is required.'); }
+            $versionId = (int)($_POST['version_id'] ?? 0);
+            $sourceVersion = $versionId > 0 ? Repository::getVersionWithLines($versionId) : null;
+            if ($sourceVersion && (int)$sourceVersion['scene_id'] !== $sceneId) {
+                throw new RuntimeException('Dialogue version does not belong to this scene.');
+            }
+            $recipeId = $sourceVersion && $sourceVersion['recipe_id'] !== null ? (int)$sourceVersion['recipe_id'] : null;
+            $postedLines = $_POST['lines'] ?? [];
+            if (!is_array($postedLines)) { $postedLines = []; }
+            $lines = [];
+            $order = 1;
+            foreach ($postedLines as $postedLine) {
+                if (!is_array($postedLine) || !empty($postedLine['delete'])) {
+                    continue;
+                }
+                $body = trim((string)($postedLine['body'] ?? ''));
+                if ($body === '') {
+                    continue;
+                }
+                $speaker = trim((string)($postedLine['speaker'] ?? 'Unknown')) ?: 'Unknown';
+                $lines[] = [
+                    'order' => $order,
+                    'speaker' => $speaker,
+                    'line' => $body,
+                    'locked' => !empty($postedLine['locked']),
+                    'stage_direction' => $postedLine['stage_direction'] ?? null,
+                    'beat_label' => $postedLine['beat_label'] ?? null,
+                    'pressure_shift' => $postedLine['pressure_shift'] ?? null,
+                    'status_shift' => $postedLine['status_shift'] ?? null,
+                    'evidence_used' => $postedLine['evidence_used'] ?? null,
+                ];
+                $order++;
+            }
+            $label = trim((string)($_POST['label'] ?? '')) ?: 'Manual edit ' . date('Y-m-d H:i');
+            $notes = $sourceVersion ? 'Edited in web UI from version #' . $versionId . ' (' . $sourceVersion['label'] . ').' : 'Created in web UI dialogue editor.';
+            Repository::saveDialogueVersion($sceneId, $recipeId, $label, $lines, 'user', $notes, true);
             $redirect .= '#dialogue';
             break;
 
@@ -203,6 +279,13 @@ try {
             $name = trim((string)($_POST['site_name'] ?? ''));
             if ($name !== '') { set_setting('site_name', $name); }
             $redirect .= '#setup';
+            break;
+
+        case 'restore_revision':
+            $revisionId = (int)($_POST['revision_id'] ?? 0);
+            if ($revisionId <= 0) { throw new RuntimeException('Revision is required.'); }
+            Repository::restoreRevision($revisionId, 'web-ui', trim((string)($_POST['notes'] ?? '')));
+            $redirect .= '#history';
             break;
 
         default:

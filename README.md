@@ -22,7 +22,7 @@ This system keeps your musical context low while letting the GPT write dynamical
 | `docs/` | Step-by-step setup and usage instructions. |
 | `docs/img/` | UI mockup images. |
 | `cursor/` | Cursor rules and agent instructions. |
-| `scripts/` | Test scripts. |
+| `scripts/` | Test, local development, live-data sync, and deployment scripts. |
 | `tests/` | Static tests. |
 | `dist/hostinger_upload.zip` | Upload this archive to Hostinger `public_html`. |
 
@@ -39,3 +39,13 @@ This system keeps your musical context low while letting the GPT write dynamical
 ## SSH deployment
 
 Use `docs/02_HOSTINGER_SSH_DEPLOY.md` and `scripts/deploy_hostinger_ssh.sh` for no-manual-upload deployment to Hostinger shared hosting.
+
+For this project domain, use:
+
+```bash
+bash scripts/deploy_nnb_choirbuddy.sh
+```
+
+## Local UI development
+
+Use `docs/09_LOCAL_DEV.md` for the MacBook local environment. It starts a project-local MySQL server on `127.0.0.1:47072`, starts the PHP app on `http://127.0.0.1:47071`, and can pull the live Hostinger database into the local database for UI work.

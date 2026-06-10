@@ -6,6 +6,12 @@ All endpoints under `/api/` require:
 Authorization: Bearer YOUR_ACTION_TOKEN
 ```
 
+## Stability rule
+
+These Custom GPT Actions are stable contracts. Do not change existing endpoint paths, operation IDs, authentication, accepted request fields, response meaning, or writing-packet shape unless the user explicitly asks for a GPT Action contract change.
+
+Internal app features such as history, rollback, UI screens, revision tables, and logging must not block the GPT from reading the same live information through the existing read endpoints.
+
 ## Read endpoints
 
 - `GET /api/ping.php`

@@ -1,0 +1,35 @@
+# Codex Agent Rules
+
+These rules apply to all coding work in this repository.
+
+## Non-Negotiable GPT Action Invariant
+
+The Custom GPT Actions are a stable contract. Do not change existing `/api/` endpoint paths, operation IDs, authentication behavior, accepted request fields, response meaning, or writing-packet shape unless the user explicitly asks for a GPT Action contract change.
+
+The Custom GPT must always be able to access the same live information through the existing Action endpoints, especially:
+
+- `GET /api/get-current-writing-packet.php`
+- `GET /api/get-writing-packet.php`
+
+Internal app features such as UI history, rollback, logging, migrations, revision tables, or admin screens must not block, rename, reshape, or otherwise interfere with those GPT reads.
+
+Internal implementation may add logging, snapshots, or version-control mechanisms only if the current GPT Action contract keeps working exactly as before.
+
+## Project Constraints
+
+- Hostinger shared hosting compatible: PHP + MySQL only.
+- No Composer packages.
+- No Node build step.
+- No framework.
+- Use PDO prepared statements for every SQL query.
+- Never expose a raw SQL endpoint to GPT.
+- Keep database saves additive unless a user-facing confirmation is added.
+- Keep `app/sql/schema.sql` Hostinger-safe: no `CREATE DATABASE`, `DROP DATABASE`, `GRANT`, `DEFINER`, `TRIGGER`, or `PROCEDURE`.
+
+## Completion Check
+
+Before considering coding work complete, run:
+
+```bash
+bash scripts/test_all.sh
+```

@@ -206,3 +206,33 @@ CREATE TABLE IF NOT EXISTS recipe_previews (
   CONSTRAINT fk_recipe_previews_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
   CONSTRAINT fk_recipe_previews_recipe FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS change_batches (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  label VARCHAR(190) NOT NULL,
+  created_by VARCHAR(80) NOT NULL DEFAULT 'user',
+  source_label VARCHAR(190) NULL,
+  notes LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_change_batches_created (created_at),
+  INDEX idx_change_batches_actor (created_by)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS record_revisions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  batch_id INT NULL,
+  entity_table VARCHAR(80) NOT NULL,
+  entity_id INT NOT NULL,
+  entity_label VARCHAR(190) NULL,
+  action VARCHAR(40) NOT NULL DEFAULT 'update',
+  old_snapshot LONGTEXT NULL,
+  new_snapshot LONGTEXT NULL,
+  created_by VARCHAR(80) NOT NULL DEFAULT 'user',
+  source_label VARCHAR(190) NULL,
+  notes LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_record_revisions_entity (entity_table, entity_id, created_at),
+  INDEX idx_record_revisions_created (created_at),
+  INDEX idx_record_revisions_batch (batch_id),
+  CONSTRAINT fk_record_revisions_batch FOREIGN KEY (batch_id) REFERENCES change_batches(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

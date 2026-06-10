@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../src/bootstrap.php';
 require_action_auth();
+Repository::ensureRevisionTables();
 $data = read_json_body();
 $key = trim((string)($data['key'] ?? $data['item_key'] ?? ''));
 $value = trim((string)($data['value'] ?? $data['item_value'] ?? ''));
@@ -20,4 +21,6 @@ $stmt->execute([
     (string)($data['source_label'] ?? 'gpt'),
     (int)($data['priority'] ?? 5),
 ]);
-json_response(['ok' => true, 'canon_item_id' => (int)db()->lastInsertId(), 'status' => $status]);
+$id = (int)db()->lastInsertId();
+Repository::logRevision('canon_items', $id, 'create', null, Repository::snapshotRecord('canon_items', $id), 'gpt', 'save-canon-item');
+json_response(['ok' => true, 'canon_item_id' => $id, 'status' => $status]);

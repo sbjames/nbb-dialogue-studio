@@ -2,6 +2,30 @@
 
 This package gives you a simple PHP/MySQL writing control panel plus Custom GPT Action files.
 
+## Local UI development on this Mac
+
+Use this when you want to develop the UI against a local database that mirrors live data.
+
+```bash
+scripts/local_start.sh
+scripts/local_pull_live_data.sh
+```
+
+Open:
+
+```text
+http://127.0.0.1:47071
+```
+
+Local login:
+
+```text
+Email: local@nbb.test
+Password: NbbUiLocal_2026
+```
+
+Full local setup notes are in `docs/09_LOCAL_DEV.md`.
+
 ## Preferred install path: SSH deployment
 
 Use this path because you have SSH access and do not want manual uploading.
@@ -15,6 +39,12 @@ Use this path because you have SSH access and do not want manual uploading.
 
 ```bash
 bash scripts/deploy_hostinger_ssh.sh deploy/hostinger.env
+```
+
+For the configured NNB production domain, use the project wrapper:
+
+```bash
+bash scripts/deploy_nnb_choirbuddy.sh
 ```
 
 7. Copy the printed `ACTION_BEARER_TOKEN`.
