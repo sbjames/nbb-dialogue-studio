@@ -3,6 +3,20 @@ declare(strict_types=1);
 
 final class Repository
 {
+    private const DEFAULT_CONTEXT_ITEM_TYPES = [
+        'note',
+        'pressure_debt',
+        'callback',
+        'song_trigger',
+        'banned_pattern',
+        'motif',
+        'relationship',
+        'timeline_event',
+        'image_reference',
+        'design_note',
+        'world_rule',
+    ];
+
     private const REVISION_COLUMNS = [
         'characters' => ['slug', 'name', 'archetype', 'core_identity', 'current_want', 'current_fear', 'current_state', 'arc_notes', 'voice_notes', 'do_not_write', 'status'],
         'scenes' => ['slug', 'title', 'act_number', 'scene_number', 'location', 'summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger', 'active_rule_set_id', 'status'],
@@ -291,6 +305,18 @@ final class Repository
     public static function allContextItems(int $limit = 100): array
     {
         return rows('SELECT ci.*, s.title AS scene_title, c.name AS character_name FROM context_items ci LEFT JOIN scenes s ON s.id = ci.scene_id LEFT JOIN characters c ON c.id = ci.character_id ORDER BY ci.updated_at DESC LIMIT ' . (int)$limit);
+    }
+
+    public static function contextItemTypes(): array
+    {
+        $types = self::DEFAULT_CONTEXT_ITEM_TYPES;
+        foreach (rows('SELECT DISTINCT item_type FROM context_items WHERE item_type IS NOT NULL AND item_type <> "" ORDER BY item_type') as $row) {
+            $type = trim((string)$row['item_type']);
+            if ($type !== '' && !in_array($type, $types, true)) {
+                $types[] = $type;
+            }
+        }
+        return $types;
     }
 
     public static function canonItems(?int $sceneId = null, array $characterNames = [], int $limit = 40): array

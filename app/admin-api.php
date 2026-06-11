@@ -51,7 +51,8 @@ try {
                 $id = (int)db()->lastInsertId();
             }
             Repository::logRevision('scenes', $id, $before ? 'update' : 'create', $before, Repository::snapshotRecord('scenes', $id), 'web-ui', 'admin-api');
-            $redirect .= '#scenes';
+            $returnAnchor = trim((string)($_POST['return_anchor'] ?? 'scenes'));
+            $redirect .= '#' . (preg_match('/^[a-z0-9_-]+$/i', $returnAnchor) ? $returnAnchor : 'scenes');
             break;
 
         case 'save_character':

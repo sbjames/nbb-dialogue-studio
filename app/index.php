@@ -12,6 +12,7 @@ $characters = Repository::getAllCharacters();
 $recipes = Repository::getAllRecipes(false);
 $ruleSets = Repository::getRuleSets();
 $contextItems = Repository::allContextItems(80);
+$contextItemTypes = Repository::contextItemTypes();
 $recentVersions = Repository::recentDialogueVersions(20);
 $recentRevisions = Repository::recentRecordRevisions(80);
 $activeSceneId = Repository::getCurrentSceneId();
@@ -26,6 +27,7 @@ $baseUrl = rtrim(setting('base_url', ''), '/');
 $siteName = setting('site_name', 'NBB Dialogue Studio');
 $flashError = $_SESSION['flash_error'] ?? '';
 unset($_SESSION['flash_error']);
+$basicStatuses = ['active', 'experimental', 'deprecated', 'locked'];
 
 function selected($a, $b): string { return (string)$a === (string)$b ? 'selected' : ''; }
 function checked($value): string { return $value ? 'checked' : ''; }
@@ -120,6 +122,45 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
         <button class="btn" data-copy="Preview every major recipe for the active scene. Tailor each preview to the actual characters, evidence, pressure, and object. Show fit, tailored beats, mini-dialogue, risk, and best use.">Copy recipe lens prompt</button>
         <button class="btn" data-copy="Punch up only the unlocked weak lines in the active scene. Keep locked lines exactly. Preserve the current pressure engine. Do not save yet.">Copy punch-up prompt</button>
       </div>
+      <?php if ($activeScene): ?>
+        <form method="post" action="admin-api.php" class="stacked-card active-scene-editor">
+          <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="save_scene">
+          <input type="hidden" name="id" value="<?= (int)$activeScene['id'] ?>">
+          <input type="hidden" name="return_anchor" value="write">
+          <div class="section-header compact">
+            <div>
+              <p class="eyebrow">Scene fields</p>
+              <h2>Edit active scene</h2>
+            </div>
+            <button class="btn primary">Save active scene</button>
+          </div>
+          <label>Title<input name="title" required value="<?= h($activeScene['title']) ?>"></label>
+          <label>Slug<input name="slug" value="<?= h($activeScene['slug']) ?>"></label>
+          <div class="mini-grid">
+            <label>Act<input name="act_number" type="number" value="<?= h($activeScene['act_number']) ?>"></label>
+            <label>Scene #<input name="scene_number" type="number" step="0.1" value="<?= h($activeScene['scene_number']) ?>"></label>
+          </div>
+          <label>Location<input name="location" value="<?= h($activeScene['location']) ?>"></label>
+          <label>Summary<textarea name="summary" rows="3"><?= h($activeScene['summary']) ?></textarea></label>
+          <label>Pressure<textarea name="pressure" rows="4"><?= h($activeScene['pressure']) ?></textarea></label>
+          <label>Emotional core<textarea name="emotional_core" rows="3"><?= h($activeScene['emotional_core']) ?></textarea></label>
+          <label>Public witnesses<textarea name="public_witnesses" rows="2"><?= h($activeScene['public_witnesses']) ?></textarea></label>
+          <div class="mini-grid">
+            <label>Evidence object<input name="evidence_object" value="<?= h($activeScene['evidence_object']) ?>"></label>
+            <label>Deadline<input name="deadline" value="<?= h($activeScene['deadline']) ?>"></label>
+          </div>
+          <label>Exit state<textarea name="exit_state" rows="3"><?= h($activeScene['exit_state']) ?></textarea></label>
+          <label>Song trigger<textarea name="song_trigger" rows="3"><?= h($activeScene['song_trigger']) ?></textarea></label>
+          <label>Status
+            <select name="status">
+              <?php foreach ($basicStatuses as $status): ?>
+                <option value="<?= h($status) ?>" <?= selected($status, $activeScene['status']) ?>><?= h($status) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+        </form>
+      <?php endif; ?>
     </section>
 
     <section id="recipe-lens" class="panel">
@@ -314,7 +355,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
           <label>Arc notes<textarea name="arc_notes" rows="3"></textarea></label>
           <label>Voice notes<textarea name="voice_notes" rows="3"></textarea></label>
           <label>Do not write<textarea name="do_not_write" rows="3"></textarea></label>
-          <label>Status<select name="status"><option>active</option><option>experimental</option><option>deprecated</option><option>locked</option></select></label>
+          <label>Status<select name="status"><?php foreach ($basicStatuses as $status): ?><option value="<?= h($status) ?>"><?= h($status) ?></option><?php endforeach; ?></select></label>
           <button class="btn primary">Add character</button>
         </form>
         <div class="list-card">
@@ -347,7 +388,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
           <div class="mini-grid"><label>Evidence object<input name="evidence_object"></label><label>Deadline<input name="deadline"></label></div>
           <label>Exit state<textarea name="exit_state" rows="3"></textarea></label>
           <label>Song trigger<textarea name="song_trigger" rows="3"></textarea></label>
-          <label>Status<select name="status"><option>active</option><option>experimental</option><option>deprecated</option><option>locked</option></select></label>
+          <label>Status<select name="status"><?php foreach ($basicStatuses as $status): ?><option value="<?= h($status) ?>"><?= h($status) ?></option><?php endforeach; ?></select></label>
           <button class="btn primary">Add scene</button>
         </form>
         <div class="stacked-card">
@@ -382,7 +423,9 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
           <input type="hidden" name="action" value="save_context">
           <label>Type
             <select name="item_type">
-              <option>note</option><option>pressure_debt</option><option>callback</option><option>song_trigger</option><option>banned_pattern</option><option>motif</option><option>relationship</option><option>timeline_event</option><option>image_reference</option><option>design_note</option><option>world_rule</option>
+              <?php foreach ($contextItemTypes as $type): ?>
+                <option value="<?= h($type) ?>"><?= h($type) ?></option>
+              <?php endforeach; ?>
             </select>
           </label>
           <label>Title<input name="title" required></label>
