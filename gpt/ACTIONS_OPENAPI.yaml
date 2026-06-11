@@ -86,6 +86,95 @@ components:
           type: string
         song_potential:
           type: string
+    SceneExchange:
+      type: object
+      additionalProperties: true
+      properties:
+        order:
+          type: integer
+        exchange_order:
+          type: integer
+        label:
+          type: string
+        target_line_count:
+          type: integer
+        summary:
+          type: string
+        local_pressure:
+          type: string
+        emotional_core:
+          type: string
+        entry_state:
+          type: string
+        exit_state:
+          type: string
+        required_pivot:
+          type: string
+        evidence_object:
+          type: string
+        public_witnesses:
+          type: string
+        deadline:
+          type: string
+        song_pressure:
+          type: string
+        status:
+          type: string
+    ExchangeRecipe:
+      type: object
+      additionalProperties: true
+      properties:
+        exchange_id:
+          type: integer
+        scene_id:
+          type: integer
+        exchange_order:
+          type: integer
+        template_id:
+          type: integer
+        template_slug:
+          type: string
+        parent_scene_recipe_id:
+          type: integer
+        parent_scene_recipe_slug:
+          type: string
+        relationship_to_scene_recipe:
+          type: string
+          enum: [starts, intensifies, complicates, reverses, delays, fulfills, transitions]
+        label:
+          type: string
+        category:
+          type: string
+        use_for:
+          type: string
+        beats:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        required_pivot:
+          type: string
+        comedy_engine:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        tailored_beats:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        pressure_path:
+          oneOf:
+            - type: string
+            - type: array
+              items:
+                type: string
+        risk_notes:
+          type: string
 security:
   - BearerAuth: []
 paths:
@@ -138,6 +227,37 @@ paths:
       responses:
         '200':
           description: Writing packet.
+  /api/get-exchange-writing-packet.php:
+    get:
+      operationId: getExchangeWritingPacket
+      summary: Get a focused writing packet for one exchange inside a scene.
+      description: Use when the user asks to work on exchange 1, exchange 2, or another specific exchange. The parent scene recipe remains the macro pressure engine.
+      parameters:
+        - in: query
+          name: exchange_id
+          schema:
+            type: integer
+          required: false
+        - in: query
+          name: scene_id
+          schema:
+            type: integer
+          required: false
+          description: Defaults to active scene when exchange_id is omitted.
+        - in: query
+          name: exchange_order
+          schema:
+            type: integer
+          required: false
+        - in: query
+          name: mode
+          schema:
+            type: string
+            enum: [thin, normal, deep]
+            default: thin
+      responses:
+        '200':
+          description: Focused exchange writing packet.
   /api/get-recipes.php:
     get:
       operationId: listActiveRecipes
@@ -242,6 +362,180 @@ paths:
       responses:
         '200':
           description: Saved preview ids.
+  /api/save-scene-exchange-plan.php:
+    post:
+      operationId: saveSceneExchangePlan
+      summary: Save an approved ordered exchange plan for a scene.
+      description: Additive save. Use only after showing the exchange plan and receiving user permission to save it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scene_id:
+                  type: integer
+                parent_scene_recipe_id:
+                  type: integer
+                parent_scene_recipe_slug:
+                  type: string
+                label:
+                  type: string
+                notes:
+                  type: string
+                source_prompt:
+                  type: string
+                make_current:
+                  type: boolean
+                  default: true
+                exchanges:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/SceneExchange'
+              required:
+                - exchanges
+      responses:
+        '200':
+          description: Saved exchange plan id.
+  /api/save-exchange-recipes.php:
+    post:
+      operationId: saveExchangeRecipes
+      summary: Save approved tailored exchange recipes.
+      description: Use after showing exchange recipes and receiving user permission to save them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scene_id:
+                  type: integer
+                exchange_id:
+                  type: integer
+                exchange_order:
+                  type: integer
+                make_current:
+                  type: boolean
+                  default: true
+                recipes:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/ExchangeRecipe'
+                recipe:
+                  $ref: '#/components/schemas/ExchangeRecipe'
+      responses:
+        '200':
+          description: Saved exchange recipe ids.
+  /api/save-exchange-dialogue.php:
+    post:
+      operationId: saveExchangeDialogue
+      summary: Save accepted dialogue for one exchange.
+      description: Additive save scoped to one exchange. Do not use for full-scene dialogue; compile exchanges or save a dialogue version only when explicitly asked.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                exchange_id:
+                  type: integer
+                scene_id:
+                  type: integer
+                exchange_order:
+                  type: integer
+                label:
+                  type: string
+                version_label:
+                  type: string
+                notes:
+                  type: string
+                source_prompt:
+                  type: string
+                make_current:
+                  type: boolean
+                  default: true
+                lines:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DialogueLine'
+              required:
+                - lines
+      responses:
+        '200':
+          description: Saved exchange dialogue version id.
+  /api/save-exchange-variable.php:
+    post:
+      operationId: saveExchangeVariable
+      summary: Save one exchange-scoped variable.
+      description: Use for exchange-only pivot phrases, callbacks, banned patterns, pressure debts, private truth, or local writing constraints.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                exchange_id:
+                  type: integer
+                scene_id:
+                  type: integer
+                exchange_order:
+                  type: integer
+                type:
+                  type: string
+                variable_type:
+                  type: string
+                key:
+                  type: string
+                variable_key:
+                  type: string
+                value:
+                  type: string
+                variable_value:
+                  type: string
+                status:
+                  type: string
+                  enum: [active, experimental, deprecated, locked, scene_specific, arc_future, contradiction]
+                source_label:
+                  type: string
+      responses:
+        '200':
+          description: Saved exchange variable id.
+  /api/compile-exchanges-to-dialogue.php:
+    post:
+      operationId: compileExchangesToDialogue
+      summary: Compile current exchange drafts into a normal scene dialogue version.
+      description: Use only when the user explicitly asks to compile or save the exchange sequence as full scene dialogue.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                scene_id:
+                  type: integer
+                exchange_plan_id:
+                  type: integer
+                plan_id:
+                  type: integer
+                label:
+                  type: string
+                version_label:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        '200':
+          description: Compiled dialogue version id.
   /api/save-canon-item.php:
     post:
       operationId: saveCanonItem

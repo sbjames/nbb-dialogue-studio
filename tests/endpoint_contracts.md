@@ -18,6 +18,8 @@ Internal app features such as history, rollback, UI screens, revision tables, an
 - `GET /api/diagnostics.php`
 - `GET /api/get-current-writing-packet.php?mode=thin|normal|deep`
 - `GET /api/get-writing-packet.php?scene_id=1&mode=thin|normal|deep`
+- `GET /api/get-exchange-writing-packet.php?exchange_id=1&mode=thin|normal|deep`
+- `GET /api/get-exchange-writing-packet.php?scene_id=1&exchange_order=2&mode=thin|normal|deep`
 - `GET /api/get-recipes.php`
 - `GET /api/get-recipe.php?recipe_slug=offer-refusal-evidence-trap`
 - `GET /api/get-recipe-previews.php?scene_id=1`
@@ -26,6 +28,11 @@ Internal app features such as history, rollback, UI screens, revision tables, an
 
 - `POST /api/save-dialogue-version.php`
 - `POST /api/save-recipe-previews.php`
+- `POST /api/save-scene-exchange-plan.php`
+- `POST /api/save-exchange-recipes.php`
+- `POST /api/save-exchange-dialogue.php`
+- `POST /api/save-exchange-variable.php`
+- `POST /api/compile-exchanges-to-dialogue.php`
 - `POST /api/save-canon-item.php`
 - `POST /api/save-text-blob.php`
 - `POST /api/save-line-lock.php`

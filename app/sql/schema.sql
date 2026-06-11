@@ -207,6 +207,161 @@ CREATE TABLE IF NOT EXISTS recipe_previews (
   CONSTRAINT fk_recipe_previews_recipe FOREIGN KEY (recipe_id) REFERENCES recipes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS exchange_recipe_templates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(190) NOT NULL UNIQUE,
+  title VARCHAR(190) NOT NULL,
+  label VARCHAR(255) NULL,
+  category VARCHAR(120) DEFAULT 'exchange_recipe',
+  ui_prefix VARCHAR(60) NULL,
+  tone_intensity VARCHAR(60) NULL,
+  scene_modes_json LONGTEXT NULL,
+  use_for LONGTEXT NULL,
+  beats_json LONGTEXT NULL,
+  required_pivot LONGTEXT NULL,
+  comedy_engine_json LONGTEXT NULL,
+  default_a_act VARCHAR(190) NULL,
+  default_b_response VARCHAR(190) NULL,
+  risk_notes LONGTEXT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_exchange_recipe_templates_active (is_active),
+  INDEX idx_exchange_recipe_templates_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scene_exchange_plans (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  scene_id INT NOT NULL,
+  parent_scene_recipe_id INT NULL,
+  label VARCHAR(190) NOT NULL,
+  notes LONGTEXT NULL,
+  status ENUM('active','experimental','deprecated','locked') NOT NULL DEFAULT 'active',
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  created_by VARCHAR(80) DEFAULT 'user',
+  source_prompt LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_scene_exchange_plans_scene (scene_id, is_current),
+  INDEX idx_scene_exchange_plans_recipe (parent_scene_recipe_id),
+  CONSTRAINT fk_scene_exchange_plans_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_exchange_plans_recipe FOREIGN KEY (parent_scene_recipe_id) REFERENCES recipes(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scene_exchanges (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  plan_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  exchange_order INT NOT NULL,
+  label VARCHAR(190) NOT NULL,
+  target_line_count INT NULL,
+  summary LONGTEXT NULL,
+  local_pressure LONGTEXT NULL,
+  emotional_core LONGTEXT NULL,
+  entry_state LONGTEXT NULL,
+  exit_state LONGTEXT NULL,
+  required_pivot LONGTEXT NULL,
+  evidence_object VARCHAR(190) NULL,
+  public_witnesses LONGTEXT NULL,
+  deadline VARCHAR(190) NULL,
+  song_pressure LONGTEXT NULL,
+  status ENUM('active','experimental','deprecated','locked') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_scene_exchanges_order (plan_id, exchange_order),
+  INDEX idx_scene_exchanges_scene (scene_id, exchange_order),
+  INDEX idx_scene_exchanges_plan (plan_id, exchange_order),
+  CONSTRAINT fk_scene_exchanges_plan FOREIGN KEY (plan_id) REFERENCES scene_exchange_plans(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_exchanges_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scene_exchange_recipes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  exchange_id INT NOT NULL,
+  parent_scene_recipe_id INT NULL,
+  template_id INT NULL,
+  relationship_to_scene_recipe VARCHAR(80) DEFAULT 'intensifies',
+  label VARCHAR(255) NOT NULL,
+  category VARCHAR(120) DEFAULT 'exchange_recipe',
+  ui_prefix VARCHAR(60) NULL,
+  tone_intensity VARCHAR(60) NULL,
+  scene_modes_json LONGTEXT NULL,
+  use_for LONGTEXT NULL,
+  beats_json LONGTEXT NULL,
+  required_pivot LONGTEXT NULL,
+  comedy_engine_json LONGTEXT NULL,
+  default_a_act VARCHAR(190) NULL,
+  default_b_response VARCHAR(190) NULL,
+  tailored_beats LONGTEXT NULL,
+  pressure_path LONGTEXT NULL,
+  risk_notes LONGTEXT NULL,
+  created_by VARCHAR(80) DEFAULT 'gpt',
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_scene_exchange_recipes_exchange (exchange_id, is_current),
+  INDEX idx_scene_exchange_recipes_parent (parent_scene_recipe_id),
+  INDEX idx_scene_exchange_recipes_template (template_id),
+  CONSTRAINT fk_scene_exchange_recipes_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_exchange_recipes_parent FOREIGN KEY (parent_scene_recipe_id) REFERENCES recipes(id) ON DELETE SET NULL,
+  CONSTRAINT fk_scene_exchange_recipes_template FOREIGN KEY (template_id) REFERENCES exchange_recipe_templates(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS exchange_dialogue_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  exchange_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  label VARCHAR(190) NOT NULL,
+  created_by VARCHAR(80) DEFAULT 'user',
+  source_prompt LONGTEXT NULL,
+  notes LONGTEXT NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_exchange_dialogue_versions_exchange (exchange_id, is_current),
+  INDEX idx_exchange_dialogue_versions_scene (scene_id, created_at),
+  CONSTRAINT fk_exchange_dialogue_versions_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_versions_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS exchange_dialogue_lines (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  exchange_dialogue_version_id INT NOT NULL,
+  exchange_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  line_order INT NOT NULL,
+  speaker VARCHAR(190) NOT NULL,
+  body LONGTEXT NOT NULL,
+  stage_direction LONGTEXT NULL,
+  is_locked TINYINT(1) NOT NULL DEFAULT 0,
+  beat_label VARCHAR(190) NULL,
+  pressure_shift LONGTEXT NULL,
+  status_shift LONGTEXT NULL,
+  evidence_used LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_exchange_dialogue_lines_version (exchange_dialogue_version_id, line_order),
+  INDEX idx_exchange_dialogue_lines_exchange (exchange_id, line_order),
+  INDEX idx_exchange_dialogue_lines_locked (is_locked),
+  CONSTRAINT fk_exchange_dialogue_lines_version FOREIGN KEY (exchange_dialogue_version_id) REFERENCES exchange_dialogue_versions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_lines_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS exchange_variables (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  exchange_id INT NOT NULL,
+  variable_type VARCHAR(80) NOT NULL DEFAULT 'note',
+  variable_key VARCHAR(190) NOT NULL,
+  variable_value LONGTEXT NOT NULL,
+  status ENUM('active','experimental','deprecated','locked','scene_specific','arc_future','contradiction') NOT NULL DEFAULT 'active',
+  source_label VARCHAR(190) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_exchange_variables_exchange (exchange_id, status),
+  INDEX idx_exchange_variables_key (variable_key),
+  CONSTRAINT fk_exchange_variables_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS change_batches (
   id INT AUTO_INCREMENT PRIMARY KEY,
   label VARCHAR(190) NOT NULL,

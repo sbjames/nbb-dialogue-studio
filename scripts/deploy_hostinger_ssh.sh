@@ -78,7 +78,10 @@ REMOTE_TMP="/tmp/nbb_app_${TS}.tar.gz"
 mkdir -p "$LOCAL_BUILD_DIR"
 
 echo "== Packaging app =="
-tar -czf "$LOCAL_ARCHIVE" -C "$ROOT/app" .
+tar \
+  --exclude './private/config.local.php' \
+  --exclude './private/SECRETS_DO_NOT_SHARE.txt' \
+  -czf "$LOCAL_ARCHIVE" -C "$ROOT/app" .
 ls -lh "$LOCAL_ARCHIVE"
 
 echo "== Checking SSH connection =="

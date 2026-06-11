@@ -24,10 +24,11 @@
     });
   });
 
-  const dialogueEditor = document.querySelector('[data-dialogue-editor]');
-  const addDialogueLineButton = document.querySelector('[data-add-dialogue-line]');
-  const dialogueLineTemplate = document.getElementById('dialogue-line-template');
-  if (dialogueEditor && addDialogueLineButton && dialogueLineTemplate) {
+  function setupDialogueEditor(dialogueEditor) {
+    const form = dialogueEditor.closest('form') || document;
+    const addDialogueLineButton = form.querySelector('[data-add-dialogue-line]');
+    const dialogueLineTemplate = form.querySelector('[data-dialogue-line-template]') || document.getElementById('dialogue-line-template');
+    if (!addDialogueLineButton || !dialogueLineTemplate) return;
     let nextDialogueIndex = dialogueEditor.querySelectorAll('[data-dialogue-row]').length;
     function autoSizeTextarea(textarea) {
       if (!textarea) return;
@@ -107,4 +108,5 @@
       addDialogueLine('end');
     }
   }
+  document.querySelectorAll('[data-dialogue-editor]').forEach(setupDialogueEditor);
 })();

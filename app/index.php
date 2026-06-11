@@ -6,10 +6,12 @@ if (!is_installed()) {
 }
 require_admin();
 Repository::ensureRevisionTables();
+Repository::ensureExchangeTables();
 
 $scenes = Repository::getAllScenes();
 $characters = Repository::getAllCharacters();
 $recipes = Repository::getAllRecipes(false);
+$exchangeTemplates = Repository::getExchangeRecipeTemplates(false);
 $ruleSets = Repository::getRuleSets();
 $contextItems = Repository::allContextItems(80);
 $contextItemTypes = Repository::contextItemTypes();
@@ -23,14 +25,33 @@ if ($activeScene && !$activeSceneId) {
 }
 $latest = $activeSceneId ? Repository::latestDialogueLines($activeSceneId, 80) : [];
 $recipePreviews = $activeSceneId ? Repository::recipePreviews($activeSceneId, 30) : [];
+$activeExchangePlan = $activeSceneId ? Repository::currentExchangePlan($activeSceneId) : null;
+$activeExchangePlan = $activeExchangePlan ? Repository::exchangePlanWithExchanges((int)$activeExchangePlan['id']) : null;
+$activeExchanges = $activeExchangePlan['exchanges'] ?? [];
+$activeExchangeIds = array_map(fn($exchange) => (int)$exchange['id'], $activeExchanges);
+$exchangeRecipeMap = $activeExchangeIds ? Repository::exchangeRecipeMap($activeExchangeIds) : [];
+$exchangeDialogueMap = $activeExchangeIds ? Repository::exchangeDialogueMap($activeExchangeIds) : [];
+$exchangeVariablesMap = [];
+foreach ($activeExchangeIds as $exchangeId) {
+    $exchangeVariablesMap[$exchangeId] = Repository::exchangeVariables($exchangeId, 20);
+}
 $baseUrl = rtrim(setting('base_url', ''), '/');
 $siteName = setting('site_name', 'NBB Dialogue Studio');
 $flashError = $_SESSION['flash_error'] ?? '';
 unset($_SESSION['flash_error']);
 $basicStatuses = ['active', 'experimental', 'deprecated', 'locked'];
+$exchangeRelationships = ['starts', 'intensifies', 'complicates', 'reverses', 'delays', 'fulfills', 'transitions'];
+$variableStatuses = ['active', 'experimental', 'deprecated', 'locked', 'scene_specific', 'arc_future', 'contradiction'];
 
 function selected($a, $b): string { return (string)$a === (string)$b ? 'selected' : ''; }
 function checked($value): string { return $value ? 'checked' : ''; }
+function json_lines_text(?string $value): string {
+    $decoded = json_decode((string)$value, true);
+    if (is_array($decoded)) {
+        return implode("\n", array_map(fn($item) => is_scalar($item) ? (string)$item : json_encode($item, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), $decoded));
+    }
+    return (string)$value;
+}
 function is_stage_direction_speaker(string $speaker): bool {
     return in_array(strtolower(trim($speaker)), ['stage direction', 'stage directions'], true);
 }
@@ -84,6 +105,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
     <nav>
       <a href="#write">Write</a>
       <a href="#recipe-lens">Recipe Lens</a>
+      <a href="#exchanges">Exchanges</a>
       <a href="#dialogue">Dialogue</a>
       <a href="#characters">Characters</a>
       <a href="#scenes">Scenes</a>
@@ -120,6 +142,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
       <div class="quick-actions">
         <button class="btn" data-copy="Write a sharp 10-line Rex/Victor exchange for the active scene. Use the best pressure recipe automatically. Do not save yet.">Copy quick dialogue prompt</button>
         <button class="btn" data-copy="Preview every major recipe for the active scene. Tailor each preview to the actual characters, evidence, pressure, and object. Show fit, tailored beats, mini-dialogue, risk, and best use.">Copy recipe lens prompt</button>
+        <button class="btn" data-copy="Use the active scene. Choose the strongest scene-level recipe, then generate an ordered exchange plan for the full scene. Each exchange needs order, label, target line count, local pressure, emotional core, required pivot, entry state, exit state, and how it serves the parent scene recipe. Show it first; do not save until I approve.">Copy exchange plan prompt</button>
         <button class="btn" data-copy="Punch up only the unlocked weak lines in the active scene. Keep locked lines exactly. Preserve the current pressure engine. Do not save yet.">Copy punch-up prompt</button>
       </div>
       <?php if ($activeScene): ?>
@@ -186,6 +209,347 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
         <?php if (!$recipePreviews): ?>
           <div class="empty-state">No saved recipe previews yet. Use the GPT prompt above, then say “save those previews”.</div>
         <?php endif; ?>
+      </div>
+    </section>
+
+    <section id="exchanges" class="panel">
+      <div class="section-header">
+        <div>
+          <p class="eyebrow">Scene recipe → exchange recipes</p>
+          <h2>Exchanges</h2>
+          <p>Plan the scene as focused dialogue exchanges. The parent scene recipe remains the macro pressure engine.</p>
+        </div>
+        <div class="quick-actions">
+          <button class="btn" data-copy="Use the active scene. Generate a scene exchange plan under the best parent scene recipe. For each exchange include order, label, target line count, local pressure, emotional core, required pivot, entry state, exit state, and relationship to the parent scene recipe. Show the plan first and ask whether to save it.">Copy plan prompt</button>
+          <button class="btn" data-copy="Use the active scene and current exchange plan. Generate tailored exchange recipes for every exchange. Each exchange recipe must name how it serves the parent scene recipe: starts, intensifies, complicates, reverses, delays, fulfills, or transitions. Show them first and ask whether to save.">Copy exchange recipes prompt</button>
+          <button class="btn primary" data-copy="Work on exchange 2 of the active scene. Get the exchange writing packet, keep the parent scene recipe intact, and write only that exchange at its target line count. Do not save until I approve.">Copy write exchange 2 prompt</button>
+        </div>
+      </div>
+
+      <div class="exchange-overview">
+        <div class="stacked-card">
+          <h3>Current exchange plan</h3>
+          <?php if ($activeExchangePlan): ?>
+            <p><strong><?= h($activeExchangePlan['label']) ?></strong></p>
+            <p class="muted">Parent scene recipe: <?= h($activeExchangePlan['parent_scene_recipe_title'] ?: 'Not selected') ?></p>
+            <p><?= h(compact_text($activeExchangePlan['notes'], 420)) ?></p>
+            <form method="post" action="admin-api.php" class="inline-form" onsubmit="return confirm('Compile current exchange drafts into a new full scene dialogue version?');">
+              <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action" value="compile_exchanges_to_dialogue">
+              <input type="hidden" name="scene_id" value="<?= (int)$activeSceneId ?>">
+              <input type="hidden" name="plan_id" value="<?= (int)$activeExchangePlan['id'] ?>">
+              <label>Compiled version label<input name="label" placeholder="Compiled exchange draft <?= h(date('Y-m-d H:i')) ?>"></label>
+              <button class="btn primary">Compile to scene dialogue</button>
+            </form>
+          <?php else: ?>
+            <div class="empty-state">No exchange plan saved for this scene yet. Generate one with the GPT prompt or create a shell below.</div>
+          <?php endif; ?>
+        </div>
+
+        <form method="post" action="admin-api.php" class="stacked-card">
+          <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="save_exchange_plan">
+          <h3>Create exchange plan shell</h3>
+          <label>Scene
+            <select name="scene_id">
+              <?php foreach ($scenes as $scene): ?>
+                <option value="<?= (int)$scene['id'] ?>" <?= selected($scene['id'], $activeSceneId) ?>><?= h($scene['title']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label>Parent scene recipe
+            <select name="parent_scene_recipe_id">
+              <option value="">Choose later</option>
+              <?php foreach ($recipes as $recipe): ?>
+                <option value="<?= (int)$recipe['id'] ?>" <?= $activeExchangePlan ? selected($recipe['id'], $activeExchangePlan['parent_scene_recipe_id']) : '' ?>><?= h($recipe['title']) ?></option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <label>Plan label<input name="label" placeholder="Birthday Pressure exchange map"></label>
+          <label>Exchange outline<textarea name="exchanges_text" rows="8" placeholder="1 | Opening trap | 5 | Victor makes the gift public | Rex wants dignity | Rex refuses too precisely&#10;2 | Card confirms detail | 6 | Evidence worsens the denial | Rex needs control | Precision becomes guilt"></textarea></label>
+          <label>Notes<textarea name="notes" rows="3" placeholder="Macro pressure path, risks, song-shape notes"></textarea></label>
+          <button class="btn primary">Save exchange plan</button>
+        </form>
+      </div>
+
+      <div class="exchange-list">
+        <?php foreach ($activeExchanges as $exchange): ?>
+          <?php
+            $exchangeId = (int)$exchange['id'];
+            $exchangeRecipe = $exchangeRecipeMap[$exchangeId] ?? null;
+            $exchangeDialogue = $exchangeDialogueMap[$exchangeId] ?? [];
+            $exchangeVariables = $exchangeVariablesMap[$exchangeId] ?? [];
+            $exchangeLines = $exchangeDialogue['lines'] ?? [];
+          ?>
+          <article class="item-detail exchange-item" id="exchange-<?= $exchangeId ?>">
+            <div class="exchange-item-header">
+              <div>
+                <span class="badge">Exchange <?= (int)$exchange['exchange_order'] ?></span>
+                <h3><?= h($exchange['label']) ?></h3>
+                <p><?= h(compact_text($exchange['local_pressure'], 280)) ?></p>
+              </div>
+              <div class="exchange-stats">
+                <span class="badge muted-badge"><?= $exchange['target_line_count'] !== null ? (int)$exchange['target_line_count'] . ' lines' : 'line target unset' ?></span>
+                <span class="badge muted-badge"><?= count($exchangeLines) ?> saved lines</span>
+                <span class="badge muted-badge"><?= $exchangeRecipe ? 'recipe saved' : 'no recipe' ?></span>
+              </div>
+            </div>
+
+            <details open>
+              <summary>Exchange fields</summary>
+              <form method="post" action="admin-api.php" class="stacked-card compact-form">
+                <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="save_exchange">
+                <input type="hidden" name="exchange_id" value="<?= $exchangeId ?>">
+                <div class="mini-grid">
+                  <label>Order<input name="exchange_order" type="number" value="<?= (int)$exchange['exchange_order'] ?>"></label>
+                  <label>Target lines<input name="target_line_count" type="number" min="1" value="<?= h($exchange['target_line_count']) ?>"></label>
+                </div>
+                <label>Label<input name="label" value="<?= h($exchange['label']) ?>"></label>
+                <label>Summary<textarea name="summary" rows="2"><?= h($exchange['summary']) ?></textarea></label>
+                <label>Local pressure<textarea name="local_pressure" rows="3"><?= h($exchange['local_pressure']) ?></textarea></label>
+                <label>Emotional core<textarea name="emotional_core" rows="2"><?= h($exchange['emotional_core']) ?></textarea></label>
+                <div class="mini-grid">
+                  <label>Entry state<textarea name="entry_state" rows="2"><?= h($exchange['entry_state']) ?></textarea></label>
+                  <label>Exit state<textarea name="exit_state" rows="2"><?= h($exchange['exit_state']) ?></textarea></label>
+                </div>
+                <label>Required pivot<textarea name="required_pivot" rows="2"><?= h($exchange['required_pivot']) ?></textarea></label>
+                <div class="mini-grid">
+                  <label>Evidence object<input name="evidence_object" value="<?= h($exchange['evidence_object']) ?>"></label>
+                  <label>Deadline<input name="deadline" value="<?= h($exchange['deadline']) ?>"></label>
+                </div>
+                <label>Public witnesses<textarea name="public_witnesses" rows="2"><?= h($exchange['public_witnesses']) ?></textarea></label>
+                <label>Song pressure<textarea name="song_pressure" rows="2"><?= h($exchange['song_pressure']) ?></textarea></label>
+                <label>Status
+                  <select name="status">
+                    <?php foreach ($basicStatuses as $status): ?>
+                      <option value="<?= h($status) ?>" <?= selected($status, $exchange['status']) ?>><?= h($status) ?></option>
+                    <?php endforeach; ?>
+                  </select>
+                </label>
+                <button class="btn">Save exchange fields</button>
+              </form>
+            </details>
+
+            <details>
+              <summary>Exchange recipe</summary>
+              <form method="post" action="admin-api.php" class="stacked-card compact-form">
+                <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="save_exchange_recipe">
+                <input type="hidden" name="exchange_id" value="<?= $exchangeId ?>">
+                <input type="hidden" name="parent_scene_recipe_id" value="<?= h($activeExchangePlan['parent_scene_recipe_id'] ?? '') ?>">
+                <div class="mini-grid">
+                  <label>Template
+                    <select name="template_id">
+                      <option value="">Custom / none</option>
+                      <?php foreach ($exchangeTemplates as $template): ?>
+                        <option value="<?= (int)$template['id'] ?>" <?= $exchangeRecipe ? selected($template['id'], $exchangeRecipe['template_id']) : '' ?>><?= h($template['title']) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                  <label>Serves scene recipe by
+                    <select name="relationship_to_scene_recipe">
+                      <?php foreach ($exchangeRelationships as $relationship): ?>
+                        <option value="<?= h($relationship) ?>" <?= $exchangeRecipe ? selected($relationship, $exchangeRecipe['relationship_to_scene_recipe']) : selected($relationship, 'intensifies') ?>><?= h($relationship) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                </div>
+                <label>Label<input name="label" value="<?= h($exchangeRecipe['label'] ?? '') ?>" placeholder="[COMEDY] Smooth Intent → Practical Interruption"></label>
+                <label>Use for<textarea name="use_for" rows="2"><?= h($exchangeRecipe['use_for'] ?? '') ?></textarea></label>
+                <label>Beats, one per line<textarea name="beats" rows="5"><?= h(json_lines_text($exchangeRecipe['beats_json'] ?? '')) ?></textarea></label>
+                <label>Required pivot<textarea name="required_pivot" rows="2"><?= h($exchangeRecipe['required_pivot'] ?? '') ?></textarea></label>
+                <label>Tailored beats<textarea name="tailored_beats" rows="5"><?= h(json_lines_text($exchangeRecipe['tailored_beats'] ?? '')) ?></textarea></label>
+                <label>Pressure path<textarea name="pressure_path" rows="3"><?= h(json_lines_text($exchangeRecipe['pressure_path'] ?? '')) ?></textarea></label>
+                <label>Risk notes<textarea name="risk_notes" rows="2"><?= h($exchangeRecipe['risk_notes'] ?? '') ?></textarea></label>
+                <button class="btn">Save exchange recipe</button>
+              </form>
+            </details>
+
+            <details>
+              <summary>Variables</summary>
+              <div class="exchange-variable-list">
+                <?php foreach ($exchangeVariables as $variable): ?>
+                  <div class="line-row variable-row">
+                    <span class="badge"><?= h($variable['status']) ?></span>
+                    <strong><?= h($variable['variable_key']) ?></strong>
+                    <span><?= h(compact_text($variable['variable_value'], 260)) ?></span>
+                  </div>
+                <?php endforeach; ?>
+                <?php if (!$exchangeVariables): ?><div class="empty-state">No exchange variables yet.</div><?php endif; ?>
+              </div>
+              <form method="post" action="admin-api.php" class="stacked-card compact-form">
+                <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="save_exchange_variable">
+                <input type="hidden" name="exchange_id" value="<?= $exchangeId ?>">
+                <div class="mini-grid">
+                  <label>Type<input name="variable_type" value="note" placeholder="callback, pivot_phrase, banned_pattern"></label>
+                  <label>Status
+                    <select name="status">
+                      <?php foreach ($variableStatuses as $status): ?>
+                        <option value="<?= h($status) ?>"><?= h($status) ?></option>
+                      <?php endforeach; ?>
+                    </select>
+                  </label>
+                </div>
+                <label>Key<input name="variable_key" required placeholder="pivot_phrase"></label>
+                <label>Value<textarea name="variable_value" rows="3" required></textarea></label>
+                <button class="btn">Save exchange variable</button>
+              </form>
+            </details>
+
+            <details>
+              <summary>Exchange dialogue</summary>
+              <form method="post" action="admin-api.php" class="dialogue-edit-form">
+                <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+                <input type="hidden" name="action" value="save_exchange_dialogue_edits">
+                <input type="hidden" name="exchange_id" value="<?= $exchangeId ?>">
+                <input type="hidden" name="version_id" value="<?= $exchangeDialogue ? (int)$exchangeDialogue['version']['id'] : 0 ?>">
+                <p class="muted">Version: <?= $exchangeDialogue ? h($exchangeDialogue['version']['label']) : 'No exchange dialogue yet' ?></p>
+                <label>New exchange version label<input name="label" placeholder="Exchange <?= (int)$exchange['exchange_order'] ?> draft <?= h(date('Y-m-d H:i')) ?>"></label>
+                <div class="dialogue-editor script-page" data-dialogue-editor>
+                  <?php foreach ($exchangeLines as $lineIndex => $line): ?>
+                    <div class="script-line<?= is_stage_direction_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][id]" value="<?= (int)$line['id'] ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][delete]" value="0" data-delete-input>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][stage_direction]" value="<?= h($line['stage_direction']) ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_label]" value="<?= h($line['beat_label']) ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][pressure_shift]" value="<?= h($line['pressure_shift']) ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][status_shift]" value="<?= h($line['status_shift']) ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][evidence_used]" value="<?= h($line['evidence_used']) ?>">
+                      <div class="script-speaker-cell">
+                        <label class="script-speaker-field">
+                          <span class="sr-only">Speaker</span>
+                          <select class="script-speaker-select" name="lines[<?= (int)$lineIndex ?>][speaker]" aria-label="Speaker">
+                            <?= speaker_options($characters, (string)$line['speaker']) ?>
+                          </select>
+                        </label>
+                        <div class="script-line-controls" aria-label="Line actions">
+                          <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                          <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                          <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                        </div>
+                      </div>
+                      <div class="script-text-cell">
+                        <label class="script-text-field">
+                          <span class="sr-only">Line</span>
+                          <textarea class="script-line-text" name="lines[<?= (int)$lineIndex ?>][body]" rows="1" aria-label="Line"><?= h($line['body']) ?></textarea>
+                        </label>
+                        <label class="script-lock" title="Keep this line locked">
+                          <input type="checkbox" name="lines[<?= (int)$lineIndex ?>][locked]" value="1" <?= checked($line['is_locked']) ?>>
+                          <span class="sr-only">Locked</span>
+                        </label>
+                      </div>
+                    </div>
+                  <?php endforeach; ?>
+                  <?php if (!$exchangeLines): ?>
+                    <div class="script-line" data-dialogue-row>
+                      <input type="hidden" name="lines[0][id]" value="new">
+                      <input type="hidden" name="lines[0][delete]" value="0" data-delete-input>
+                      <div class="script-speaker-cell">
+                        <label class="script-speaker-field">
+                          <span class="sr-only">Speaker</span>
+                          <select class="script-speaker-select" name="lines[0][speaker]" aria-label="Speaker">
+                            <?= speaker_options($characters) ?>
+                          </select>
+                        </label>
+                        <div class="script-line-controls" aria-label="Line actions">
+                          <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                          <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                          <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                        </div>
+                      </div>
+                      <div class="script-text-cell">
+                        <label class="script-text-field">
+                          <span class="sr-only">Line</span>
+                          <textarea class="script-line-text" name="lines[0][body]" rows="1" aria-label="Line"></textarea>
+                        </label>
+                        <label class="script-lock" title="Keep this line locked">
+                          <input type="checkbox" name="lines[0][locked]" value="1">
+                          <span class="sr-only">Locked</span>
+                        </label>
+                      </div>
+                    </div>
+                  <?php endif; ?>
+                </div>
+                <template data-dialogue-line-template>
+                  <div class="script-line" data-dialogue-row>
+                    <input type="hidden" name="lines[__INDEX__][id]" value="new">
+                    <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>
+                    <div class="script-speaker-cell">
+                      <label class="script-speaker-field">
+                        <span class="sr-only">Speaker</span>
+                        <select class="script-speaker-select" name="lines[__INDEX__][speaker]" aria-label="Speaker">
+                          <?= speaker_options($characters) ?>
+                        </select>
+                      </label>
+                      <div class="script-line-controls" aria-label="Line actions">
+                        <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
+                        <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
+                        <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
+                      </div>
+                    </div>
+                    <div class="script-text-cell">
+                      <label class="script-text-field">
+                        <span class="sr-only">Line</span>
+                        <textarea class="script-line-text" name="lines[__INDEX__][body]" rows="1" aria-label="Line"></textarea>
+                      </label>
+                      <label class="script-lock" title="Keep this line locked">
+                        <input type="checkbox" name="lines[__INDEX__][locked]" value="1">
+                        <span class="sr-only">Locked</span>
+                      </label>
+                    </div>
+                  </div>
+                </template>
+                <div class="dialogue-actions">
+                  <button class="btn subtle" type="button" data-add-dialogue-line>Add line at end</button>
+                  <button class="btn primary">Save exchange dialogue</button>
+                </div>
+              </form>
+            </details>
+          </article>
+        <?php endforeach; ?>
+        <?php if (!$activeExchanges): ?>
+          <div class="empty-state">No exchanges in the current plan yet.</div>
+        <?php endif; ?>
+      </div>
+
+      <div class="two-col exchange-template-admin">
+        <form method="post" action="admin-api.php" class="stacked-card">
+          <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="save_exchange_recipe_template">
+          <h3>Add exchange recipe template</h3>
+          <label>Title<input name="title" required placeholder="Smooth Intent → Practical Interruption"></label>
+          <label>Slug<input name="slug" placeholder="comedy__smooth_intent_practical_interruption"></label>
+          <label>Label<input name="label" placeholder="[COMEDY] Smooth Intent → Practical Interruption"></label>
+          <div class="mini-grid">
+            <label>Category<input name="category" value="comedy"></label>
+            <label>UI prefix<input name="ui_prefix" value="[COMEDY]"></label>
+          </div>
+          <label>Tone intensity<input name="tone_intensity" placeholder="low, medium, high"></label>
+          <label>Scene modes, one per line<textarea name="scene_modes" rows="3"></textarea></label>
+          <label>Use for<textarea name="use_for" rows="3"></textarea></label>
+          <label>Beats, one per line<textarea name="beats" rows="6"></textarea></label>
+          <label>Required pivot<textarea name="required_pivot" rows="2"></textarea></label>
+          <label>Comedy engine, one per line<textarea name="comedy_engine" rows="3"></textarea></label>
+          <div class="mini-grid">
+            <label>Default A act<input name="default_a_act"></label>
+            <label>Default B response<input name="default_b_response"></label>
+          </div>
+          <label>Risk notes<textarea name="risk_notes" rows="2"></textarea></label>
+          <label class="checkbox"><input type="checkbox" name="is_active" value="1" checked> Active</label>
+          <button class="btn">Add exchange template</button>
+        </form>
+        <div class="list-card">
+          <h3>Exchange recipe templates</h3>
+          <?php foreach ($exchangeTemplates as $template): ?>
+            <details class="item-detail">
+              <summary><strong><?= h($template['title']) ?></strong> <span class="badge"><?= $template['is_active'] ? 'active' : 'off' ?></span></summary>
+              <p><?= h(compact_text($template['use_for'], 260)) ?></p>
+              <pre><?= h(json_lines_text($template['beats_json'])) ?></pre>
+            </details>
+          <?php endforeach; ?>
+        </div>
       </div>
     </section>
 
@@ -301,7 +665,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
             <?php if (!$latest): ?>
               <div class="empty-state">No dialogue version saved for this scene yet. Add lines below, then save.</div>
             <?php endif; ?>
-            <template id="dialogue-line-template">
+            <template id="dialogue-line-template" data-dialogue-line-template>
               <div class="script-line" data-dialogue-row>
                 <input type="hidden" name="lines[__INDEX__][id]" value="new">
                 <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>

@@ -68,6 +68,15 @@ textarea { resize: vertical; }
 .line-list { display:grid; gap:.5rem; margin:.8rem 0; }
 .line-row { display:grid; grid-template-columns: 28px 100px 1fr; gap:.6rem; align-items:start; border:1px solid var(--line); padding:.7rem; border-radius: 12px; font-weight:500; }
 .dialogue-edit-form { display:grid; gap:.8rem; }
+.exchange-overview { display:grid; grid-template-columns: .95fr 1.05fr; gap:1rem; align-items:start; margin-bottom:1rem; }
+.exchange-list { display:grid; gap:1rem; }
+.exchange-item { display:grid; gap:.85rem; }
+.exchange-item-header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; }
+.exchange-stats { display:flex; gap:.4rem; flex-wrap:wrap; justify-content:flex-end; }
+.exchange-template-admin { margin-top:1rem; }
+.compact-form { margin-top:.7rem; }
+.exchange-variable-list { display:grid; gap:.5rem; margin:.7rem 0; }
+.variable-row { grid-template-columns: minmax(84px, auto) 150px minmax(0, 1fr); }
 .script-editor-card { background:#fffdf7; border-color:#d9cdbd; }
 .script-page { display:grid; gap:.08rem; background:#fffaf1; border:1px solid #d6c7b5; border-radius:8px; padding:1rem 1.15rem; box-shadow: inset 0 0 0 1px rgba(255,255,255,.7); }
 .script-line { position:relative; display:grid; grid-template-columns: 1fr; gap:.08rem; align-items:start; padding:.18rem .2rem .34rem; border-radius:5px; }
@@ -116,7 +125,9 @@ textarea { resize: vertical; }
   .app-shell { grid-template-columns: 1fr; }
   .sidebar { position:relative; height:auto; }
   .sidebar nav { grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); }
-  .hero-panel, .two-col { grid-template-columns: 1fr; }
+  .hero-panel, .two-col, .exchange-overview { grid-template-columns: 1fr; }
+  .exchange-item-header { display:grid; }
+  .exchange-stats { justify-content:flex-start; }
   .script-page { padding:.75rem .55rem; }
   .script-line { gap:.16rem; padding:.28rem .25rem; }
   .script-speaker-cell { grid-template-columns:minmax(130px, 1fr) auto; }

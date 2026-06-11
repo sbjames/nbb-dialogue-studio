@@ -2,6 +2,7 @@
 require_once __DIR__ . '/src/bootstrap.php';
 require_admin();
 Repository::ensureRevisionTables();
+Repository::ensureExchangeTables();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Location: index.php');
@@ -11,6 +12,41 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 verify_csrf();
 $action = (string)($_POST['action'] ?? '');
 $redirect = 'index.php';
+
+function parse_exchange_outline_text(string $text): array {
+    $rows = preg_split('/\r?\n/', trim($text)) ?: [];
+    $exchanges = [];
+    $fallbackOrder = 1;
+    foreach ($rows as $row) {
+        $row = trim($row);
+        if ($row === '') {
+            continue;
+        }
+        $parts = array_map('trim', explode('|', $row));
+        if (count($parts) === 1) {
+            $label = preg_replace('/^\s*\d+[\).:-]?\s*/', '', $parts[0]) ?? $parts[0];
+            $exchanges[] = [
+                'order' => $fallbackOrder,
+                'label' => $label !== '' ? $label : 'Exchange ' . $fallbackOrder,
+                'target_line_count' => null,
+            ];
+            $fallbackOrder++;
+            continue;
+        }
+        $order = is_numeric($parts[0] ?? '') ? (int)$parts[0] : $fallbackOrder;
+        $exchanges[] = [
+            'order' => $order > 0 ? $order : $fallbackOrder,
+            'label' => $parts[1] ?? ('Exchange ' . $fallbackOrder),
+            'target_line_count' => isset($parts[2]) && is_numeric($parts[2]) ? (int)$parts[2] : null,
+            'local_pressure' => $parts[3] ?? '',
+            'emotional_core' => $parts[4] ?? '',
+            'required_pivot' => $parts[5] ?? '',
+            'summary' => $parts[6] ?? '',
+        ];
+        $fallbackOrder++;
+    }
+    return $exchanges;
+}
 
 try {
     switch ($action) {
@@ -259,6 +295,105 @@ try {
             $label = trim((string)($_POST['label'] ?? '')) ?: 'Manual edit ' . date('Y-m-d H:i');
             $notes = $sourceVersion ? 'Edited in web UI from version #' . $versionId . ' (' . $sourceVersion['label'] . ').' : 'Created in web UI dialogue editor.';
             Repository::saveDialogueVersion($sceneId, $recipeId, $label, $lines, 'user', $notes, true);
+            $redirect .= '#dialogue';
+            break;
+
+        case 'save_exchange_recipe_template':
+            Repository::saveExchangeRecipeTemplate($_POST, 'web-ui');
+            $redirect .= '#exchanges';
+            break;
+
+        case 'save_exchange_plan':
+            $sceneId = (int)($_POST['scene_id'] ?? 0);
+            if ($sceneId <= 0) { throw new RuntimeException('Scene is required.'); }
+            $parentRecipe = Repository::findRecipeBySlugOrId($_POST['parent_scene_recipe_id'] ?? null);
+            $exchanges = parse_exchange_outline_text((string)($_POST['exchanges_text'] ?? ''));
+            if (!$exchanges) { throw new RuntimeException('Add at least one exchange outline row.'); }
+            Repository::saveSceneExchangePlan(
+                $sceneId,
+                $parentRecipe ? (int)$parentRecipe['id'] : null,
+                trim((string)($_POST['label'] ?? '')) ?: 'Exchange plan ' . date('Y-m-d H:i'),
+                $exchanges,
+                'user',
+                trim((string)($_POST['notes'] ?? '')),
+                true,
+                null
+            );
+            $redirect .= '#exchanges';
+            break;
+
+        case 'save_exchange':
+            $exchangeId = (int)($_POST['exchange_id'] ?? 0);
+            if ($exchangeId <= 0) { throw new RuntimeException('Exchange is required.'); }
+            Repository::updateSceneExchange($exchangeId, $_POST, 'web-ui');
+            $redirect .= '#exchange-' . $exchangeId;
+            break;
+
+        case 'save_exchange_recipe':
+            $exchangeId = (int)($_POST['exchange_id'] ?? 0);
+            if ($exchangeId <= 0) { throw new RuntimeException('Exchange is required.'); }
+            Repository::saveExchangeRecipe($exchangeId, $_POST, 'web-ui', true);
+            $redirect .= '#exchange-' . $exchangeId;
+            break;
+
+        case 'save_exchange_variable':
+            $exchangeId = (int)($_POST['exchange_id'] ?? 0);
+            if ($exchangeId <= 0) { throw new RuntimeException('Exchange is required.'); }
+            Repository::saveExchangeVariable($exchangeId, $_POST, 'web-ui');
+            $redirect .= '#exchange-' . $exchangeId;
+            break;
+
+        case 'save_exchange_dialogue_edits':
+            $exchangeId = (int)($_POST['exchange_id'] ?? 0);
+            if ($exchangeId <= 0) { throw new RuntimeException('Exchange is required.'); }
+            $versionId = (int)($_POST['version_id'] ?? 0);
+            $sourceVersion = $versionId > 0 ? Repository::getExchangeDialogueVersion($versionId) : null;
+            if ($sourceVersion && (int)$sourceVersion['exchange_id'] !== $exchangeId) {
+                throw new RuntimeException('Exchange dialogue version does not belong to this exchange.');
+            }
+            $postedLines = $_POST['lines'] ?? [];
+            if (!is_array($postedLines)) { $postedLines = []; }
+            $lines = [];
+            $order = 1;
+            foreach ($postedLines as $postedLine) {
+                if (!is_array($postedLine) || !empty($postedLine['delete'])) {
+                    continue;
+                }
+                $body = trim((string)($postedLine['body'] ?? ''));
+                if ($body === '') {
+                    continue;
+                }
+                $lines[] = [
+                    'order' => $order,
+                    'speaker' => trim((string)($postedLine['speaker'] ?? 'Unknown')) ?: 'Unknown',
+                    'line' => $body,
+                    'locked' => !empty($postedLine['locked']),
+                    'stage_direction' => $postedLine['stage_direction'] ?? null,
+                    'beat_label' => $postedLine['beat_label'] ?? null,
+                    'pressure_shift' => $postedLine['pressure_shift'] ?? null,
+                    'status_shift' => $postedLine['status_shift'] ?? null,
+                    'evidence_used' => $postedLine['evidence_used'] ?? null,
+                ];
+                $order++;
+            }
+            if (!$lines) { throw new RuntimeException('No exchange dialogue lines found.'); }
+            $label = trim((string)($_POST['label'] ?? '')) ?: 'Exchange edit ' . date('Y-m-d H:i');
+            $notes = $sourceVersion ? 'Edited in web UI from exchange version #' . $versionId . ' (' . $sourceVersion['label'] . ').' : 'Created in web UI exchange editor.';
+            Repository::saveExchangeDialogue($exchangeId, $label, $lines, 'user', $notes, true);
+            $redirect .= '#exchange-' . $exchangeId;
+            break;
+
+        case 'compile_exchanges_to_dialogue':
+            $sceneId = (int)($_POST['scene_id'] ?? 0);
+            if ($sceneId <= 0) { throw new RuntimeException('Scene is required.'); }
+            $planId = (int)($_POST['plan_id'] ?? 0);
+            Repository::compileExchangesToDialogue(
+                $sceneId,
+                $planId > 0 ? $planId : null,
+                trim((string)($_POST['label'] ?? '')) ?: 'Compiled exchanges ' . date('Y-m-d H:i'),
+                'user',
+                trim((string)($_POST['notes'] ?? ''))
+            );
             $redirect .= '#dialogue';
             break;
 

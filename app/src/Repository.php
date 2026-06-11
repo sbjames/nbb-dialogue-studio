@@ -26,6 +26,11 @@ final class Repository
         'canon_items' => ['entity_type', 'entity_id', 'entity_name', 'item_key', 'item_value', 'status', 'scene_id', 'source_label', 'priority'],
         'context_items' => ['item_type', 'title', 'body', 'status', 'tags', 'scene_id', 'character_id', 'source_label'],
         'recipe_previews' => ['scene_id', 'recipe_id', 'recipe_slug', 'label', 'fit_label', 'fit_score', 'tailored_beats', 'pressure_path', 'sample_exchange', 'best_use', 'risk_notes', 'song_potential', 'created_by'],
+        'exchange_recipe_templates' => ['slug', 'title', 'label', 'category', 'ui_prefix', 'tone_intensity', 'scene_modes_json', 'use_for', 'beats_json', 'required_pivot', 'comedy_engine_json', 'default_a_act', 'default_b_response', 'risk_notes', 'is_active'],
+        'scene_exchange_plans' => ['scene_id', 'parent_scene_recipe_id', 'label', 'notes', 'status', 'is_current', 'created_by', 'source_prompt'],
+        'scene_exchanges' => ['plan_id', 'scene_id', 'exchange_order', 'label', 'target_line_count', 'summary', 'local_pressure', 'emotional_core', 'entry_state', 'exit_state', 'required_pivot', 'evidence_object', 'public_witnesses', 'deadline', 'song_pressure', 'status'],
+        'scene_exchange_recipes' => ['exchange_id', 'parent_scene_recipe_id', 'template_id', 'relationship_to_scene_recipe', 'label', 'category', 'ui_prefix', 'tone_intensity', 'scene_modes_json', 'use_for', 'beats_json', 'required_pivot', 'comedy_engine_json', 'default_a_act', 'default_b_response', 'tailored_beats', 'pressure_path', 'risk_notes', 'created_by', 'is_current'],
+        'exchange_variables' => ['exchange_id', 'variable_type', 'variable_key', 'variable_value', 'status', 'source_label'],
     ];
 
     public static function ensureRevisionTables(): void
@@ -67,6 +72,256 @@ final class Repository
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         $ensured = true;
+    }
+
+    public static function ensureExchangeTables(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_recipe_templates (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(190) NOT NULL UNIQUE,
+                title VARCHAR(190) NOT NULL,
+                label VARCHAR(255) NULL,
+                category VARCHAR(120) DEFAULT "exchange_recipe",
+                ui_prefix VARCHAR(60) NULL,
+                tone_intensity VARCHAR(60) NULL,
+                scene_modes_json LONGTEXT NULL,
+                use_for LONGTEXT NULL,
+                beats_json LONGTEXT NULL,
+                required_pivot LONGTEXT NULL,
+                comedy_engine_json LONGTEXT NULL,
+                default_a_act VARCHAR(190) NULL,
+                default_b_response VARCHAR(190) NULL,
+                risk_notes LONGTEXT NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_exchange_recipe_templates_active (is_active),
+                INDEX idx_exchange_recipe_templates_slug (slug)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_exchange_plans (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                scene_id INT NOT NULL,
+                parent_scene_recipe_id INT NULL,
+                label VARCHAR(190) NOT NULL,
+                notes LONGTEXT NULL,
+                status ENUM("active","experimental","deprecated","locked") NOT NULL DEFAULT "active",
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                source_prompt LONGTEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_scene_exchange_plans_scene (scene_id, is_current),
+                INDEX idx_scene_exchange_plans_recipe (parent_scene_recipe_id),
+                CONSTRAINT fk_scene_exchange_plans_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_exchange_plans_recipe FOREIGN KEY (parent_scene_recipe_id) REFERENCES recipes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_exchanges (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                plan_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                exchange_order INT NOT NULL,
+                label VARCHAR(190) NOT NULL,
+                target_line_count INT NULL,
+                summary LONGTEXT NULL,
+                local_pressure LONGTEXT NULL,
+                emotional_core LONGTEXT NULL,
+                entry_state LONGTEXT NULL,
+                exit_state LONGTEXT NULL,
+                required_pivot LONGTEXT NULL,
+                evidence_object VARCHAR(190) NULL,
+                public_witnesses LONGTEXT NULL,
+                deadline VARCHAR(190) NULL,
+                song_pressure LONGTEXT NULL,
+                status ENUM("active","experimental","deprecated","locked") NOT NULL DEFAULT "active",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_scene_exchanges_order (plan_id, exchange_order),
+                INDEX idx_scene_exchanges_scene (scene_id, exchange_order),
+                INDEX idx_scene_exchanges_plan (plan_id, exchange_order),
+                CONSTRAINT fk_scene_exchanges_plan FOREIGN KEY (plan_id) REFERENCES scene_exchange_plans(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_exchanges_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_exchange_recipes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                exchange_id INT NOT NULL,
+                parent_scene_recipe_id INT NULL,
+                template_id INT NULL,
+                relationship_to_scene_recipe VARCHAR(80) DEFAULT "intensifies",
+                label VARCHAR(255) NOT NULL,
+                category VARCHAR(120) DEFAULT "exchange_recipe",
+                ui_prefix VARCHAR(60) NULL,
+                tone_intensity VARCHAR(60) NULL,
+                scene_modes_json LONGTEXT NULL,
+                use_for LONGTEXT NULL,
+                beats_json LONGTEXT NULL,
+                required_pivot LONGTEXT NULL,
+                comedy_engine_json LONGTEXT NULL,
+                default_a_act VARCHAR(190) NULL,
+                default_b_response VARCHAR(190) NULL,
+                tailored_beats LONGTEXT NULL,
+                pressure_path LONGTEXT NULL,
+                risk_notes LONGTEXT NULL,
+                created_by VARCHAR(80) DEFAULT "gpt",
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_scene_exchange_recipes_exchange (exchange_id, is_current),
+                INDEX idx_scene_exchange_recipes_parent (parent_scene_recipe_id),
+                INDEX idx_scene_exchange_recipes_template (template_id),
+                CONSTRAINT fk_scene_exchange_recipes_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_exchange_recipes_parent FOREIGN KEY (parent_scene_recipe_id) REFERENCES recipes(id) ON DELETE SET NULL,
+                CONSTRAINT fk_scene_exchange_recipes_template FOREIGN KEY (template_id) REFERENCES exchange_recipe_templates(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_dialogue_versions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                exchange_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                label VARCHAR(190) NOT NULL,
+                created_by VARCHAR(80) DEFAULT "user",
+                source_prompt LONGTEXT NULL,
+                notes LONGTEXT NULL,
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_exchange_dialogue_versions_exchange (exchange_id, is_current),
+                INDEX idx_exchange_dialogue_versions_scene (scene_id, created_at),
+                CONSTRAINT fk_exchange_dialogue_versions_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_versions_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_dialogue_lines (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                exchange_dialogue_version_id INT NOT NULL,
+                exchange_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                line_order INT NOT NULL,
+                speaker VARCHAR(190) NOT NULL,
+                body LONGTEXT NOT NULL,
+                stage_direction LONGTEXT NULL,
+                is_locked TINYINT(1) NOT NULL DEFAULT 0,
+                beat_label VARCHAR(190) NULL,
+                pressure_shift LONGTEXT NULL,
+                status_shift LONGTEXT NULL,
+                evidence_used LONGTEXT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_exchange_dialogue_lines_version (exchange_dialogue_version_id, line_order),
+                INDEX idx_exchange_dialogue_lines_exchange (exchange_id, line_order),
+                INDEX idx_exchange_dialogue_lines_locked (is_locked),
+                CONSTRAINT fk_exchange_dialogue_lines_version FOREIGN KEY (exchange_dialogue_version_id) REFERENCES exchange_dialogue_versions(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_lines_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_variables (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                exchange_id INT NOT NULL,
+                variable_type VARCHAR(80) NOT NULL DEFAULT "note",
+                variable_key VARCHAR(190) NOT NULL,
+                variable_value LONGTEXT NOT NULL,
+                status ENUM("active","experimental","deprecated","locked","scene_specific","arc_future","contradiction") NOT NULL DEFAULT "active",
+                source_label VARCHAR(190) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_exchange_variables_exchange (exchange_id, status),
+                INDEX idx_exchange_variables_key (variable_key),
+                CONSTRAINT fk_exchange_variables_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        set_setting('exchange_context_budget_thin', setting('exchange_context_budget_thin') ?: '{"scene_mode":"thin","exchange_dialogue_lines":20,"exchange_summaries":12,"variables":8}');
+        set_setting('exchange_context_budget_normal', setting('exchange_context_budget_normal') ?: '{"scene_mode":"normal","exchange_dialogue_lines":40,"exchange_summaries":20,"variables":14}');
+        set_setting('exchange_context_budget_deep', setting('exchange_context_budget_deep') ?: '{"scene_mode":"deep","exchange_dialogue_lines":80,"exchange_summaries":40,"variables":30}');
+        self::seedDefaultExchangeRecipeTemplates();
+        $ensured = true;
+    }
+
+    private static function seedDefaultExchangeRecipeTemplates(): void
+    {
+        $templates = [
+            [
+                1,
+                'comedy__flirtatious_comment_literal_misread',
+                'Flirtatious Comment → Literal Misread → Awkward Clarification',
+                '[COMEDY] Flirtatious Comment → Literal Misread → Awkward Clarification → Honest Permission',
+                'comedy',
+                '[COMEDY]',
+                'low',
+                ['[COMEDY] awkward flirting', '[COMEDY] accidental honesty', '[COMEDY] consent check'],
+                'Comic sexual tension, double meanings, awkward flirting, accidental honesty.',
+                [
+                    'A makes a flirtatious or suggestive comment.',
+                    'B misreads it too literally, too innocently, or too intensely.',
+                    'A clarifies, but the clarification makes the wording more awkward.',
+                    'B reveals they were not offended, only surprised or amused.',
+                    'Both recalibrate with a joke, invitation, or boundary.',
+                ],
+                'The misunderstanding becomes permission to be more honest or more playful.',
+                ['[COMEDY] misunderstanding', '[COMEDY] bad wording', '[COMEDY] desire translated badly'],
+                '[COMEDY] tease',
+                '[COMEDY] misreads',
+                'Must keep consent and character dignity clear; do not let awkwardness become shame.',
+            ],
+            [
+                2,
+                'comedy__smooth_intent_practical_interruption',
+                'Smooth Intent → Practical Interruption → Awkward Logistics',
+                '[COMEDY] Smooth Intent → Practical Interruption → Awkward Logistics → Intimacy Survives',
+                'comedy',
+                '[COMEDY]',
+                'low',
+                ['[COMEDY] awkward logistics', '[COMEDY] flirtation', '[COMEDY] consent check'],
+                'Sex-positive comedy where practical details interrupt erotic confidence.',
+                [
+                    'A tries to create a smooth, sexy, or romantic moment.',
+                    'B interrupts with a practical question or logistical concern.',
+                    'A tries to stay sexy while answering something deeply unsexy.',
+                    'The practical detail exposes insecurity, over-planning, or competence.',
+                    'The moment becomes funnier but not ruined.',
+                ],
+                'Practicality interrupts erotic performance without killing consent, warmth, or desire.',
+                ['[COMEDY] practical interruption', '[COMEDY] bad timing', '[COMEDY] competence as intimacy'],
+                '[COMEDY] smooth intent',
+                '[COMEDY] practical interruption',
+                'Risk of becoming generic logistics unless the practical detail exposes character or pressure.',
+            ],
+        ];
+        $stmt = db()->prepare(
+            'INSERT IGNORE INTO exchange_recipe_templates (id, slug, title, label, category, ui_prefix, tone_intensity, scene_modes_json, use_for, beats_json, required_pivot, comedy_engine_json, default_a_act, default_b_response, risk_notes, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+        );
+        foreach ($templates as $template) {
+            $stmt->execute([
+                $template[0],
+                $template[1],
+                $template[2],
+                $template[3],
+                $template[4],
+                $template[5],
+                $template[6],
+                self::jsonOrText($template[7]),
+                $template[8],
+                self::jsonOrText($template[9]),
+                $template[10],
+                self::jsonOrText($template[11]),
+                $template[12],
+                $template[13],
+                $template[14],
+            ]);
+        }
     }
 
     public static function createChangeBatch(string $label, string $createdBy = 'user', ?string $sourceLabel = null, ?string $notes = null): int
@@ -351,6 +606,599 @@ final class Repository
         );
     }
 
+    public static function getExchangeRecipeTemplates(bool $activeOnly = true): array
+    {
+        self::ensureExchangeTables();
+        $sql = 'SELECT * FROM exchange_recipe_templates ' . ($activeOnly ? 'WHERE is_active = 1 ' : '') . 'ORDER BY category, title';
+        return rows($sql);
+    }
+
+    public static function findExchangeRecipeTemplateBySlugOrId(string|int|null $template): ?array
+    {
+        self::ensureExchangeTables();
+        if ($template === null || $template === '') {
+            return null;
+        }
+        if (is_numeric((string)$template)) {
+            return row('SELECT * FROM exchange_recipe_templates WHERE id = ?', [(int)$template]);
+        }
+        return row('SELECT * FROM exchange_recipe_templates WHERE slug = ?', [(string)$template]);
+    }
+
+    public static function currentExchangePlan(int $sceneId): ?array
+    {
+        self::ensureExchangeTables();
+        return row(
+            'SELECT sep.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug
+             FROM scene_exchange_plans sep
+             LEFT JOIN recipes r ON r.id = sep.parent_scene_recipe_id
+             WHERE sep.scene_id = ?
+             ORDER BY sep.is_current DESC, sep.created_at DESC, sep.id DESC
+             LIMIT 1',
+            [$sceneId]
+        );
+    }
+
+    public static function exchangePlanWithExchanges(int $planId): ?array
+    {
+        self::ensureExchangeTables();
+        $plan = row(
+            'SELECT sep.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug
+             FROM scene_exchange_plans sep
+             LEFT JOIN recipes r ON r.id = sep.parent_scene_recipe_id
+             WHERE sep.id = ?',
+            [$planId]
+        );
+        if (!$plan) {
+            return null;
+        }
+        $plan['exchanges'] = rows('SELECT * FROM scene_exchanges WHERE plan_id = ? ORDER BY exchange_order ASC, id ASC', [$planId]);
+        return $plan;
+    }
+
+    public static function findExchangeById(int $exchangeId): ?array
+    {
+        self::ensureExchangeTables();
+        return row(
+            'SELECT se.*, sep.parent_scene_recipe_id, sep.label AS plan_label, sep.is_current AS plan_is_current
+             FROM scene_exchanges se
+             JOIN scene_exchange_plans sep ON sep.id = se.plan_id
+             WHERE se.id = ?',
+            [$exchangeId]
+        );
+    }
+
+    public static function findExchangeBySceneOrder(int $sceneId, int $exchangeOrder): ?array
+    {
+        self::ensureExchangeTables();
+        return row(
+            'SELECT se.*, sep.parent_scene_recipe_id, sep.label AS plan_label, sep.is_current AS plan_is_current
+             FROM scene_exchanges se
+             JOIN scene_exchange_plans sep ON sep.id = se.plan_id
+             WHERE se.scene_id = ? AND se.exchange_order = ?
+             ORDER BY sep.is_current DESC, sep.created_at DESC, sep.id DESC
+             LIMIT 1',
+            [$sceneId, $exchangeOrder]
+        );
+    }
+
+    public static function exchangeRecipeForExchange(int $exchangeId): ?array
+    {
+        self::ensureExchangeTables();
+        return row(
+            'SELECT ser.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug, ert.title AS template_title, ert.slug AS template_slug
+             FROM scene_exchange_recipes ser
+             LEFT JOIN recipes r ON r.id = ser.parent_scene_recipe_id
+             LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id
+             WHERE ser.exchange_id = ?
+             ORDER BY ser.is_current DESC, ser.created_at DESC, ser.id DESC
+             LIMIT 1',
+            [$exchangeId]
+        );
+    }
+
+    public static function exchangeVariables(int $exchangeId, int $limit = 20): array
+    {
+        self::ensureExchangeTables();
+        return rows(
+            'SELECT * FROM exchange_variables
+             WHERE exchange_id = ?
+             ORDER BY FIELD(status,"locked","active","scene_specific","arc_future","experimental","deprecated","contradiction"), updated_at DESC
+             LIMIT ' . (int)$limit,
+            [$exchangeId]
+        );
+    }
+
+    public static function latestExchangeDialogue(int $exchangeId, int $limit = 40): array
+    {
+        self::ensureExchangeTables();
+        $version = row('SELECT * FROM exchange_dialogue_versions WHERE exchange_id = ? ORDER BY is_current DESC, created_at DESC, id DESC LIMIT 1', [$exchangeId]);
+        if (!$version) {
+            return [];
+        }
+        $lines = rows('SELECT * FROM exchange_dialogue_lines WHERE exchange_dialogue_version_id = ? ORDER BY line_order ASC LIMIT ' . (int)$limit, [(int)$version['id']]);
+        return [
+            'version' => $version,
+            'lines' => $lines,
+        ];
+    }
+
+    public static function getExchangeDialogueVersion(int $versionId): ?array
+    {
+        self::ensureExchangeTables();
+        $version = row('SELECT * FROM exchange_dialogue_versions WHERE id = ?', [$versionId]);
+        if (!$version) {
+            return null;
+        }
+        $version['lines'] = rows('SELECT * FROM exchange_dialogue_lines WHERE exchange_dialogue_version_id = ? ORDER BY line_order ASC', [$versionId]);
+        return $version;
+    }
+
+    public static function exchangeRecipeMap(array $exchangeIds): array
+    {
+        self::ensureExchangeTables();
+        $ids = array_values(array_filter(array_map('intval', $exchangeIds)));
+        if (!$ids) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $rows = rows(
+            'SELECT ser.*, ert.title AS template_title
+             FROM scene_exchange_recipes ser
+             LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id
+             WHERE ser.exchange_id IN (' . $placeholders . ')
+             ORDER BY ser.exchange_id ASC, ser.is_current DESC, ser.created_at DESC, ser.id DESC',
+            $ids
+        );
+        $map = [];
+        foreach ($rows as $recipe) {
+            $exchangeId = (int)$recipe['exchange_id'];
+            if (!isset($map[$exchangeId])) {
+                $map[$exchangeId] = $recipe;
+            }
+        }
+        return $map;
+    }
+
+    public static function exchangeDialogueMap(array $exchangeIds): array
+    {
+        self::ensureExchangeTables();
+        $ids = array_values(array_filter(array_map('intval', $exchangeIds)));
+        if (!$ids) {
+            return [];
+        }
+        $map = [];
+        foreach ($ids as $id) {
+            $map[$id] = self::latestExchangeDialogue($id, 120);
+        }
+        return $map;
+    }
+
+    public static function saveExchangeRecipeTemplate(array $template, string $createdBy = 'web-ui'): int
+    {
+        self::ensureExchangeTables();
+        $id = (int)($template['id'] ?? 0);
+        $title = trim((string)($template['title'] ?? ''));
+        if ($title === '') {
+            throw new RuntimeException('Exchange recipe template title is required.');
+        }
+        $slug = trim((string)($template['slug'] ?? '')) ?: slugify($title);
+        $before = $id > 0 ? self::snapshotRecord('exchange_recipe_templates', $id) : null;
+        $params = [
+            $slug,
+            $title,
+            trim((string)($template['label'] ?? $title)),
+            trim((string)($template['category'] ?? 'exchange_recipe')),
+            trim((string)($template['ui_prefix'] ?? '')),
+            trim((string)($template['tone_intensity'] ?? '')),
+            self::jsonField($template['scene_modes'] ?? $template['scene_modes_json'] ?? null),
+            trim((string)($template['use_for'] ?? '')),
+            self::jsonField($template['beats'] ?? $template['beats_json'] ?? null),
+            trim((string)($template['required_pivot'] ?? '')),
+            self::jsonField($template['comedy_engine'] ?? $template['comedy_engine_json'] ?? null),
+            trim((string)($template['default_a_act'] ?? '')),
+            trim((string)($template['default_b_response'] ?? '')),
+            trim((string)($template['risk_notes'] ?? '')),
+            !empty($template['is_active']) ? 1 : 0,
+        ];
+        if ($id > 0) {
+            execute_sql('UPDATE exchange_recipe_templates SET slug=?, title=?, label=?, category=?, ui_prefix=?, tone_intensity=?, scene_modes_json=?, use_for=?, beats_json=?, required_pivot=?, comedy_engine_json=?, default_a_act=?, default_b_response=?, risk_notes=?, is_active=? WHERE id=?', array_merge($params, [$id]));
+        } else {
+            execute_sql('INSERT INTO exchange_recipe_templates (slug, title, label, category, ui_prefix, tone_intensity, scene_modes_json, use_for, beats_json, required_pivot, comedy_engine_json, default_a_act, default_b_response, risk_notes, is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', $params);
+            $id = (int)db()->lastInsertId();
+        }
+        self::logRevision('exchange_recipe_templates', $id, $before ? 'update' : 'create', $before, self::snapshotRecord('exchange_recipe_templates', $id), $createdBy, 'exchange-template');
+        return $id;
+    }
+
+    public static function saveSceneExchangePlan(int $sceneId, ?int $parentSceneRecipeId, string $label, array $exchanges, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
+    {
+        self::ensureExchangeTables();
+        self::ensureRevisionTables();
+        if (!self::findScene($sceneId)) {
+            throw new RuntimeException('Scene not found.');
+        }
+        if (!$exchanges) {
+            throw new RuntimeException('At least one exchange is required.');
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            if ($makeCurrent) {
+                execute_sql('UPDATE scene_exchange_plans SET is_current = 0 WHERE scene_id = ?', [$sceneId]);
+            }
+            $stmt = $pdo->prepare('INSERT INTO scene_exchange_plans (scene_id, parent_scene_recipe_id, label, notes, status, is_current, created_by, source_prompt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute([
+                $sceneId,
+                $parentSceneRecipeId,
+                trim($label) !== '' ? trim($label) : 'Exchange plan ' . gmdate('Y-m-d H:i'),
+                $notes,
+                'active',
+                $makeCurrent ? 1 : 0,
+                $createdBy,
+                $sourcePrompt,
+            ]);
+            $planId = (int)$pdo->lastInsertId();
+            $insert = $pdo->prepare(
+                'INSERT INTO scene_exchanges (plan_id, scene_id, exchange_order, label, target_line_count, summary, local_pressure, emotional_core, entry_state, exit_state, required_pivot, evidence_object, public_witnesses, deadline, song_pressure, status)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $order = 1;
+            $usedOrders = [];
+            $insertedCount = 0;
+            foreach ($exchanges as $exchange) {
+                if (!is_array($exchange)) {
+                    continue;
+                }
+                $exchangeOrder = isset($exchange['order']) ? (int)$exchange['order'] : (int)($exchange['exchange_order'] ?? $order);
+                if ($exchangeOrder <= 0 || isset($usedOrders[$exchangeOrder])) {
+                    while (isset($usedOrders[$order])) {
+                        $order++;
+                    }
+                    $exchangeOrder = $order;
+                }
+                $usedOrders[$exchangeOrder] = true;
+                $exchangeLabel = trim((string)($exchange['label'] ?? 'Exchange ' . $exchangeOrder));
+                $insert->execute([
+                    $planId,
+                    $sceneId,
+                    $exchangeOrder,
+                    $exchangeLabel !== '' ? $exchangeLabel : 'Exchange ' . $exchangeOrder,
+                    isset($exchange['target_line_count']) && $exchange['target_line_count'] !== '' ? (int)$exchange['target_line_count'] : null,
+                    $exchange['summary'] ?? null,
+                    $exchange['local_pressure'] ?? $exchange['pressure'] ?? null,
+                    $exchange['emotional_core'] ?? null,
+                    $exchange['entry_state'] ?? null,
+                    $exchange['exit_state'] ?? null,
+                    $exchange['required_pivot'] ?? $exchange['pivot'] ?? null,
+                    $exchange['evidence_object'] ?? null,
+                    $exchange['public_witnesses'] ?? $exchange['witnesses'] ?? null,
+                    $exchange['deadline'] ?? null,
+                    $exchange['song_pressure'] ?? null,
+                    self::basicStatus((string)($exchange['status'] ?? 'active')),
+                ]);
+                $insertedCount++;
+                $order++;
+            }
+            if ($insertedCount <= 0) {
+                throw new RuntimeException('No valid exchanges were found.');
+            }
+            self::logRevision('scene_exchange_plans', $planId, 'create', null, self::snapshotRecord('scene_exchange_plans', $planId), $createdBy, 'exchange-plan');
+            foreach (rows('SELECT id FROM scene_exchanges WHERE plan_id = ?', [$planId]) as $exchangeRow) {
+                self::logRevision('scene_exchanges', (int)$exchangeRow['id'], 'create', null, self::snapshotRecord('scene_exchanges', (int)$exchangeRow['id']), $createdBy, 'exchange-plan');
+            }
+            $pdo->commit();
+            return $planId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function updateSceneExchange(int $exchangeId, array $data, string $createdBy = 'web-ui'): int
+    {
+        self::ensureExchangeTables();
+        $exchange = self::findExchangeById($exchangeId);
+        if (!$exchange) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $before = self::snapshotRecord('scene_exchanges', $exchangeId);
+        $params = [
+            isset($data['exchange_order']) && $data['exchange_order'] !== '' ? (int)$data['exchange_order'] : (int)$exchange['exchange_order'],
+            trim((string)($data['label'] ?? $exchange['label'])) ?: 'Exchange ' . (string)$exchange['exchange_order'],
+            isset($data['target_line_count']) && $data['target_line_count'] !== '' ? (int)$data['target_line_count'] : null,
+            trim((string)($data['summary'] ?? '')),
+            trim((string)($data['local_pressure'] ?? '')),
+            trim((string)($data['emotional_core'] ?? '')),
+            trim((string)($data['entry_state'] ?? '')),
+            trim((string)($data['exit_state'] ?? '')),
+            trim((string)($data['required_pivot'] ?? '')),
+            trim((string)($data['evidence_object'] ?? '')),
+            trim((string)($data['public_witnesses'] ?? '')),
+            trim((string)($data['deadline'] ?? '')),
+            trim((string)($data['song_pressure'] ?? '')),
+            self::basicStatus((string)($data['status'] ?? 'active')),
+            $exchangeId,
+        ];
+        execute_sql(
+            'UPDATE scene_exchanges SET exchange_order=?, label=?, target_line_count=?, summary=?, local_pressure=?, emotional_core=?, entry_state=?, exit_state=?, required_pivot=?, evidence_object=?, public_witnesses=?, deadline=?, song_pressure=?, status=? WHERE id=?',
+            $params
+        );
+        self::logRevision('scene_exchanges', $exchangeId, 'update', $before, self::snapshotRecord('scene_exchanges', $exchangeId), $createdBy, 'exchange-edit');
+        return $exchangeId;
+    }
+
+    public static function saveExchangeRecipe(int $exchangeId, array $recipe, string $createdBy = 'gpt', bool $makeCurrent = true): int
+    {
+        self::ensureExchangeTables();
+        $exchange = self::findExchangeById($exchangeId);
+        if (!$exchange) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $template = self::findExchangeRecipeTemplateBySlugOrId($recipe['template_id'] ?? $recipe['template_slug'] ?? null);
+        $parentRecipe = null;
+        if (!empty($recipe['parent_scene_recipe_id']) || !empty($recipe['parent_scene_recipe_slug'])) {
+            $parentRecipe = self::findRecipeBySlugOrId($recipe['parent_scene_recipe_id'] ?? $recipe['parent_scene_recipe_slug']);
+        }
+        $parentRecipeId = $parentRecipe ? (int)$parentRecipe['id'] : ($exchange['parent_scene_recipe_id'] !== null ? (int)$exchange['parent_scene_recipe_id'] : null);
+        if ($makeCurrent) {
+            execute_sql('UPDATE scene_exchange_recipes SET is_current = 0 WHERE exchange_id = ?', [$exchangeId]);
+        }
+        $label = trim((string)($recipe['label'] ?? $recipe['title'] ?? ($template['label'] ?? $template['title'] ?? 'Exchange recipe')));
+        $stmt = db()->prepare(
+            'INSERT INTO scene_exchange_recipes (exchange_id, parent_scene_recipe_id, template_id, relationship_to_scene_recipe, label, category, ui_prefix, tone_intensity, scene_modes_json, use_for, beats_json, required_pivot, comedy_engine_json, default_a_act, default_b_response, tailored_beats, pressure_path, risk_notes, created_by, is_current)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $exchangeId,
+            $parentRecipeId,
+            $template ? (int)$template['id'] : null,
+            self::exchangeRelationship((string)($recipe['relationship_to_scene_recipe'] ?? $recipe['relationship'] ?? 'intensifies')),
+            $label !== '' ? $label : 'Exchange recipe',
+            (string)($recipe['category'] ?? ($template['category'] ?? 'exchange_recipe')),
+            (string)($recipe['ui_prefix'] ?? ($template['ui_prefix'] ?? '')),
+            (string)($recipe['tone_intensity'] ?? ($template['tone_intensity'] ?? '')),
+            self::jsonField($recipe['scene_modes'] ?? $recipe['scene_modes_json'] ?? ($template['scene_modes_json'] ?? null)),
+            (string)($recipe['use_for'] ?? ($template['use_for'] ?? '')),
+            self::jsonField($recipe['beats'] ?? $recipe['beats_json'] ?? ($template['beats_json'] ?? null)),
+            (string)($recipe['required_pivot'] ?? ($template['required_pivot'] ?? '')),
+            self::jsonField($recipe['comedy_engine'] ?? $recipe['comedy_engine_json'] ?? ($template['comedy_engine_json'] ?? null)),
+            (string)($recipe['default_a_act'] ?? ($template['default_a_act'] ?? '')),
+            (string)($recipe['default_b_response'] ?? ($template['default_b_response'] ?? '')),
+            self::jsonOrText($recipe['tailored_beats'] ?? null),
+            self::jsonOrText($recipe['pressure_path'] ?? null),
+            self::jsonOrText($recipe['risk_notes'] ?? $recipe['risk'] ?? ($template['risk_notes'] ?? null)),
+            $createdBy,
+            $makeCurrent ? 1 : 0,
+        ]);
+        $id = (int)db()->lastInsertId();
+        self::logRevision('scene_exchange_recipes', $id, 'create', null, self::snapshotRecord('scene_exchange_recipes', $id), $createdBy, 'exchange-recipe');
+        return $id;
+    }
+
+    public static function saveExchangeDialogue(int $exchangeId, string $label, array $lines, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
+    {
+        self::ensureExchangeTables();
+        $exchange = self::findExchangeById($exchangeId);
+        if (!$exchange) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        if ($makeCurrent) {
+            execute_sql('UPDATE exchange_dialogue_versions SET is_current = 0 WHERE exchange_id = ?', [$exchangeId]);
+        }
+        $stmt = db()->prepare('INSERT INTO exchange_dialogue_versions (exchange_id, scene_id, label, created_by, notes, source_prompt, is_current) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->execute([
+            $exchangeId,
+            (int)$exchange['scene_id'],
+            trim($label) !== '' ? trim($label) : 'Exchange draft ' . gmdate('Y-m-d H:i'),
+            $createdBy,
+            $notes,
+            $sourcePrompt,
+            $makeCurrent ? 1 : 0,
+        ]);
+        $versionId = (int)db()->lastInsertId();
+        $insert = db()->prepare('INSERT INTO exchange_dialogue_lines (exchange_dialogue_version_id, exchange_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $order = 1;
+        foreach ($lines as $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+            $body = trim((string)($line['line'] ?? $line['body'] ?? ''));
+            if ($body === '') {
+                continue;
+            }
+            $insert->execute([
+                $versionId,
+                $exchangeId,
+                (int)$exchange['scene_id'],
+                (int)($line['order'] ?? $order),
+                self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown')),
+                $body,
+                $line['stage_direction'] ?? null,
+                !empty($line['locked']) ? 1 : 0,
+                $line['beat'] ?? $line['beat_label'] ?? null,
+                $line['pressure_shift'] ?? null,
+                $line['status_shift'] ?? null,
+                $line['evidence_used'] ?? null,
+            ]);
+            $order++;
+        }
+        return $versionId;
+    }
+
+    public static function saveExchangeVariable(int $exchangeId, array $variable, string $createdBy = 'gpt'): int
+    {
+        self::ensureExchangeTables();
+        if (!self::findExchangeById($exchangeId)) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $key = trim((string)($variable['key'] ?? $variable['variable_key'] ?? ''));
+        $value = trim((string)($variable['value'] ?? $variable['variable_value'] ?? ''));
+        if ($key === '' || $value === '') {
+            throw new RuntimeException('Exchange variable key and value are required.');
+        }
+        $stmt = db()->prepare('INSERT INTO exchange_variables (exchange_id, variable_type, variable_key, variable_value, status, source_label) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt->execute([
+            $exchangeId,
+            trim((string)($variable['type'] ?? $variable['variable_type'] ?? 'note')),
+            $key,
+            $value,
+            self::variableStatus((string)($variable['status'] ?? 'active')),
+            (string)($variable['source_label'] ?? $createdBy),
+        ]);
+        $id = (int)db()->lastInsertId();
+        self::logRevision('exchange_variables', $id, 'create', null, self::snapshotRecord('exchange_variables', $id), $createdBy, 'exchange-variable');
+        return $id;
+    }
+
+    public static function compileExchangesToDialogue(int $sceneId, ?int $planId, string $label, string $createdBy = 'gpt', ?string $notes = null): int
+    {
+        self::ensureExchangeTables();
+        $plan = $planId ? self::exchangePlanWithExchanges($planId) : self::currentExchangePlan($sceneId);
+        if (!$plan) {
+            throw new RuntimeException('Exchange plan not found.');
+        }
+        if ((int)$plan['scene_id'] !== $sceneId) {
+            throw new RuntimeException('Exchange plan does not belong to this scene.');
+        }
+        $exchanges = $plan['exchanges'] ?? rows('SELECT * FROM scene_exchanges WHERE plan_id = ? ORDER BY exchange_order ASC', [(int)$plan['id']]);
+        $lines = [];
+        $order = 1;
+        foreach ($exchanges as $exchange) {
+            $dialogue = self::latestExchangeDialogue((int)$exchange['id'], 200);
+            foreach (($dialogue['lines'] ?? []) as $line) {
+                $lines[] = [
+                    'order' => $order,
+                    'speaker' => $line['speaker'],
+                    'line' => $line['body'],
+                    'stage_direction' => $line['stage_direction'],
+                    'locked' => (bool)$line['is_locked'],
+                    'beat_label' => $line['beat_label'] ?: 'Exchange ' . (string)$exchange['exchange_order'] . ': ' . (string)$exchange['label'],
+                    'pressure_shift' => $line['pressure_shift'],
+                    'status_shift' => $line['status_shift'],
+                    'evidence_used' => $line['evidence_used'],
+                ];
+                $order++;
+            }
+        }
+        if (!$lines) {
+            throw new RuntimeException('No exchange dialogue lines found to compile.');
+        }
+        $compileNotes = trim((string)$notes);
+        $compileNotes = ($compileNotes !== '' ? $compileNotes . "\n" : '') . 'Compiled from exchange plan #' . (int)$plan['id'] . ' (' . (string)$plan['label'] . ').';
+        return self::saveDialogueVersion($sceneId, $plan['parent_scene_recipe_id'] !== null ? (int)$plan['parent_scene_recipe_id'] : null, $label, $lines, $createdBy, $compileNotes, true);
+    }
+
+    public static function buildExchangeWritingPacket(?int $exchangeId = null, ?int $sceneId = null, ?int $exchangeOrder = null, string $mode = 'thin'): array
+    {
+        self::ensureExchangeTables();
+        $mode = in_array($mode, ['thin', 'normal', 'deep'], true) ? $mode : 'thin';
+        $exchange = null;
+        if ($exchangeId !== null && $exchangeId > 0) {
+            $exchange = self::findExchangeById($exchangeId);
+        } elseif ($sceneId !== null && $sceneId > 0 && $exchangeOrder !== null && $exchangeOrder > 0) {
+            $exchange = self::findExchangeBySceneOrder($sceneId, $exchangeOrder);
+        }
+        if (!$exchange) {
+            json_response(['ok' => false, 'error' => 'Exchange not found. Provide exchange_id or scene_id plus exchange_order.'], 404);
+        }
+        $sceneId = (int)$exchange['scene_id'];
+        $budgetRaw = setting('exchange_context_budget_' . $mode);
+        $budget = json_decode((string)$budgetRaw, true);
+        if (!is_array($budget)) {
+            $budget = ['scene_mode' => $mode, 'exchange_dialogue_lines' => 20, 'exchange_summaries' => 12, 'variables' => 8];
+        }
+        $sceneMode = in_array((string)($budget['scene_mode'] ?? $mode), ['thin', 'normal', 'deep'], true) ? (string)$budget['scene_mode'] : $mode;
+        $scenePacket = self::buildWritingPacket($sceneId, $sceneMode);
+        $plan = self::exchangePlanWithExchanges((int)$exchange['plan_id']);
+        $parentRecipe = null;
+        if ($plan && $plan['parent_scene_recipe_id'] !== null) {
+            $parentRecipe = self::findRecipeBySlugOrId((int)$plan['parent_scene_recipe_id']);
+            if ($parentRecipe) {
+                $parentRecipe['abstract_beats'] = json_decode((string)$parentRecipe['abstract_beats_json'], true) ?: [];
+                unset($parentRecipe['abstract_beats_json']);
+            }
+        }
+        $allExchanges = $plan['exchanges'] ?? [];
+        $summaries = [];
+        foreach (array_slice($allExchanges, 0, (int)($budget['exchange_summaries'] ?? 12)) as $planExchange) {
+            $summaries[] = [
+                'id' => (int)$planExchange['id'],
+                'order' => (int)$planExchange['exchange_order'],
+                'label' => $planExchange['label'],
+                'target_line_count' => $planExchange['target_line_count'] !== null ? (int)$planExchange['target_line_count'] : null,
+                'summary' => compact_text($planExchange['summary'], 260),
+                'local_pressure' => compact_text($planExchange['local_pressure'], 260),
+                'emotional_core' => compact_text($planExchange['emotional_core'], 220),
+                'required_pivot' => compact_text($planExchange['required_pivot'], 220),
+                'status' => $planExchange['status'],
+            ];
+        }
+        $previous = null;
+        $next = null;
+        foreach ($allExchanges as $index => $planExchange) {
+            if ((int)$planExchange['id'] === (int)$exchange['id']) {
+                $previous = $allExchanges[$index - 1] ?? null;
+                $next = $allExchanges[$index + 1] ?? null;
+                break;
+            }
+        }
+        $dialogue = self::latestExchangeDialogue((int)$exchange['id'], (int)($budget['exchange_dialogue_lines'] ?? 20));
+        $dialoguePacket = null;
+        if ($dialogue) {
+            $dialoguePacket = [
+                'version' => [
+                    'id' => (int)$dialogue['version']['id'],
+                    'label' => $dialogue['version']['label'],
+                    'created_at' => $dialogue['version']['created_at'],
+                    'is_current' => (bool)$dialogue['version']['is_current'],
+                ],
+                'lines' => array_map(fn($line) => [
+                    'id' => (int)$line['id'],
+                    'order' => (int)$line['line_order'],
+                    'speaker' => $line['speaker'],
+                    'line' => $line['body'],
+                    'stage_direction' => $line['stage_direction'],
+                    'locked' => (bool)$line['is_locked'],
+                    'beat' => $line['beat_label'],
+                ], $dialogue['lines']),
+            ];
+        }
+        return [
+            'ok' => true,
+            'packet_type' => 'exchange_writing_packet',
+            'mode' => $mode,
+            'generated_at' => gmdate('c'),
+            'scene_packet' => $scenePacket,
+            'parent_scene_recipe' => $parentRecipe,
+            'exchange_plan' => $plan ? [
+                'id' => (int)$plan['id'],
+                'label' => $plan['label'],
+                'status' => $plan['status'],
+                'is_current' => (bool)$plan['is_current'],
+                'notes' => compact_text($plan['notes'], 500),
+            ] : null,
+            'exchange_summaries' => $summaries,
+            'focused_exchange' => self::exchangePacket($exchange),
+            'focused_exchange_recipe' => self::exchangeRecipePacket(self::exchangeRecipeForExchange((int)$exchange['id'])),
+            'exchange_variables' => array_map(fn($variable) => [
+                'id' => (int)$variable['id'],
+                'type' => $variable['variable_type'],
+                'key' => $variable['variable_key'],
+                'value' => compact_text($variable['variable_value'], 500),
+                'status' => $variable['status'],
+            ], self::exchangeVariables((int)$exchange['id'], (int)($budget['variables'] ?? 8))),
+            'current_exchange_dialogue' => $dialoguePacket,
+            'nearby_exchange_context' => [
+                'previous' => $previous ? self::exchangePacket($previous) : null,
+                'next' => $next ? self::exchangePacket($next) : null,
+            ],
+            'action_policy_hint' => 'The parent scene recipe remains the macro pressure engine. Generate in chat first. Save approved exchange dialogue with saveExchangeDialogue, not saveDialogueVersion. Compile exchanges into full scene dialogue only when the user explicitly asks.',
+        ];
+    }
+
     public static function buildWritingPacket(int $sceneId, string $mode = 'thin'): array
     {
         $mode = in_array($mode, ['thin', 'normal', 'deep'], true) ? $mode : 'thin';
@@ -613,6 +1461,99 @@ final class Repository
             return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
         }
         return (string)$value;
+    }
+
+    private static function jsonField(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (is_array($value)) {
+            return self::jsonOrText($value);
+        }
+        $text = trim((string)$value);
+        if ($text === '') {
+            return null;
+        }
+        if (($text[0] === '[' || $text[0] === '{') && json_decode($text, true) !== null) {
+            return $text;
+        }
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $text) ?: [])));
+        return self::jsonOrText($lines ?: [$text]);
+    }
+
+    private static function basicStatus(string $status): string
+    {
+        return in_array($status, ['active', 'experimental', 'deprecated', 'locked'], true) ? $status : 'active';
+    }
+
+    private static function variableStatus(string $status): string
+    {
+        $allowed = ['active', 'experimental', 'deprecated', 'locked', 'scene_specific', 'arc_future', 'contradiction'];
+        return in_array($status, $allowed, true) ? $status : 'active';
+    }
+
+    private static function exchangeRelationship(string $relationship): string
+    {
+        $allowed = ['starts', 'intensifies', 'complicates', 'reverses', 'delays', 'fulfills', 'transitions'];
+        return in_array($relationship, $allowed, true) ? $relationship : 'intensifies';
+    }
+
+    private static function exchangePacket(array $exchange): array
+    {
+        return [
+            'id' => (int)$exchange['id'],
+            'plan_id' => (int)$exchange['plan_id'],
+            'scene_id' => (int)$exchange['scene_id'],
+            'order' => (int)$exchange['exchange_order'],
+            'label' => $exchange['label'],
+            'target_line_count' => $exchange['target_line_count'] !== null ? (int)$exchange['target_line_count'] : null,
+            'summary' => compact_text($exchange['summary'], 500),
+            'local_pressure' => compact_text($exchange['local_pressure'], 600),
+            'emotional_core' => compact_text($exchange['emotional_core'], 500),
+            'entry_state' => compact_text($exchange['entry_state'], 450),
+            'exit_state' => compact_text($exchange['exit_state'], 450),
+            'required_pivot' => compact_text($exchange['required_pivot'], 400),
+            'evidence_object' => $exchange['evidence_object'],
+            'public_witnesses' => compact_text($exchange['public_witnesses'], 350),
+            'deadline' => $exchange['deadline'],
+            'song_pressure' => compact_text($exchange['song_pressure'], 350),
+            'status' => $exchange['status'],
+        ];
+    }
+
+    private static function exchangeRecipePacket(?array $recipe): ?array
+    {
+        if (!$recipe) {
+            return null;
+        }
+        return [
+            'id' => (int)$recipe['id'],
+            'exchange_id' => (int)$recipe['exchange_id'],
+            'parent_scene_recipe_id' => $recipe['parent_scene_recipe_id'] !== null ? (int)$recipe['parent_scene_recipe_id'] : null,
+            'parent_scene_recipe_title' => $recipe['parent_scene_recipe_title'] ?? null,
+            'parent_scene_recipe_slug' => $recipe['parent_scene_recipe_slug'] ?? null,
+            'template_id' => $recipe['template_id'] !== null ? (int)$recipe['template_id'] : null,
+            'template_title' => $recipe['template_title'] ?? null,
+            'template_slug' => $recipe['template_slug'] ?? null,
+            'relationship_to_scene_recipe' => $recipe['relationship_to_scene_recipe'],
+            'label' => $recipe['label'],
+            'category' => $recipe['category'],
+            'ui_prefix' => $recipe['ui_prefix'],
+            'tone_intensity' => $recipe['tone_intensity'],
+            'scene_modes' => json_decode((string)$recipe['scene_modes_json'], true) ?: [],
+            'use_for' => compact_text($recipe['use_for'], 500),
+            'beats' => json_decode((string)$recipe['beats_json'], true) ?: [],
+            'required_pivot' => compact_text($recipe['required_pivot'], 400),
+            'comedy_engine' => json_decode((string)$recipe['comedy_engine_json'], true) ?: [],
+            'default_a_act' => $recipe['default_a_act'],
+            'default_b_response' => $recipe['default_b_response'],
+            'tailored_beats' => json_decode((string)$recipe['tailored_beats'], true) ?: $recipe['tailored_beats'],
+            'pressure_path' => json_decode((string)$recipe['pressure_path'], true) ?: $recipe['pressure_path'],
+            'risk_notes' => compact_text($recipe['risk_notes'], 450),
+            'created_by' => $recipe['created_by'],
+            'is_current' => (bool)$recipe['is_current'],
+        ];
     }
 
     private static function assertRevisionTable(string $table): void
