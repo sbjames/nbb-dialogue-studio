@@ -289,6 +289,9 @@ try {
                     'pressure_shift' => $postedLine['pressure_shift'] ?? null,
                     'status_shift' => $postedLine['status_shift'] ?? null,
                     'evidence_used' => $postedLine['evidence_used'] ?? null,
+                    'exchange_id' => $postedLine['exchange_id'] ?? null,
+                    'exchange_order' => $postedLine['exchange_order'] ?? null,
+                    'exchange_label' => $postedLine['exchange_label'] ?? null,
                 ];
                 $order++;
             }

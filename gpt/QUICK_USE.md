@@ -2,6 +2,15 @@
 
 Use short commands. The GPT should call Actions automatically when needed.
 
+## Custom GPT setup files
+
+- Instructions: paste `gpt/GPT_INSTRUCTIONS.md`
+- Action schema: paste `gpt/ACTIONS_OPENAPI.yaml`
+- If Hostinger CAPTCHA blocks Actions: follow `gpt/API_SUBDOMAIN_HOSTINGER_SETUP.md` and paste `gpt/ACTIONS_OPENAPI_API_SUBDOMAIN.yaml`
+- Setup checklist: follow `gpt/CUSTOM_GPT_SETUP.md`
+
+For Action auth, use `API Key` + `Bearer`, and paste only the token copied by `bash scripts/copy_gpt_action_token.sh deploy/hostinger.env`. Do not paste the word `Bearer`.
+
 ## Best daily prompts
 
 ```text

@@ -105,6 +105,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
     <nav>
       <a href="#write">Write</a>
       <a href="#recipe-lens">Recipe Lens</a>
+      <a href="exchange-script.php">Exchange Script</a>
       <a href="#exchanges">Exchanges</a>
       <a href="#dialogue">Dialogue</a>
       <a href="#characters">Characters</a>
@@ -597,9 +598,32 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
             <label>New version label
               <input name="label" placeholder="Manual edit <?= h(date('Y-m-d H:i')) ?>">
             </label>
-            <div class="dialogue-editor script-page" data-dialogue-editor>
-              <?php foreach (($latest['lines'] ?? []) as $index => $line): ?>
-                <div class="script-line<?= is_stage_direction_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row>
+            <label class="checkbox exchange-toggle"><input type="checkbox" data-exchange-group-toggle> Show exchange groups</label>
+            <div class="dialogue-editor script-page" data-dialogue-editor data-exchange-group-editor>
+              <?php $latestLines = $latest['lines'] ?? []; ?>
+              <?php $openExchangeGroup = false; ?>
+              <?php foreach ($latestLines as $index => $line): ?>
+                <?php
+                  $lineExchangeOrder = $line['exchange_order'] ?? null;
+                  $lineExchangeLabel = (string)($line['exchange_label'] ?? '');
+                  $lineExchangeKey = $lineExchangeOrder !== null && $lineExchangeOrder !== '' ? 'exchange-' . (string)$lineExchangeOrder : 'unassigned';
+                  $previousLine = $latestLines[$index - 1] ?? null;
+                  $previousKey = $previousLine ? (($previousLine['exchange_order'] ?? '') !== '' ? 'exchange-' . (string)$previousLine['exchange_order'] : 'unassigned') : null;
+                  $exchangeGroupClasses = ['exchange-dialogue-group'];
+                  $exchangeGroupClasses[] = $lineExchangeKey === 'unassigned' ? 'is-unassigned' : 'has-exchange-attribution';
+                  $exchangeMarker = $lineExchangeKey === 'unassigned'
+                    ? 'Unassigned dialogue'
+                    : 'Exchange ' . (string)$lineExchangeOrder . ($lineExchangeLabel !== '' ? ' — ' . $lineExchangeLabel : '');
+                ?>
+                <?php if ($lineExchangeKey !== $previousKey): ?>
+                  <?php if ($openExchangeGroup): ?>
+                    </div>
+                  <?php endif; ?>
+                  <div class="<?= h(implode(' ', $exchangeGroupClasses)) ?>" data-exchange-dialogue-group data-exchange-id="<?= h((string)($line['exchange_id'] ?? '')) ?>" data-exchange-order="<?= h((string)($line['exchange_order'] ?? '')) ?>" data-exchange-label="<?= h($lineExchangeLabel) ?>">
+                    <div class="exchange-group-marker" data-exchange-group-marker><?= h($exchangeMarker) ?></div>
+                  <?php $openExchangeGroup = true; ?>
+                <?php endif; ?>
+                <div class="script-line<?= is_stage_direction_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row data-exchange-id="<?= h((string)($line['exchange_id'] ?? '')) ?>" data-exchange-order="<?= h((string)($line['exchange_order'] ?? '')) ?>" data-exchange-label="<?= h($lineExchangeLabel) ?>">
                   <input type="hidden" name="lines[<?= (int)$index ?>][id]" value="<?= (int)$line['id'] ?>">
                   <input type="hidden" name="lines[<?= (int)$index ?>][delete]" value="0" data-delete-input>
                   <input type="hidden" name="lines[<?= (int)$index ?>][stage_direction]" value="<?= h($line['stage_direction']) ?>">
@@ -607,6 +631,9 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
                   <input type="hidden" name="lines[<?= (int)$index ?>][pressure_shift]" value="<?= h($line['pressure_shift']) ?>">
                   <input type="hidden" name="lines[<?= (int)$index ?>][status_shift]" value="<?= h($line['status_shift']) ?>">
                   <input type="hidden" name="lines[<?= (int)$index ?>][evidence_used]" value="<?= h($line['evidence_used']) ?>">
+                  <input type="hidden" name="lines[<?= (int)$index ?>][exchange_id]" value="<?= h((string)($line['exchange_id'] ?? '')) ?>" data-exchange-id-input>
+                  <input type="hidden" name="lines[<?= (int)$index ?>][exchange_order]" value="<?= h((string)($line['exchange_order'] ?? '')) ?>" data-exchange-order-input>
+                  <input type="hidden" name="lines[<?= (int)$index ?>][exchange_label]" value="<?= h($lineExchangeLabel) ?>" data-exchange-label-input>
                   <div class="script-speaker-cell">
                     <label class="script-speaker-field">
                       <span class="sr-only">Speaker</span>
@@ -632,10 +659,16 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
                   </div>
                 </div>
               <?php endforeach; ?>
+              <?php if ($openExchangeGroup): ?>
+                </div>
+              <?php endif; ?>
               <?php if (!$latest): ?>
-                <div class="script-line" data-dialogue-row>
+                <div class="script-line" data-dialogue-row data-exchange-id="" data-exchange-order="" data-exchange-label="">
                   <input type="hidden" name="lines[0][id]" value="new">
                   <input type="hidden" name="lines[0][delete]" value="0" data-delete-input>
+                  <input type="hidden" name="lines[0][exchange_id]" value="" data-exchange-id-input>
+                  <input type="hidden" name="lines[0][exchange_order]" value="" data-exchange-order-input>
+                  <input type="hidden" name="lines[0][exchange_label]" value="" data-exchange-label-input>
                   <div class="script-speaker-cell">
                     <label class="script-speaker-field">
                       <span class="sr-only">Speaker</span>
@@ -666,9 +699,12 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
               <div class="empty-state">No dialogue version saved for this scene yet. Add lines below, then save.</div>
             <?php endif; ?>
             <template id="dialogue-line-template" data-dialogue-line-template>
-              <div class="script-line" data-dialogue-row>
+              <div class="script-line" data-dialogue-row data-exchange-id="" data-exchange-order="" data-exchange-label="">
                 <input type="hidden" name="lines[__INDEX__][id]" value="new">
                 <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>
+                <input type="hidden" name="lines[__INDEX__][exchange_id]" value="" data-exchange-id-input>
+                <input type="hidden" name="lines[__INDEX__][exchange_order]" value="" data-exchange-order-input>
+                <input type="hidden" name="lines[__INDEX__][exchange_label]" value="" data-exchange-label-input>
                 <div class="script-speaker-cell">
                   <label class="script-speaker-field">
                     <span class="sr-only">Speaker</span>

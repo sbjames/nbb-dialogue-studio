@@ -5,6 +5,19 @@ RewriteEngine On
 RewriteCond %{HTTP:Authorization} ^(.*)
 RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
 
+SetEnvIf Request_URI "^/api/" NBB_MACHINE_ENDPOINT=1
+SetEnvIf Request_URI "^/(gpt-public-ping\.php|gpt-public-probe-v3\.php|gpt-public-probe-v4\.php|gpt-public-static\.json|gpt-public-static-v2\.json)$" NBB_PUBLIC_PROBE_ENDPOINT=1
+
+ErrorDocument 400 /gpt-error-log.php?code=400
+ErrorDocument 401 /gpt-error-log.php?code=401
+ErrorDocument 403 /gpt-error-log.php?code=403
+ErrorDocument 404 /gpt-error-log.php?code=404
+ErrorDocument 500 /gpt-error-log.php?code=500
+
+<FilesMatch "^(gpt-public-ping\.php|gpt-public-probe-v3\.php|gpt-public-probe-v4\.php|gpt-public-static\.json|gpt-public-static-v2\.json)$">
+  Require all granted
+</FilesMatch>
+
 <FilesMatch "^(config\.local\.php|SECRETS_DO_NOT_SHARE\.txt)$">
   Require all denied
 </FilesMatch>
@@ -13,4 +26,13 @@ RewriteRule .* - [E=HTTP_AUTHORIZATION:%1]
   Header always set X-Content-Type-Options "nosniff"
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Cache-Control "no-store" env=NBB_MACHINE_ENDPOINT
+  Header always set Cache-Control "no-store" env=NBB_PUBLIC_PROBE_ENDPOINT
+  Header always set X-Robots-Tag "noindex, nofollow" env=NBB_MACHINE_ENDPOINT
+  Header always set X-Robots-Tag "noindex, nofollow" env=NBB_PUBLIC_PROBE_ENDPOINT
+  Header always set X-NBB-Machine-Endpoint "api" env=NBB_MACHINE_ENDPOINT
+  Header always set X-NBB-Machine-Endpoint "public-probe" env=NBB_PUBLIC_PROBE_ENDPOINT
+  Header always set Access-Control-Allow-Origin "*" env=NBB_MACHINE_ENDPOINT
+  Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-NBB-Action-Token" env=NBB_MACHINE_ENDPOINT
+  Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS" env=NBB_MACHINE_ENDPOINT
 </IfModule>

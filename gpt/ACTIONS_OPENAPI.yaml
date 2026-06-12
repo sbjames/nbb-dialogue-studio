@@ -175,6 +175,76 @@ components:
                 type: string
         risk_notes:
           type: string
+    PingResponse:
+      type: object
+      additionalProperties: true
+      properties:
+        ok:
+          type: boolean
+        service:
+          type: string
+        time:
+          type: string
+        active_scene_id:
+          type: integer
+    Recipe:
+      type: object
+      additionalProperties: true
+      properties:
+        id:
+          type: integer
+        slug:
+          type: string
+        title:
+          type: string
+        category:
+          type: string
+        summary:
+          type: string
+        abstract_beats:
+          type: array
+          items:
+            type: string
+        pressure_type:
+          type: string
+        fit_notes:
+          type: string
+        risk_notes:
+          type: string
+        is_active:
+          type: boolean
+    RecipeListResponse:
+      type: object
+      additionalProperties: true
+      properties:
+        ok:
+          type: boolean
+        recipes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Recipe'
+      required:
+        - ok
+        - recipes
+    RecipeDetailResponse:
+      type: object
+      additionalProperties: true
+      properties:
+        ok:
+          type: boolean
+        recipe:
+          $ref: '#/components/schemas/Recipe'
+      required:
+        - ok
+        - recipe
+    GenericJsonResponse:
+      type: object
+      additionalProperties: true
+      properties:
+        ok:
+          type: boolean
+        error:
+          type: string
 security:
   - BearerAuth: []
 paths:
@@ -185,6 +255,10 @@ paths:
       responses:
         '200':
           description: Health check response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PingResponse'
   /api/diagnostics.php:
     get:
       operationId: getDialogueStudioDiagnostics
@@ -208,6 +282,10 @@ paths:
       responses:
         '200':
           description: Writing packet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericJsonResponse'
   /api/get-writing-packet.php:
     get:
       operationId: getWritingPacketBySceneId
@@ -227,6 +305,10 @@ paths:
       responses:
         '200':
           description: Writing packet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericJsonResponse'
   /api/get-exchange-writing-packet.php:
     get:
       operationId: getExchangeWritingPacket
@@ -258,6 +340,10 @@ paths:
       responses:
         '200':
           description: Focused exchange writing packet.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericJsonResponse'
   /api/get-recipes.php:
     get:
       operationId: listActiveRecipes
@@ -266,6 +352,10 @@ paths:
       responses:
         '200':
           description: Recipe list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeListResponse'
   /api/get-recipe.php:
     get:
       operationId: getRecipeDetail
@@ -284,6 +374,10 @@ paths:
       responses:
         '200':
           description: Recipe detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecipeDetailResponse'
   /api/get-recipe-previews.php:
     get:
       operationId: getSavedRecipePreviews
@@ -298,6 +392,10 @@ paths:
       responses:
         '200':
           description: Saved previews.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenericJsonResponse'
   /api/save-dialogue-version.php:
     post:
       operationId: saveDialogueVersion

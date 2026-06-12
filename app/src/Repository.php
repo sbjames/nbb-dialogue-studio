@@ -80,6 +80,7 @@ final class Repository
         if ($ensured) {
             return;
         }
+        self::ensureDialogueExchangeColumns();
         execute_sql(
             'CREATE TABLE IF NOT EXISTS exchange_recipe_templates (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -246,6 +247,27 @@ final class Repository
         set_setting('exchange_context_budget_normal', setting('exchange_context_budget_normal') ?: '{"scene_mode":"normal","exchange_dialogue_lines":40,"exchange_summaries":20,"variables":14}');
         set_setting('exchange_context_budget_deep', setting('exchange_context_budget_deep') ?: '{"scene_mode":"deep","exchange_dialogue_lines":80,"exchange_summaries":40,"variables":30}');
         self::seedDefaultExchangeRecipeTemplates();
+        $ensured = true;
+    }
+
+    private static function ensureDialogueExchangeColumns(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1', ['dialogue_lines', 'exchange_id'])) {
+            execute_sql('ALTER TABLE dialogue_lines ADD COLUMN exchange_id INT NULL AFTER evidence_used');
+        }
+        if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1', ['dialogue_lines', 'exchange_order'])) {
+            execute_sql('ALTER TABLE dialogue_lines ADD COLUMN exchange_order INT NULL AFTER exchange_id');
+        }
+        if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1', ['dialogue_lines', 'exchange_label'])) {
+            execute_sql('ALTER TABLE dialogue_lines ADD COLUMN exchange_label VARCHAR(190) NULL AFTER exchange_order');
+        }
+        if (!row('SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1', ['dialogue_lines', 'idx_dialogue_lines_exchange'])) {
+            execute_sql('ALTER TABLE dialogue_lines ADD INDEX idx_dialogue_lines_exchange (exchange_id, exchange_order)');
+        }
         $ensured = true;
     }
 
@@ -1079,6 +1101,9 @@ final class Repository
                     'pressure_shift' => $line['pressure_shift'],
                     'status_shift' => $line['status_shift'],
                     'evidence_used' => $line['evidence_used'],
+                    'exchange_id' => (int)$exchange['id'],
+                    'exchange_order' => (int)$exchange['exchange_order'],
+                    'exchange_label' => (string)$exchange['label'],
                 ];
                 $order++;
             }
@@ -1379,13 +1404,14 @@ final class Repository
 
     public static function saveDialogueVersion(int $sceneId, ?int $recipeId, string $label, array $lines, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
     {
+        self::ensureDialogueExchangeColumns();
         if ($makeCurrent) {
             execute_sql('UPDATE dialogue_versions SET is_current = 0 WHERE scene_id = ?', [$sceneId]);
         }
         $stmt = db()->prepare('INSERT INTO dialogue_versions (scene_id, recipe_id, label, created_by, notes, source_prompt, is_current) VALUES (?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([$sceneId, $recipeId, $label, $createdBy, $notes, $sourcePrompt, $makeCurrent ? 1 : 0]);
         $versionId = (int)db()->lastInsertId();
-        $insert = db()->prepare('INSERT INTO dialogue_lines (dialogue_version_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert = db()->prepare('INSERT INTO dialogue_lines (dialogue_version_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used, exchange_id, exchange_order, exchange_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $order = 1;
         foreach ($lines as $line) {
             $speaker = self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown'));
@@ -1405,6 +1431,9 @@ final class Repository
                 $line['pressure_shift'] ?? null,
                 $line['status_shift'] ?? null,
                 $line['evidence_used'] ?? null,
+                isset($line['exchange_id']) && $line['exchange_id'] !== '' ? (int)$line['exchange_id'] : null,
+                isset($line['exchange_order']) && $line['exchange_order'] !== '' ? (int)$line['exchange_order'] : null,
+                isset($line['exchange_label']) && $line['exchange_label'] !== '' ? (string)$line['exchange_label'] : null,
             ]);
             $order++;
         }

@@ -100,20 +100,97 @@ function get_authorization_header(): string
     return '';
 }
 
+function get_custom_action_token_header(): string
+{
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    foreach ($headers as $name => $value) {
+        if (strtolower((string)$name) === 'x-nbb-action-token') {
+            return trim((string)$value);
+        }
+    }
+    if (!empty($_SERVER['HTTP_X_NBB_ACTION_TOKEN'])) {
+        return trim((string)$_SERVER['HTTP_X_NBB_ACTION_TOKEN']);
+    }
+    return '';
+}
+
+function action_request_log(string $event, array $context = []): void
+{
+    if (!defined('PRIVATE_DIR')) {
+        return;
+    }
+    $headers = function_exists('getallheaders') ? getallheaders() : [];
+    $headerNames = [];
+    foreach ($headers as $name => $_value) {
+        $normalized = strtolower((string)$name);
+        if (in_array($normalized, ['authorization', 'cookie', 'set-cookie', 'x-nbb-action-token'], true)) {
+            continue;
+        }
+        $headerNames[] = $normalized;
+    }
+    sort($headerNames);
+
+    $entry = [
+        'time' => gmdate('c'),
+        'event' => $event,
+        'method' => $_SERVER['REQUEST_METHOD'] ?? '',
+        'uri' => $_SERVER['REQUEST_URI'] ?? '',
+        'remote_addr' => $_SERVER['REMOTE_ADDR'] ?? '',
+        'user_agent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+        'content_type' => $_SERVER['CONTENT_TYPE'] ?? ($_SERVER['HTTP_CONTENT_TYPE'] ?? ''),
+        'header_names' => $headerNames,
+    ] + $context;
+
+    $line = json_encode($entry, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+    @file_put_contents(PRIVATE_DIR . '/action_requests.log', $line, FILE_APPEND | LOCK_EX);
+}
+
 function require_action_auth(): void
 {
     if (!is_installed()) {
+        action_request_log('auth_failed', ['status' => 503, 'reason' => 'not_installed']);
         json_response(['ok' => false, 'error' => 'Application is not installed.'], 503);
     }
     $auth = get_authorization_header();
-    if (!preg_match('/^Bearer\s+(.+)$/i', $auth, $matches)) {
-        json_response(['ok' => false, 'error' => 'Missing Bearer token.'], 401);
+    $customToken = get_custom_action_token_header();
+    $authMode = 'none';
+    $token = '';
+    if (preg_match('/^Bearer\s+(.+)$/i', $auth, $matches)) {
+        $authMode = 'authorization_bearer';
+        $token = trim($matches[1]);
+    } elseif ($customToken !== '') {
+        $authMode = 'x_nbb_action_token';
+        $token = $customToken;
     }
-    $token = trim($matches[1]);
+
+    if ($token === '') {
+        action_request_log('auth_failed', [
+            'status' => 401,
+            'reason' => $auth === '' ? 'missing_action_token' : 'authorization_not_bearer',
+            'authorization_header_present' => $auth !== '',
+            'custom_token_header_present' => $customToken !== '',
+        ]);
+        json_response(['ok' => false, 'error' => 'Missing Action token.'], 401);
+    }
     $hash = setting('action_token_hash');
     if (!$hash || !password_verify($token, $hash)) {
-        json_response(['ok' => false, 'error' => 'Invalid Bearer token.'], 401);
+        action_request_log('auth_failed', [
+            'status' => 401,
+            'reason' => 'invalid_action_token',
+            'auth_mode' => $authMode,
+            'authorization_header_present' => $auth !== '',
+            'custom_token_header_present' => $customToken !== '',
+            'action_token_length' => strlen($token),
+        ]);
+        json_response(['ok' => false, 'error' => 'Invalid Action token.'], 401);
     }
+    action_request_log('auth_ok', [
+        'status' => 200,
+        'auth_mode' => $authMode,
+        'authorization_header_present' => $auth !== '',
+        'custom_token_header_present' => $customToken !== '',
+        'action_token_length' => strlen($token),
+    ]);
 }
 
 function rows(string $sql, array $params = []): array

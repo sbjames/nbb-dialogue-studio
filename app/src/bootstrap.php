@@ -6,7 +6,19 @@ const APP_ROOT = __DIR__ . '/..';
 const PRIVATE_DIR = APP_ROOT . '/private';
 const CONFIG_FILE = PRIVATE_DIR . '/config.local.php';
 
-if (session_status() === PHP_SESSION_NONE) {
+function should_start_session(): bool
+{
+    $scriptName = (string)($_SERVER['SCRIPT_NAME'] ?? '');
+    if (str_contains($scriptName, '/api/')) {
+        return false;
+    }
+    if (in_array(basename($scriptName), ['gpt-public-ping.php'], true)) {
+        return false;
+    }
+    return true;
+}
+
+if (should_start_session() && session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
