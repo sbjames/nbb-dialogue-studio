@@ -106,6 +106,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
       <a href="#write">Write</a>
       <a href="#recipe-lens">Recipe Lens</a>
       <a href="exchange-script.php">Exchange Script</a>
+      <a href="sister-site/">Sister Site</a>
       <a href="#exchanges">Exchanges</a>
       <a href="#dialogue">Dialogue</a>
       <a href="#characters">Characters</a>
