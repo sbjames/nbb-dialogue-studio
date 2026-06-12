@@ -1,3 +1,20 @@
+# macOS/editor noise
+.DS_Store
+*/.DS_Store
+
+# local dev runtime and database state
 .local-dev/
+
+# generated deployment packages
+.dist/
+dist/*.zip
+dist/*.tar.gz
+
+# local-only deployment settings and secrets
+deploy/hostinger.env
 app/private/config.local.php
 app/private/SECRETS_DO_NOT_SHARE.txt
+
+# runtime logs
+*.log
+app/private/*.log

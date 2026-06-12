@@ -1,11 +1,31 @@
 # Custom GPT Setup
 
-## Create the GPT
+This document describes the current working production setup.
+
+Do not use the old direct Hostinger/Bearer setup for the production GPT. Hostinger
+can block GPT Action traffic as bot traffic before PHP runs.
+
+## Current Route
+
+```text
+Custom GPT
+  -> Cloudflare Worker
+  -> Hostinger PHP app
+  -> MySQL
+```
+
+Worker URL:
+
+```text
+https://nbb-gpt-proxy.stevieboyjames.workers.dev
+```
+
+## Create The GPT
 
 1. Open ChatGPT.
 2. Go to **Explore GPTs** or **My GPTs**.
 3. Click **Create**.
-4. Choose the manual configuration panel if available.
+4. Open the **Configure** panel.
 5. Name it:
 
 ```text
@@ -13,82 +33,100 @@ NBB Dialogue Studio
 ```
 
 6. Paste `gpt/GPT_INSTRUCTIONS.md` into the Instructions field.
-7. Add the starters from `gpt/CONVERSATION_STARTERS.md`.
+7. Add starters from `gpt/CONVERSATION_STARTERS.md`.
 
-## Configure the Action
+## Configure The Action
 
 1. In the GPT editor, open **Actions**.
 2. Choose **Create new action**.
-3. Authentication:
+3. Paste the full contents of:
+
+```text
+gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml
+```
+
+4. Configure authentication:
 
 ```text
 Authentication type: API Key
-Auth type: Bearer
-API key/token: paste the Action Bearer token from private/SECRETS_DO_NOT_SHARE.txt
+Auth type: Custom
+Header name: X-NBB-Action-Token
+API key: paste the NBB Action token
 ```
 
-4. Open `gpt/ACTIONS_OPENAPI.yaml`.
-5. Replace:
+Do not choose Bearer for the working GPT.
 
-```text
-https://YOURDOMAIN.COM
+Copy the NBB Action token with:
+
+```bash
+bash scripts/copy_gpt_action_token.sh deploy/hostinger.env
 ```
 
-with your real site URL:
+The token copied by that script is the only token that goes into GPT Builder.
+The Hostinger API token does not go into GPT Builder.
 
-```text
-https://yourdomain.com
-```
-
-6. Paste the edited YAML into the schema box.
-7. Save the Action.
-
-## Test the Action in GPT Preview
+## Privacy Policy URL
 
 Use:
+
+```text
+https://nnb.choirbuddy.com/privacy-policy.php
+```
+
+## Test In GPT Preview
+
+Prompt:
 
 ```text
 Run the action health check.
 ```
 
-Expected result:
+Expected:
 
 ```text
-ok: true
+Health check passed.
+Service: NBB Dialogue Studio
+Active scene ID: 2
 ```
 
 Then test:
 
 ```text
-Get the active writing packet in thin mode and summarize the scene in three bullets.
+Get the current writing packet in normal mode and tell me the active scene title.
 ```
 
-Then:
+Expected active scene:
 
 ```text
-Preview every major recipe for the active scene.
+Celeste at the Piano
 ```
 
-## Privacy settings
-
-Set the GPT sharing to:
+Then test exchange focus:
 
 ```text
-Only me
+Work on exchange 2. Get the focused exchange packet and write only that exchange.
 ```
 
-Your site should still be protected by the Bearer token. GPT privacy does not protect your public PHP endpoints by itself.
+Expected:
 
-## Model choice
+- GPT calls `getExchangeWritingPacket`.
+- GPT uses `exchange_order=2`.
+- GPT writes only exchange 2.
 
-Use whichever non-Pro model the GPT editor allows with Actions. If a model is unavailable, pick the best available model that supports Actions.
+## If The Worker URL Changes
 
-## Action usage should feel automatic
+Generate a schema for the new Worker URL:
 
-You should not need to say “call the action”. Say:
+```bash
+bash scripts/copy_worker_action_schema.sh https://your-worker.workers.dev
+```
+
+Paste the generated schema into GPT Builder.
+
+## Reference
+
+See:
 
 ```text
-Write a 10-line Rex/Victor exchange for the active scene.
+docs/10_CLOUDFLARE_GPT_PROXY.md
 ```
-
-The GPT instructions tell it to fetch the active writing packet automatically.

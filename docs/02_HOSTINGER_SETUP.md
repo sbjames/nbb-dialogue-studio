@@ -85,10 +85,10 @@ The installer will:
 - create database tables,
 - seed characters, scenes, recipes, rules, and starter canon,
 - create your admin login,
-- generate your GPT Action Bearer token,
+- generate your NBB Action token,
 - write `private/config.local.php`.
 
-## Part D — Copy the Action Bearer token
+## Part D — Copy the NBB Action token
 
 After install, copy the token shown on screen.
 
@@ -139,6 +139,7 @@ Check:
 
 Check:
 
-- GPT Action auth type is API key / Bearer.
+- GPT Action auth type is API key / Custom.
+- Header name is `X-NBB-Action-Token`.
 - Token matches `private/SECRETS_DO_NOT_SHARE.txt`.
 - `.htaccess` has not been removed.

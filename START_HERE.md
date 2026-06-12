@@ -47,10 +47,22 @@ For the configured NNB production domain, use the project wrapper:
 bash scripts/deploy_nnb_choirbuddy.sh
 ```
 
-7. Copy the printed `ACTION_BEARER_TOKEN`.
+7. Confirm the Cloudflare Worker proxy is deployed from `cloudflare/nbb-gpt-proxy-worker.js`.
 8. Create a Custom GPT using `gpt/GPT_INSTRUCTIONS.md`.
-9. Paste `gpt/ACTIONS_OPENAPI.yaml` into the GPT Action schema and replace `https://YOURDOMAIN.COM` with your deployed site URL.
-10. Set Action auth to Bearer/API key and paste the token.
+9. Paste `gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml` into the GPT Action schema.
+10. Set Action auth to API key / Custom header:
+
+```text
+Header name: X-NBB-Action-Token
+API key: NBB Action token
+```
+
+Copy the NBB Action token with:
+
+```bash
+bash scripts/copy_gpt_action_token.sh deploy/hostinger.env
+```
+
 11. Test with:
 
 ```text
@@ -83,6 +95,14 @@ Run the action health check.
 ## Main assumption
 
 The website does **not** call OpenAI directly. The Custom GPT calls your PHP endpoints. That means you do not need an OpenAI API key for this setup.
+
+The production GPT call path is:
+
+```text
+Custom GPT -> Cloudflare Worker -> Hostinger PHP -> MySQL
+```
+
+See `docs/10_CLOUDFLARE_GPT_PROXY.md`.
 
 ## Manual upload fallback
 

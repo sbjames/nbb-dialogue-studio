@@ -30,31 +30,74 @@ Check:
 
 Check:
 
-- Authentication type: API key.
-- Auth scheme: Bearer.
-- Token copied exactly from `private/SECRETS_DO_NOT_SHARE.txt`.
-- You did not paste the database password instead of the token.
+- Authentication type is `API Key`.
+- Auth type is `Custom`.
+- Header name is exactly `X-NBB-Action-Token`.
+- API key is the NBB Action token copied with:
+
+```bash
+bash scripts/copy_gpt_action_token.sh deploy/hostinger.env
+```
+
+- You did not paste the Hostinger API token, database password, or the word `Bearer`.
 
 ## GPT Action cannot reach endpoint
 
-Open this in browser:
+The production GPT should call the Cloudflare Worker:
 
 ```text
-https://yourdomain.com/api/ping.php
+https://nbb-gpt-proxy.stevieboyjames.workers.dev
 ```
 
-A browser should show:
+The root path intentionally returns:
+
+```json
+{"ok":false,"error":"Path is not allowed through this proxy."}
+```
+
+That is good. Test the public probe instead:
+
+```bash
+curl https://nbb-gpt-proxy.stevieboyjames.workers.dev/gpt-public-probe-v4.php
+```
+
+Expected:
+
+```json
+{"ok":true}
+```
+
+Test missing auth:
+
+```bash
+curl https://nbb-gpt-proxy.stevieboyjames.workers.dev/api/ping.php
+```
+
+Expected:
 
 ```json
 {
   "ok": false,
-  "error": "Missing Bearer token."
+  "error": "Missing Action token."
 }
 ```
 
-That is good. It means the endpoint exists and is protected.
+That is good. It means the Worker reaches the PHP API and the endpoint is protected.
 
-If you see a Hostinger 404, files are in the wrong folder or the URL is wrong.
+Test authenticated health:
+
+```bash
+TOKEN="$(bash scripts/fetch_remote_secrets.sh deploy/hostinger.env | awk -F': ' '/Action Bearer token:/ {print $2; exit}')"
+curl -H "X-NBB-Action-Token: $TOKEN" https://nbb-gpt-proxy.stevieboyjames.workers.dev/api/ping.php
+```
+
+Expected `ok: true`.
+
+If GPT shows `No Api Key or Invalid Key`, the GPT Builder auth settings are wrong.
+Use `Custom` auth with `X-NBB-Action-Token`.
+
+If GPT fails and the PHP `private/action_requests.log` has no new entry, GPT did
+not reach the Hostinger app. Confirm the Action schema uses the Worker URL.
 
 ## GPT outputs generic dialogue
 

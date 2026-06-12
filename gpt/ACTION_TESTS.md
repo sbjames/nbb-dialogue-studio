@@ -2,6 +2,14 @@
 
 After installing the site and creating the Custom GPT Action, test these in the GPT Preview.
 
+The production GPT Action should use:
+
+```text
+Schema: gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml
+Auth: API Key / Custom / X-NBB-Action-Token
+Server: https://nbb-gpt-proxy.stevieboyjames.workers.dev
+```
+
 ## Test 1 — Authentication and site health
 
 Prompt:

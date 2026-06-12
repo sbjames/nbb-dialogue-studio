@@ -6,13 +6,15 @@
 |---|---|
 | Hostinger database password | Installer, then `private/config.local.php` |
 | Admin password | Installer only; stored as hash in database |
-| Action Bearer token | Custom GPT Action auth field |
+| NBB Action token | Custom GPT Action auth field as `X-NBB-Action-Token` |
+| Hostinger API token | Local scripts only, for Hostinger inspection/management |
 | Local dev database password | `.local-dev/local.env` and generated local app config only |
 
 ## Never put these in public chat or screenshots
 
 - Database password.
-- Action Bearer token.
+- NBB Action token.
+- Hostinger API token.
 - `private/config.local.php` contents.
 - `private/SECRETS_DO_NOT_SHARE.txt` contents.
 - `.local-dev/local.env`.
@@ -29,15 +31,29 @@ app/private/config.local.php
 
 These are ignored by git. They are for the MacBook local app only. The local scripts may pull live data into the local database, but they reapply the local-only login, local base URL, and local Action token after import.
 
-## Endpoint protection
+## Endpoint Protection
 
 All GPT endpoints under `/api/` require:
 
 ```http
-Authorization: Bearer YOUR_ACTION_TOKEN
+X-NBB-Action-Token: YOUR_NBB_ACTION_TOKEN
 ```
 
-The GPT Action handles this after you configure Authentication as API key / Bearer.
+The PHP app also accepts `Authorization: Bearer YOUR_NBB_ACTION_TOKEN` for
+direct diagnostics, but the production Custom GPT uses the custom header through
+Cloudflare:
+
+```text
+Custom GPT -> Cloudflare Worker -> Hostinger PHP
+```
+
+GPT Builder auth must be configured as:
+
+```text
+API Key / Custom / X-NBB-Action-Token
+```
+
+The Hostinger API token is never pasted into GPT Builder.
 
 ## No raw SQL endpoint
 

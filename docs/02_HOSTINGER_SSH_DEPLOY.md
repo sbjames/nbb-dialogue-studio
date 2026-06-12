@@ -16,7 +16,7 @@ The script:
 6. Runs the PHP CLI installer remotely.
 7. Creates tables and seed data.
 8. Creates your admin login.
-9. Generates your Custom GPT Action Bearer token.
+9. Generates your NBB Action token for Custom GPT Actions.
 10. Deletes `/install` after successful setup if enabled.
 
 ## Step 1 — Create or choose the subdomain
@@ -151,11 +151,11 @@ The script should print something like:
 
 ```text
 Installation complete.
-ACTION_BEARER_TOKEN=...
+NBB Action token: ...
 Login URL: https://write.yourdomain.com/
 ```
 
-Copy the `ACTION_BEARER_TOKEN`. You will use it in the Custom GPT Action auth.
+Copy the NBB Action token. You will use it in the Custom GPT Action auth.
 
 ## Step 7 — Fetch the token later if needed
 
@@ -178,25 +178,25 @@ This tests:
 
 ## Step 9 — Set up the Custom GPT
 
-1. Create a Custom GPT.
-2. Paste `gpt/GPT_INSTRUCTIONS.md` into the GPT Instructions field.
-3. Create an Action.
-4. Paste `gpt/ACTIONS_OPENAPI.yaml` into the schema field.
-5. Replace:
+For the current production setup, use the Cloudflare Worker route in:
 
-```yaml
-url: https://YOURDOMAIN.COM
+```text
+docs/10_CLOUDFLARE_GPT_PROXY.md
 ```
 
-with:
+The working GPT Action schema is:
 
-```yaml
-url: https://write.yourdomain.com
+```text
+gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml
 ```
 
-6. Set Authentication to Bearer/API key.
-7. Paste the `ACTION_BEARER_TOKEN`.
-8. Test with:
+Authentication is:
+
+```text
+API Key / Custom / X-NBB-Action-Token
+```
+
+Test with:
 
 ```text
 Run the action health check.
@@ -230,7 +230,7 @@ It does **not** wipe the database.
 - Do not deploy into the main domain if it already hosts WordPress or another site.
 - Use a dedicated subdomain.
 - Keep `deploy/hostinger.env` local only.
-- Keep the Action Bearer token private.
+- Keep the NBB Action token private.
 - Do not expose `private/` or `sql/` folders publicly; the package includes `.htaccess` blocks.
 
 ## Common failures

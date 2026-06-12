@@ -8,7 +8,7 @@ This system keeps your musical context low while letting the GPT write dynamical
 
 - Database stores the living bible.
 - Website lets you edit scenes, characters, recipes, rules, dialogue, and locks.
-- Custom GPT pulls compact working packets automatically.
+- Custom GPT pulls compact working packets automatically through a Cloudflare Worker proxy.
 - GPT previews recipes tailored to the active scene.
 - GPT saves only accepted dialogue, canon, recipe previews, or notes.
 
@@ -24,14 +24,14 @@ This system keeps your musical context low while letting the GPT write dynamical
 | `cursor/` | Cursor rules and agent instructions. |
 | `scripts/` | Test, local development, live-data sync, and deployment scripts. |
 | `tests/` | Static tests. |
-| `dist/hostinger_upload.zip` | Upload this archive to Hostinger `public_html`. |
+| `cloudflare/` | Worker proxy used by the Custom GPT to reach Hostinger reliably. |
 
 ## Constraints intentionally chosen
 
 - No external PHP packages.
 - No OpenAI API key required.
 - MySQL only for Hostinger shared hosting.
-- Bearer-token secured GPT Actions.
+- GPT Actions secured with `X-NBB-Action-Token` through the Cloudflare Worker.
 - Additive saves instead of destructive overwrites.
 - Context packets instead of full-bible prompts.
 
@@ -49,3 +49,21 @@ bash scripts/deploy_nnb_choirbuddy.sh
 ## Local UI development
 
 Use `docs/09_LOCAL_DEV.md` for the MacBook local environment. It starts a project-local MySQL server on `127.0.0.1:47072`, starts the PHP app on `http://127.0.0.1:47071`, and can pull the live Hostinger database into the local database for UI work.
+
+## Custom GPT
+
+The production Custom GPT uses:
+
+```text
+gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml
+```
+
+with:
+
+```text
+Authentication type: API Key
+Auth type: Custom
+Header name: X-NBB-Action-Token
+```
+
+See `docs/10_CLOUDFLARE_GPT_PROXY.md` for the current working setup.
