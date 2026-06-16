@@ -30,6 +30,7 @@ $activeExchangePlan = $activeExchangePlan ? Repository::exchangePlanWithExchange
 $activeExchanges = $activeExchangePlan['exchanges'] ?? [];
 $activeExchangeIds = array_map(fn($exchange) => (int)$exchange['id'], $activeExchanges);
 $exchangeRecipeMap = $activeExchangeIds ? Repository::exchangeRecipeMap($activeExchangeIds) : [];
+$exchangeRecipeListMap = $activeExchangeIds ? Repository::exchangeRecipeListMap($activeExchangeIds) : [];
 $exchangeDialogueMap = $activeExchangeIds ? Repository::exchangeDialogueMap($activeExchangeIds) : [];
 $exchangeVariablesMap = [];
 foreach ($activeExchangeIds as $exchangeId) {
@@ -104,6 +105,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
     </div>
     <nav>
       <a href="#write">Write</a>
+      <a href="help/">Help</a>
       <a href="#recipe-lens">Recipe Lens</a>
       <a href="exchange-script.php">Exchange Script</a>
       <a href="sister-site/">Sister Site</a>
@@ -280,9 +282,11 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
           <?php
             $exchangeId = (int)$exchange['id'];
             $exchangeRecipe = $exchangeRecipeMap[$exchangeId] ?? null;
+            $exchangeRecipes = $exchangeRecipeListMap[$exchangeId] ?? [];
             $exchangeDialogue = $exchangeDialogueMap[$exchangeId] ?? [];
             $exchangeVariables = $exchangeVariablesMap[$exchangeId] ?? [];
             $exchangeLines = $exchangeDialogue['lines'] ?? [];
+            $exchangeRecipeCount = count($exchangeRecipes);
           ?>
           <article class="item-detail exchange-item" id="exchange-<?= $exchangeId ?>">
             <div class="exchange-item-header">
@@ -294,7 +298,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
               <div class="exchange-stats">
                 <span class="badge muted-badge"><?= $exchange['target_line_count'] !== null ? (int)$exchange['target_line_count'] . ' lines' : 'line target unset' ?></span>
                 <span class="badge muted-badge"><?= count($exchangeLines) ?> saved lines</span>
-                <span class="badge muted-badge"><?= $exchangeRecipe ? 'recipe saved' : 'no recipe' ?></span>
+                <span class="badge muted-badge"><?= $exchangeRecipeCount > 0 ? $exchangeRecipeCount . ' saved recipe' . ($exchangeRecipeCount === 1 ? '' : 's') : 'no saved recipe' ?></span>
               </div>
             </div>
 
@@ -335,18 +339,26 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
             </details>
 
             <details>
-              <summary>Exchange recipe</summary>
-              <form method="post" action="admin-api.php" class="stacked-card compact-form">
+              <summary>Exchange recipe <?= $exchangeRecipeCount > 0 ? '(' . $exchangeRecipeCount . ' saved)' : '(not saved yet)' ?></summary>
+              <form method="post" action="admin-api.php" class="stacked-card compact-form" data-exchange-recipe-form data-has-saved-recipe="<?= $exchangeRecipe ? '1' : '0' ?>">
                 <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
                 <input type="hidden" name="action" value="save_exchange_recipe">
                 <input type="hidden" name="exchange_id" value="<?= $exchangeId ?>">
                 <input type="hidden" name="parent_scene_recipe_id" value="<?= h($activeExchangePlan['parent_scene_recipe_id'] ?? '') ?>">
                 <div class="mini-grid">
                   <label>Template
-                    <select name="template_id">
+                    <select name="template_id" data-exchange-template-select>
                       <option value="">Custom / none</option>
                       <?php foreach ($exchangeTemplates as $template): ?>
-                        <option value="<?= (int)$template['id'] ?>" <?= $exchangeRecipe ? selected($template['id'], $exchangeRecipe['template_id']) : '' ?>><?= h($template['title']) ?></option>
+                        <option
+                          value="<?= (int)$template['id'] ?>"
+                          <?= $exchangeRecipe ? selected($template['id'], $exchangeRecipe['template_id']) : '' ?>
+                          data-template-label="<?= h($template['label'] ?: $template['title']) ?>"
+                          data-template-use-for="<?= h($template['use_for'] ?? '') ?>"
+                          data-template-beats="<?= h(json_lines_text($template['beats_json'] ?? '')) ?>"
+                          data-template-required-pivot="<?= h($template['required_pivot'] ?? '') ?>"
+                          data-template-risk-notes="<?= h($template['risk_notes'] ?? '') ?>"
+                        ><?= h($template['title']) ?></option>
                       <?php endforeach; ?>
                     </select>
                   </label>
@@ -358,13 +370,13 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
                     </select>
                   </label>
                 </div>
-                <label>Label<input name="label" value="<?= h($exchangeRecipe['label'] ?? '') ?>" placeholder="[COMEDY] Smooth Intent → Practical Interruption"></label>
-                <label>Use for<textarea name="use_for" rows="2"><?= h($exchangeRecipe['use_for'] ?? '') ?></textarea></label>
-                <label>Beats, one per line<textarea name="beats" rows="5"><?= h(json_lines_text($exchangeRecipe['beats_json'] ?? '')) ?></textarea></label>
-                <label>Required pivot<textarea name="required_pivot" rows="2"><?= h($exchangeRecipe['required_pivot'] ?? '') ?></textarea></label>
+                <label>Label<input name="label" data-recipe-field="label" value="<?= h($exchangeRecipe['label'] ?? '') ?>" placeholder="[COMEDY] Smooth Intent → Practical Interruption"></label>
+                <label>Use for<textarea name="use_for" data-recipe-field="use_for" rows="2"><?= h($exchangeRecipe['use_for'] ?? '') ?></textarea></label>
+                <label>Beats, one per line<textarea name="beats" data-recipe-field="beats" rows="5"><?= h(json_lines_text($exchangeRecipe['beats_json'] ?? '')) ?></textarea></label>
+                <label>Required pivot<textarea name="required_pivot" data-recipe-field="required_pivot" rows="2"><?= h($exchangeRecipe['required_pivot'] ?? '') ?></textarea></label>
                 <label>Tailored beats<textarea name="tailored_beats" rows="5"><?= h(json_lines_text($exchangeRecipe['tailored_beats'] ?? '')) ?></textarea></label>
                 <label>Pressure path<textarea name="pressure_path" rows="3"><?= h(json_lines_text($exchangeRecipe['pressure_path'] ?? '')) ?></textarea></label>
-                <label>Risk notes<textarea name="risk_notes" rows="2"><?= h($exchangeRecipe['risk_notes'] ?? '') ?></textarea></label>
+                <label>Risk notes<textarea name="risk_notes" data-recipe-field="risk_notes" rows="2"><?= h($exchangeRecipe['risk_notes'] ?? '') ?></textarea></label>
                 <button class="btn">Save exchange recipe</button>
               </form>
             </details>

@@ -273,6 +273,31 @@
     });
   });
 
+  function setRecipeField(form, fieldName, value, overwrite) {
+    const field = form.querySelector(`[data-recipe-field="${fieldName}"]`);
+    if (!field) return;
+    if (!overwrite && String(field.value || '').trim() !== '') return;
+    field.value = value || '';
+    if (field.tagName === 'TEXTAREA') autoSizeTextarea(field);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  document.querySelectorAll('[data-exchange-recipe-form]').forEach((form) => {
+    const select = form.querySelector('[data-exchange-template-select]');
+    if (!select) return;
+    select.addEventListener('change', () => {
+      const option = select.selectedOptions && select.selectedOptions[0] ? select.selectedOptions[0] : null;
+      if (!option || !option.value) return;
+      const overwrite = form.getAttribute('data-has-saved-recipe') !== '1';
+      setRecipeField(form, 'label', option.dataset.templateLabel || option.textContent.trim(), overwrite);
+      setRecipeField(form, 'use_for', option.dataset.templateUseFor || '', overwrite);
+      setRecipeField(form, 'beats', option.dataset.templateBeats || '', overwrite);
+      setRecipeField(form, 'required_pivot', option.dataset.templateRequiredPivot || '', overwrite);
+      setRecipeField(form, 'risk_notes', option.dataset.templateRiskNotes || '', overwrite);
+      showToast('Template fields filled.');
+    });
+  });
+
   function setupDialogueEditor(dialogueEditor) {
     const form = dialogueEditor.closest('form') || document;
     const addDialogueLineButton = form.querySelector('[data-add-dialogue-line]');

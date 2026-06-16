@@ -208,6 +208,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
     </div>
     <nav>
       <a href="index.php#write">Write</a>
+      <a href="help/">Help</a>
       <a href="exchange-script.php">Exchange Script</a>
       <a href="index.php#exchanges">Exchanges</a>
       <a href="index.php#dialogue">Dialogue</a>

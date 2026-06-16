@@ -1,0 +1,415 @@
+:root {
+  --help-bg: #eef4f8;
+  --help-surface: #ffffff;
+  --help-ink: #17202a;
+  --help-muted: #607080;
+  --help-line: #cfdbe6;
+  --help-blue: #1d4f91;
+  --help-teal: #14746f;
+  --help-green: #2f6f45;
+  --help-amber: #a15d13;
+  --help-red: #9d2f2f;
+  --help-code: #101828;
+}
+
+.help-shell {
+  background: var(--help-bg);
+}
+
+.help-main {
+  max-width: 1620px;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.help-main h1,
+.help-main h2,
+.help-main h3,
+.help-main h4 {
+  letter-spacing: 0;
+}
+
+.help-hero,
+.help-section {
+  background: var(--help-surface);
+  border: 1px solid var(--help-line);
+  border-radius: 8px;
+  box-shadow: 0 10px 32px rgba(23, 32, 42, .06);
+}
+
+.help-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 520px);
+  gap: 1rem;
+  align-items: stretch;
+  padding: 1.25rem;
+}
+
+.help-hero-copy {
+  display: grid;
+  align-content: center;
+  min-height: 180px;
+}
+
+.help-hero h1 {
+  margin: 0 0 .35rem;
+  font-size: 2rem;
+}
+
+.help-hero p {
+  max-width: 76ch;
+}
+
+.help-search-card {
+  display: grid;
+  align-content: center;
+  gap: .55rem;
+  border: 1px solid var(--help-line);
+  border-radius: 8px;
+  padding: 1rem;
+  background: #f8fbfd;
+}
+
+.help-search-card label {
+  color: var(--help-ink);
+  font-weight: 800;
+}
+
+.help-search-card input {
+  border-color: #b9cad8;
+  border-radius: 8px;
+  min-height: 48px;
+}
+
+.help-result-line {
+  color: var(--help-muted);
+  font-size: .9rem;
+}
+
+.help-section {
+  padding: 1rem;
+}
+
+.help-section-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-start;
+  margin-bottom: 1rem;
+}
+
+.help-section-header h2 {
+  margin-bottom: .25rem;
+}
+
+.help-section-header p {
+  color: var(--help-muted);
+}
+
+.help-section-actions {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.help-filter-bar {
+  display: flex;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+
+.help-filter,
+.help-copy {
+  min-height: 36px;
+  border: 1px solid var(--help-line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--help-ink);
+  padding: .45rem .7rem;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.help-filter:hover,
+.help-copy:hover {
+  border-color: var(--help-blue);
+}
+
+.help-filter.is-active {
+  background: var(--help-blue);
+  border-color: var(--help-blue);
+  color: #fff;
+}
+
+.help-copy {
+  background: #eaf3ff;
+  color: var(--help-blue);
+  white-space: nowrap;
+}
+
+.help-copy.is-copied {
+  background: #e8f6ed;
+  border-color: #a5d2b5;
+  color: var(--help-green);
+}
+
+.help-path,
+.feature-grid,
+.prompt-library,
+.trouble-list {
+  display: grid;
+  gap: .85rem;
+}
+
+.help-path {
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+}
+
+.help-path-step,
+.concept-card,
+.feature-card,
+.prompt-group,
+.prompt-card,
+.setup-card,
+.trouble-card {
+  border: 1px solid var(--help-line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.help-path-step,
+.concept-card,
+.prompt-group,
+.setup-card,
+.trouble-card {
+  padding: .95rem;
+}
+
+.help-path-step {
+  border-top: 4px solid var(--help-teal);
+}
+
+.help-path-step h3,
+.concept-card h3,
+.trouble-card h3 {
+  font-size: 1rem;
+}
+
+.help-where {
+  color: var(--help-blue);
+  font-size: .85rem;
+  font-weight: 900;
+}
+
+.help-example {
+  color: var(--help-muted);
+}
+
+.concept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: .85rem;
+}
+
+.concept-card {
+  border-left: 4px solid var(--help-amber);
+}
+
+.feature-grid {
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+}
+
+.feature-card {
+  overflow: hidden;
+}
+
+.feature-card details {
+  height: 100%;
+}
+
+.feature-card summary {
+  min-height: 122px;
+  display: grid;
+  gap: .35rem;
+  padding: .95rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.feature-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.feature-card summary::after {
+  content: "+";
+  justify-self: start;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--help-line);
+  border-radius: 50%;
+  color: var(--help-blue);
+  font-weight: 900;
+}
+
+.feature-card details[open] summary::after {
+  content: "-";
+}
+
+.help-kicker {
+  width: max-content;
+  border-radius: 999px;
+  background: #eef7f6;
+  color: var(--help-teal);
+  padding: .2rem .5rem;
+  font-size: .72rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.feature-title {
+  display: block;
+  color: var(--help-ink);
+  font-size: 1.06rem;
+  font-weight: 900;
+}
+
+.feature-body {
+  display: grid;
+  gap: .75rem;
+  border-top: 1px solid var(--help-line);
+  padding: .95rem;
+}
+
+.prompt-panel,
+.prompt-card {
+  display: grid;
+  gap: .6rem;
+}
+
+.prompt-panel {
+  border: 1px solid #bfcedd;
+  border-radius: 8px;
+  padding: .75rem;
+  background: #f7fafc;
+}
+
+.prompt-top,
+.prompt-card-top {
+  display: flex;
+  justify-content: space-between;
+  gap: .75rem;
+  align-items: flex-start;
+}
+
+.prompt-panel pre,
+.prompt-card pre {
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--help-code);
+  color: #f9fafb;
+  font-size: .86rem;
+  line-height: 1.5;
+}
+
+.help-main code {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.prompt-library {
+  gap: 1rem;
+}
+
+.prompt-group {
+  display: grid;
+  gap: .8rem;
+}
+
+.prompt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: .8rem;
+}
+
+.prompt-card {
+  padding: .85rem;
+}
+
+.prompt-card h4 {
+  margin: 0 0 .25rem;
+}
+
+.prompt-card p {
+  color: var(--help-muted);
+}
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: .85rem;
+}
+
+.setup-card {
+  border-top: 4px solid var(--help-blue);
+}
+
+.setup-card ol,
+.setup-card ul {
+  margin: .45rem 0 .8rem;
+  padding-left: 1.25rem;
+}
+
+.setup-card li + li {
+  margin-top: .28rem;
+}
+
+.trouble-card {
+  border-left: 4px solid var(--help-red);
+}
+
+.help-empty {
+  margin-top: .85rem;
+}
+
+[data-help-item][hidden] {
+  display: none !important;
+}
+
+@media (max-width: 950px) {
+  .help-shell .sidebar,
+  .help-shell .main {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .help-hero,
+  .help-section-header,
+  .prompt-top,
+  .prompt-card-top {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
+
+  .help-hero-copy {
+    min-height: 0;
+  }
+
+  .help-hero h1 {
+    font-size: 1.55rem;
+  }
+
+  .feature-grid,
+  .prompt-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .help-copy {
+    width: max-content;
+    max-width: 100%;
+  }
+}

@@ -231,6 +231,7 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
     </div>
     <nav>
       <a href="../../index.php">Control panel</a>
+      <a href="../../help/">Help</a>
       <a href="#how-to">How it works</a>
       <a href="#instructions">Instructions</a>
       <a href="#preview">Preview</a>
