@@ -6,6 +6,255 @@
     toast.classList.add('visible');
     setTimeout(() => toast.classList.remove('visible'), 1600);
   }
+  function autoSizeTextarea(textarea) {
+    if (!textarea) return;
+    textarea.style.height = 'auto';
+    textarea.style.height = `${textarea.scrollHeight}px`;
+  }
+  function generateLineKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return `line_${window.crypto.randomUUID().replaceAll('-', '')}`;
+    }
+    return `line_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+  function ensureLineKey(row) {
+    const input = row ? row.querySelector('[data-line-key-input]') : null;
+    if (input && !input.value) input.value = generateLineKey();
+    return input ? input.value : '';
+  }
+  function lineIndexForRow(row) {
+    const input = row ? row.querySelector('input[name$="[id]"]') : null;
+    const match = input ? input.name.match(/^lines\[(\d+)\]/) : null;
+    return match ? match[1] : null;
+  }
+  function lineTextarea(row) {
+    return row ? row.querySelector('.script-line-text') : null;
+  }
+  function lineBody(row) {
+    const textarea = lineTextarea(row);
+    return textarea ? textarea.value : '';
+  }
+  function setLineBody(row, body) {
+    const textarea = lineTextarea(row);
+    if (!textarea) return;
+    textarea.value = body || '';
+    autoSizeTextarea(textarea);
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  function alternateStore(row) {
+    return row ? row.querySelector('[data-line-alternates-store]') : null;
+  }
+  function originalBodyInput(row) {
+    return row ? row.querySelector('[data-line-original-body]') : null;
+  }
+  function hiddenInput(name, value, dataName) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value == null ? '' : String(value);
+    if (dataName) input.setAttribute(dataName, '');
+    return input;
+  }
+  function alternateRecords(row, includeDeleted) {
+    const store = alternateStore(row);
+    if (!store) return [];
+    const records = new Map();
+    store.querySelectorAll('input[name*="[alternates]"]').forEach((input) => {
+      const match = input.name.match(/\[alternates\]\[(\d+)\]\[(id|label|body|delete)\]/);
+      if (!match) return;
+      const index = match[1];
+      const field = match[2];
+      if (!records.has(index)) records.set(index, { id: '', label: '', body: '', delete: '0' });
+      records.get(index)[field] = input.value;
+    });
+    return Array.from(records.values()).filter((record) => includeDeleted || record.delete !== '1');
+  }
+  function writeAlternateRecords(row, records) {
+    const store = alternateStore(row);
+    const lineIndex = lineIndexForRow(row);
+    if (!store || lineIndex === null) return;
+    store.innerHTML = '';
+    records.forEach((record, index) => {
+      const prefix = `lines[${lineIndex}][alternates][${index}]`;
+      store.append(
+        hiddenInput(`${prefix}[id]`, record.id || '', 'data-alt-id'),
+        hiddenInput(`${prefix}[label]`, record.label || '', 'data-alt-label'),
+        hiddenInput(`${prefix}[body]`, record.body || '', 'data-alt-body'),
+        hiddenInput(`${prefix}[delete]`, record.delete === '1' ? '1' : '0', 'data-alt-delete')
+      );
+    });
+    const activeCount = records.filter((record) => record.delete !== '1' && String(record.body || '').trim() !== '').length;
+    const button = row.querySelector('[data-open-line-alternates]');
+    if (button) {
+      button.classList.toggle('has-alternates', activeCount > 0);
+      button.setAttribute('data-alt-count', String(activeCount));
+    }
+  }
+
+  const lineAltModal = document.querySelector('[data-line-alt-modal]');
+  let activeAltRow = null;
+
+  function modalSelectedBody() {
+    if (!lineAltModal) return '';
+    const selected = lineAltModal.querySelector('input[name="line-alt-selected"]:checked');
+    if (!selected) return '';
+    const option = selected.closest('[data-line-alt-option]');
+    const body = option ? option.querySelector('[data-line-alt-body]') : null;
+    return body ? body.value : '';
+  }
+  function applySelectedModalBody() {
+    if (!activeAltRow) return;
+    setLineBody(activeAltRow, modalSelectedBody());
+  }
+  function buildModalOption(record, optionIndex, selectedBody) {
+    const isOriginal = record.type === 'original';
+    const item = document.createElement('div');
+    item.className = `line-alt-option${isOriginal ? ' is-original' : ''}`;
+    item.setAttribute('data-line-alt-option', '');
+    if (!isOriginal) item.setAttribute('data-alt-option', '');
+    item.dataset.altId = record.id || '';
+    item.dataset.delete = record.delete === '1' ? '1' : '0';
+    if (record.delete === '1') item.hidden = true;
+
+    const top = document.createElement('div');
+    top.className = 'line-alt-option-top';
+    const radioLabel = document.createElement('label');
+    radioLabel.className = 'line-alt-radio';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'line-alt-selected';
+    radio.checked = record.selected === true || (record.selected === undefined && (selectedBody === record.body || (!selectedBody && isOriginal)));
+    radio.addEventListener('change', applySelectedModalBody);
+    const radioText = document.createElement('span');
+    radioText.textContent = isOriginal ? 'Original' : 'Alternate';
+    radioLabel.append(radio, radioText);
+    top.append(radioLabel);
+
+    if (!isOriginal) {
+      const label = document.createElement('input');
+      label.className = 'line-alt-label-input';
+      label.type = 'text';
+      label.placeholder = `Alternate ${optionIndex + 1}`;
+      label.value = record.label || '';
+      label.setAttribute('data-line-alt-label', '');
+      top.append(label);
+      const deleteButton = document.createElement('button');
+      deleteButton.type = 'button';
+      deleteButton.className = 'script-tool danger';
+      deleteButton.textContent = '×';
+      deleteButton.title = 'Delete alternate';
+      deleteButton.setAttribute('aria-label', 'Delete alternate');
+      deleteButton.addEventListener('click', () => {
+        const wasSelected = radio.checked;
+        item.dataset.delete = '1';
+        if (record.id) {
+          item.hidden = true;
+        } else {
+          item.remove();
+        }
+        if (wasSelected && lineAltModal) {
+          const originalRadio = lineAltModal.querySelector('[data-line-alt-original] input[name="line-alt-selected"]');
+          if (originalRadio) {
+            originalRadio.checked = true;
+            applySelectedModalBody();
+          }
+        }
+      });
+      top.append(deleteButton);
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'line-alt-text';
+    textarea.rows = 3;
+    textarea.value = record.body || '';
+    textarea.readOnly = isOriginal;
+    textarea.setAttribute('data-line-alt-body', '');
+    textarea.addEventListener('input', () => {
+      autoSizeTextarea(textarea);
+      if (radio.checked) applySelectedModalBody();
+    });
+
+    item.append(top, textarea);
+    setTimeout(() => autoSizeTextarea(textarea), 0);
+    return item;
+  }
+  function syncLineAlternateModal() {
+    if (!lineAltModal || !activeAltRow) return;
+    const records = [];
+    lineAltModal.querySelectorAll('[data-alt-option]').forEach((item) => {
+      const labelInput = item.querySelector('[data-line-alt-label]');
+      const bodyInput = item.querySelector('[data-line-alt-body]');
+      const deleted = item.dataset.delete === '1';
+      const body = bodyInput ? bodyInput.value.trim() : '';
+      if (!deleted && body === '') return;
+      records.push({
+        id: item.dataset.altId || '',
+        label: labelInput ? labelInput.value.trim() : '',
+        body,
+        delete: deleted ? '1' : '0',
+      });
+    });
+    writeAlternateRecords(activeAltRow, records);
+  }
+  function closeLineAlternateModal() {
+    if (!lineAltModal) return;
+    syncLineAlternateModal();
+    lineAltModal.hidden = true;
+    document.body.classList.remove('has-open-modal');
+    activeAltRow = null;
+  }
+  function openLineAlternateModal(row) {
+    if (!lineAltModal || !row) return;
+    ensureLineKey(row);
+    const originalInput = originalBodyInput(row);
+    if (originalInput && !originalInput.value) {
+      originalInput.value = lineBody(row);
+    }
+    const originalBody = originalInput ? originalInput.value : lineBody(row);
+    const currentBody = lineBody(row);
+    const records = alternateRecords(row, true);
+    const selectedMatchesAlternate = records.some((record) => record.delete !== '1' && record.body === currentBody);
+    activeAltRow = row;
+
+    const originalSlot = lineAltModal.querySelector('[data-line-alt-original]');
+    const list = lineAltModal.querySelector('[data-line-alt-list]');
+    if (!originalSlot || !list) return;
+    originalSlot.innerHTML = '';
+    list.innerHTML = '';
+    originalSlot.append(buildModalOption({ type: 'original', body: originalBody, selected: !selectedMatchesAlternate }, 0, currentBody));
+    records.forEach((record, index) => {
+      list.append(buildModalOption({ type: 'alternate', ...record, selected: record.delete !== '1' && record.body === currentBody }, index, currentBody));
+    });
+    if (!lineAltModal.querySelector('input[name="line-alt-selected"]:checked')) {
+      const originalRadio = originalSlot.querySelector('input[name="line-alt-selected"]');
+      if (originalRadio) originalRadio.checked = true;
+    }
+    lineAltModal.hidden = false;
+    document.body.classList.add('has-open-modal');
+    const selectedTextarea = lineAltModal.querySelector('input[name="line-alt-selected"]:checked')?.closest('[data-line-alt-option]')?.querySelector('[data-line-alt-body]');
+    if (selectedTextarea) selectedTextarea.focus();
+  }
+  if (lineAltModal) {
+    lineAltModal.querySelectorAll('[data-close-line-alternates]').forEach((button) => {
+      button.addEventListener('click', closeLineAlternateModal);
+    });
+    const addAlternateButton = lineAltModal.querySelector('[data-add-line-alternate]');
+    if (addAlternateButton) {
+      addAlternateButton.addEventListener('click', () => {
+        const list = lineAltModal.querySelector('[data-line-alt-list]');
+        if (!list) return;
+        const item = buildModalOption({ type: 'alternate', body: '' }, list.querySelectorAll('[data-alt-option]').length, '');
+        list.append(item);
+        const textarea = item.querySelector('[data-line-alt-body]');
+        const radio = item.querySelector('input[name="line-alt-selected"]');
+        if (radio) radio.checked = true;
+        if (textarea) textarea.focus();
+      });
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !lineAltModal.hidden) closeLineAlternateModal();
+    });
+  }
   document.querySelectorAll('[data-copy]').forEach((button) => {
     button.addEventListener('click', async () => {
       const text = button.getAttribute('data-copy') || '';
@@ -47,7 +296,11 @@
       row.classList.toggle('is-stage-direction', isStageDirectionSpeaker(select ? select.value : ''));
     }
     dialogueEditor.querySelectorAll('.script-line-text').forEach(autoSizeTextarea);
-    dialogueEditor.querySelectorAll('[data-dialogue-row]').forEach(updateStageDirectionState);
+    dialogueEditor.querySelectorAll('[data-dialogue-row]').forEach((row) => {
+      ensureLineKey(row);
+      updateStageDirectionState(row);
+      writeAlternateRecords(row, alternateRecords(row, true));
+    });
     dialogueEditor.addEventListener('input', (event) => {
       if (event.target.matches('.script-line-text')) {
         autoSizeTextarea(event.target);
@@ -134,11 +387,19 @@
         }
       }
       inheritExchangeAttribution(row, inheritFrom);
+      ensureLineKey(row);
+      writeAlternateRecords(row, []);
       updateStageDirectionState(row);
       focusDialogueLine(row);
     }
     addDialogueLineButton.addEventListener('click', () => addDialogueLine('end'));
     dialogueEditor.addEventListener('click', (event) => {
+      const alternateButton = event.target.closest('[data-open-line-alternates]');
+      if (alternateButton) {
+        const row = alternateButton.closest('[data-dialogue-row]');
+        openLineAlternateModal(row);
+        return;
+      }
       const addButton = event.target.closest('[data-add-dialogue-row]');
       if (addButton) {
         const row = addButton.closest('[data-dialogue-row]');

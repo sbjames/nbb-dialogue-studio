@@ -45,6 +45,21 @@ function exchange_script_speaker_options(array $characters, string $selectedSpea
     return $html;
 }
 
+function exchange_script_original_body(string $currentBody, array $alternateRows): string
+{
+    foreach ($alternateRows as $alternate) {
+        if (($alternate['option_type'] ?? '') === 'original') {
+            return (string)$alternate['body'];
+        }
+    }
+    return $currentBody;
+}
+
+function exchange_script_alternate_rows(array $alternateRows): array
+{
+    return array_values(array_filter($alternateRows, fn($alternate) => ($alternate['option_type'] ?? '') === 'alternate'));
+}
+
 function exchange_script_redirect(int $planId, int $exchangeId): void
 {
     $suffix = $planId > 0 ? '?plan_id=' . $planId : '';
@@ -92,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             $lines[] = [
                 'order' => $order,
+                'line_key' => trim((string)($postedLine['line_key'] ?? '')),
                 'speaker' => trim((string)($postedLine['speaker'] ?? 'Unknown')) ?: 'Unknown',
                 'line' => $body,
                 'locked' => !empty($postedLine['locked']),
@@ -100,6 +116,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'pressure_shift' => $postedLine['pressure_shift'] ?? null,
                 'status_shift' => $postedLine['status_shift'] ?? null,
                 'evidence_used' => $postedLine['evidence_used'] ?? null,
+                'alternate_original_body' => $postedLine['alternate_original_body'] ?? '',
+                'alternates' => isset($postedLine['alternates']) && is_array($postedLine['alternates']) ? $postedLine['alternates'] : [],
             ];
             $order++;
         }
@@ -141,6 +159,16 @@ if ($plan && $activeSceneId && (int)$plan['scene_id'] !== $activeSceneId) {
 $activeExchanges = $plan['exchanges'] ?? [];
 $exchangeIds = array_map(fn($exchange) => (int)$exchange['id'], $activeExchanges);
 $exchangeDialogueMap = $exchangeIds ? Repository::exchangeDialogueMap($exchangeIds) : [];
+$lineKeysWereEnsured = false;
+foreach ($exchangeDialogueMap as $dialogue) {
+    if (!empty($dialogue['version']['id'])) {
+        Repository::ensureExchangeDialogueLineKeys((int)$dialogue['version']['id']);
+        $lineKeysWereEnsured = true;
+    }
+}
+if ($lineKeysWereEnsured) {
+    $exchangeDialogueMap = $exchangeIds ? Repository::exchangeDialogueMap($exchangeIds) : [];
+}
 $viewingCurrentPlan = $plan && $currentPlan && (int)$plan['id'] === (int)$currentPlan['id'];
 $totalLines = 0;
 foreach ($exchangeDialogueMap as $dialogue) {
@@ -251,6 +279,8 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                 $exchangeDialogue = $exchangeDialogueMap[$exchangeId] ?? [];
                 $exchangeLines = $exchangeDialogue['lines'] ?? [];
                 $exchangeVersion = $exchangeDialogue['version'] ?? null;
+                $lineKeys = array_values(array_filter(array_map(fn($line) => (string)($line['line_key'] ?? ''), $exchangeLines)));
+                $lineAlternateMap = $lineKeys ? Repository::exchangeLineAlternates($exchangeId, $lineKeys) : [];
               ?>
               <article class="exchange-script-card" id="exchange-<?= $exchangeId ?>">
                 <div class="exchange-item-header">
@@ -289,14 +319,30 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                   </div>
                   <div class="dialogue-editor script-page exchange-script-page" data-dialogue-editor>
                     <?php foreach ($exchangeLines as $lineIndex => $line): ?>
+                      <?php
+                        $lineKey = (string)($line['line_key'] ?? '');
+                        $lineAlternateRows = $lineKey !== '' ? ($lineAlternateMap[$lineKey] ?? []) : [];
+                        $originalBody = exchange_script_original_body((string)$line['body'], $lineAlternateRows);
+                        $alternateRows = exchange_script_alternate_rows($lineAlternateRows);
+                      ?>
                       <div class="script-line<?= exchange_script_stage_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row>
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][id]" value="<?= (int)$line['id'] ?>">
+                        <input type="hidden" name="lines[<?= (int)$lineIndex ?>][line_key]" value="<?= h($lineKey) ?>" data-line-key-input>
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][delete]" value="0" data-delete-input>
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][stage_direction]" value="<?= h($line['stage_direction']) ?>">
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_label]" value="<?= h($line['beat_label']) ?>">
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][pressure_shift]" value="<?= h($line['pressure_shift']) ?>">
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][status_shift]" value="<?= h($line['status_shift']) ?>">
                         <input type="hidden" name="lines[<?= (int)$lineIndex ?>][evidence_used]" value="<?= h($line['evidence_used']) ?>">
+                        <input type="hidden" name="lines[<?= (int)$lineIndex ?>][alternate_original_body]" value="<?= h($originalBody) ?>" data-line-original-body>
+                        <div class="line-alternates-store" data-line-alternates-store>
+                          <?php foreach ($alternateRows as $alternateIndex => $alternate): ?>
+                            <input type="hidden" name="lines[<?= (int)$lineIndex ?>][alternates][<?= (int)$alternateIndex ?>][id]" value="<?= (int)$alternate['id'] ?>" data-alt-id>
+                            <input type="hidden" name="lines[<?= (int)$lineIndex ?>][alternates][<?= (int)$alternateIndex ?>][label]" value="<?= h($alternate['label']) ?>" data-alt-label>
+                            <input type="hidden" name="lines[<?= (int)$lineIndex ?>][alternates][<?= (int)$alternateIndex ?>][body]" value="<?= h($alternate['body']) ?>" data-alt-body>
+                            <input type="hidden" name="lines[<?= (int)$lineIndex ?>][alternates][<?= (int)$alternateIndex ?>][delete]" value="0" data-alt-delete>
+                          <?php endforeach; ?>
+                        </div>
                         <div class="script-speaker-cell">
                           <label class="script-speaker-field">
                             <span class="sr-only">Speaker</span>
@@ -305,6 +351,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                             </select>
                           </label>
                           <div class="script-line-controls" aria-label="Line actions">
+                            <button type="button" class="script-tool line-alt-tool" data-open-line-alternates title="Alternate lines" aria-label="Alternate lines">≋</button>
                             <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
                             <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
                             <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
@@ -325,12 +372,15 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                     <?php if (!$exchangeLines): ?>
                       <div class="script-line" data-dialogue-row>
                         <input type="hidden" name="lines[0][id]" value="new">
+                        <input type="hidden" name="lines[0][line_key]" value="" data-line-key-input>
                         <input type="hidden" name="lines[0][delete]" value="0" data-delete-input>
                         <input type="hidden" name="lines[0][stage_direction]" value="">
                         <input type="hidden" name="lines[0][beat_label]" value="">
                         <input type="hidden" name="lines[0][pressure_shift]" value="">
                         <input type="hidden" name="lines[0][status_shift]" value="">
                         <input type="hidden" name="lines[0][evidence_used]" value="">
+                        <input type="hidden" name="lines[0][alternate_original_body]" value="" data-line-original-body>
+                        <div class="line-alternates-store" data-line-alternates-store></div>
                         <div class="script-speaker-cell">
                           <label class="script-speaker-field">
                             <span class="sr-only">Speaker</span>
@@ -339,6 +389,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                             </select>
                           </label>
                           <div class="script-line-controls" aria-label="Line actions">
+                            <button type="button" class="script-tool line-alt-tool" data-open-line-alternates title="Alternate lines" aria-label="Alternate lines">≋</button>
                             <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
                             <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
                             <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
@@ -360,12 +411,15 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                   <template data-dialogue-line-template>
                     <div class="script-line" data-dialogue-row>
                       <input type="hidden" name="lines[__INDEX__][id]" value="new">
+                      <input type="hidden" name="lines[__INDEX__][line_key]" value="" data-line-key-input>
                       <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>
                       <input type="hidden" name="lines[__INDEX__][stage_direction]" value="">
                       <input type="hidden" name="lines[__INDEX__][beat_label]" value="">
                       <input type="hidden" name="lines[__INDEX__][pressure_shift]" value="">
                       <input type="hidden" name="lines[__INDEX__][status_shift]" value="">
                       <input type="hidden" name="lines[__INDEX__][evidence_used]" value="">
+                      <input type="hidden" name="lines[__INDEX__][alternate_original_body]" value="" data-line-original-body>
+                      <div class="line-alternates-store" data-line-alternates-store></div>
                       <div class="script-speaker-cell">
                         <label class="script-speaker-field">
                           <span class="sr-only">Speaker</span>
@@ -374,6 +428,7 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
                           </select>
                         </label>
                         <div class="script-line-controls" aria-label="Line actions">
+                          <button type="button" class="script-tool line-alt-tool" data-open-line-alternates title="Alternate lines" aria-label="Alternate lines">≋</button>
                           <button type="button" class="script-tool" data-add-dialogue-row="above" title="Add line above" aria-label="Add line above">↑</button>
                           <button type="button" class="script-tool" data-add-dialogue-row="below" title="Add line below" aria-label="Add line below">↓</button>
                           <button type="button" class="script-tool danger" data-delete-dialogue-row title="Delete line" aria-label="Delete line">×</button>
@@ -403,6 +458,26 @@ unset($_SESSION['flash_error'], $_SESSION['flash_success']);
       </section>
     </div>
   </main>
+</div>
+<div class="line-alt-modal" data-line-alt-modal hidden>
+  <div class="line-alt-backdrop" data-close-line-alternates></div>
+  <section class="line-alt-dialog" role="dialog" aria-modal="true" aria-labelledby="line-alt-title">
+    <header class="line-alt-header">
+      <div>
+        <p class="eyebrow">Dialogue line</p>
+        <h2 id="line-alt-title">Alternate Lines</h2>
+      </div>
+      <button type="button" class="script-tool danger" data-close-line-alternates aria-label="Close alternate lines">×</button>
+    </header>
+    <div class="line-alt-body">
+      <div class="line-alt-original" data-line-alt-original></div>
+      <div class="line-alt-list" data-line-alt-list></div>
+      <button type="button" class="btn subtle" data-add-line-alternate>Add alternate</button>
+    </div>
+    <footer class="line-alt-footer">
+      <button type="button" class="btn subtle" data-close-line-alternates>Done</button>
+    </footer>
+  </section>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="assets/js/app.js"></script>

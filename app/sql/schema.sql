@@ -351,6 +351,46 @@ CREATE TABLE IF NOT EXISTS exchange_dialogue_lines (
   CONSTRAINT fk_exchange_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS exchange_dialogue_line_keys (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  line_key VARCHAR(80) NOT NULL,
+  exchange_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  exchange_dialogue_version_id INT NOT NULL,
+  exchange_dialogue_line_id INT NOT NULL,
+  line_order INT NOT NULL,
+  speaker VARCHAR(190) NOT NULL,
+  body LONGTEXT NOT NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_exchange_dialogue_line_key_line (exchange_dialogue_line_id),
+  UNIQUE KEY uniq_exchange_dialogue_line_key_version (exchange_dialogue_version_id, line_key),
+  INDEX idx_exchange_dialogue_line_keys_key (line_key),
+  INDEX idx_exchange_dialogue_line_keys_exchange_current (exchange_id, is_current, line_order),
+  CONSTRAINT fk_exchange_dialogue_line_keys_line FOREIGN KEY (exchange_dialogue_line_id) REFERENCES exchange_dialogue_lines(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_line_keys_version FOREIGN KEY (exchange_dialogue_version_id) REFERENCES exchange_dialogue_versions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_line_keys_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_line_keys_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS exchange_dialogue_line_alternates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  exchange_id INT NOT NULL,
+  line_key VARCHAR(80) NOT NULL,
+  option_type ENUM('original','alternate') NOT NULL DEFAULT 'alternate',
+  label VARCHAR(190) NULL,
+  body LONGTEXT NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by VARCHAR(80) DEFAULT 'user',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_exchange_dialogue_line_alternates_line (exchange_id, line_key, is_active, sort_order),
+  INDEX idx_exchange_dialogue_line_alternates_type (option_type, is_active),
+  CONSTRAINT fk_exchange_dialogue_line_alternates_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS exchange_variables (
   id INT AUTO_INCREMENT PRIMARY KEY,
   exchange_id INT NOT NULL,

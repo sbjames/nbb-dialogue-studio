@@ -228,6 +228,48 @@ final class Repository
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_dialogue_line_keys (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                line_key VARCHAR(80) NOT NULL,
+                exchange_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                exchange_dialogue_version_id INT NOT NULL,
+                exchange_dialogue_line_id INT NOT NULL,
+                line_order INT NOT NULL,
+                speaker VARCHAR(190) NOT NULL,
+                body LONGTEXT NOT NULL,
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_exchange_dialogue_line_key_line (exchange_dialogue_line_id),
+                UNIQUE KEY uniq_exchange_dialogue_line_key_version (exchange_dialogue_version_id, line_key),
+                INDEX idx_exchange_dialogue_line_keys_key (line_key),
+                INDEX idx_exchange_dialogue_line_keys_exchange_current (exchange_id, is_current, line_order),
+                CONSTRAINT fk_exchange_dialogue_line_keys_line FOREIGN KEY (exchange_dialogue_line_id) REFERENCES exchange_dialogue_lines(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_line_keys_version FOREIGN KEY (exchange_dialogue_version_id) REFERENCES exchange_dialogue_versions(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_line_keys_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+                CONSTRAINT fk_exchange_dialogue_line_keys_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS exchange_dialogue_line_alternates (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                exchange_id INT NOT NULL,
+                line_key VARCHAR(80) NOT NULL,
+                option_type ENUM("original","alternate") NOT NULL DEFAULT "alternate",
+                label VARCHAR(190) NULL,
+                body LONGTEXT NOT NULL,
+                sort_order INT NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_exchange_dialogue_line_alternates_line (exchange_id, line_key, is_active, sort_order),
+                INDEX idx_exchange_dialogue_line_alternates_type (option_type, is_active),
+                CONSTRAINT fk_exchange_dialogue_line_alternates_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
             'CREATE TABLE IF NOT EXISTS exchange_variables (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 exchange_id INT NOT NULL,
@@ -738,7 +780,15 @@ final class Repository
         if (!$version) {
             return [];
         }
-        $lines = rows('SELECT * FROM exchange_dialogue_lines WHERE exchange_dialogue_version_id = ? ORDER BY line_order ASC LIMIT ' . (int)$limit, [(int)$version['id']]);
+        $lines = rows(
+            'SELECT edl.*, edlk.line_key
+             FROM exchange_dialogue_lines edl
+             LEFT JOIN exchange_dialogue_line_keys edlk ON edlk.exchange_dialogue_line_id = edl.id
+             WHERE edl.exchange_dialogue_version_id = ?
+             ORDER BY edl.line_order ASC
+             LIMIT ' . (int)$limit,
+            [(int)$version['id']]
+        );
         return [
             'version' => $version,
             'lines' => $lines,
@@ -752,7 +802,14 @@ final class Repository
         if (!$version) {
             return null;
         }
-        $version['lines'] = rows('SELECT * FROM exchange_dialogue_lines WHERE exchange_dialogue_version_id = ? ORDER BY line_order ASC', [$versionId]);
+        $version['lines'] = rows(
+            'SELECT edl.*, edlk.line_key
+             FROM exchange_dialogue_lines edl
+             LEFT JOIN exchange_dialogue_line_keys edlk ON edlk.exchange_dialogue_line_id = edl.id
+             WHERE edl.exchange_dialogue_version_id = ?
+             ORDER BY edl.line_order ASC',
+            [$versionId]
+        );
         return $version;
     }
 
@@ -1007,47 +1064,231 @@ final class Repository
         if (!$exchange) {
             throw new RuntimeException('Exchange not found.');
         }
-        if ($makeCurrent) {
-            execute_sql('UPDATE exchange_dialogue_versions SET is_current = 0 WHERE exchange_id = ?', [$exchangeId]);
-        }
-        $stmt = db()->prepare('INSERT INTO exchange_dialogue_versions (exchange_id, scene_id, label, created_by, notes, source_prompt, is_current) VALUES (?, ?, ?, ?, ?, ?, ?)');
-        $stmt->execute([
-            $exchangeId,
-            (int)$exchange['scene_id'],
-            trim($label) !== '' ? trim($label) : 'Exchange draft ' . gmdate('Y-m-d H:i'),
-            $createdBy,
-            $notes,
-            $sourcePrompt,
-            $makeCurrent ? 1 : 0,
-        ]);
-        $versionId = (int)db()->lastInsertId();
-        $insert = db()->prepare('INSERT INTO exchange_dialogue_lines (exchange_dialogue_version_id, exchange_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        $order = 1;
-        foreach ($lines as $line) {
-            if (!is_array($line)) {
-                continue;
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            if ($makeCurrent) {
+                execute_sql('UPDATE exchange_dialogue_versions SET is_current = 0 WHERE exchange_id = ?', [$exchangeId]);
+                execute_sql('UPDATE exchange_dialogue_line_keys SET is_current = 0 WHERE exchange_id = ?', [$exchangeId]);
             }
-            $body = trim((string)($line['line'] ?? $line['body'] ?? ''));
-            if ($body === '') {
-                continue;
-            }
-            $insert->execute([
-                $versionId,
+            $stmt = $pdo->prepare('INSERT INTO exchange_dialogue_versions (exchange_id, scene_id, label, created_by, notes, source_prompt, is_current) VALUES (?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute([
                 $exchangeId,
                 (int)$exchange['scene_id'],
-                (int)($line['order'] ?? $order),
-                self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown')),
-                $body,
-                $line['stage_direction'] ?? null,
-                !empty($line['locked']) ? 1 : 0,
-                $line['beat'] ?? $line['beat_label'] ?? null,
-                $line['pressure_shift'] ?? null,
-                $line['status_shift'] ?? null,
-                $line['evidence_used'] ?? null,
+                trim($label) !== '' ? trim($label) : 'Exchange draft ' . gmdate('Y-m-d H:i'),
+                $createdBy,
+                $notes,
+                $sourcePrompt,
+                $makeCurrent ? 1 : 0,
             ]);
-            $order++;
+            $versionId = (int)$pdo->lastInsertId();
+            $insert = $pdo->prepare('INSERT INTO exchange_dialogue_lines (exchange_dialogue_version_id, exchange_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $keyInsert = $pdo->prepare(
+                'INSERT INTO exchange_dialogue_line_keys (line_key, exchange_id, scene_id, exchange_dialogue_version_id, exchange_dialogue_line_id, line_order, speaker, body, is_current)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            );
+            $order = 1;
+            $seenLineKeys = [];
+            foreach ($lines as $line) {
+                if (!is_array($line)) {
+                    continue;
+                }
+                $body = trim((string)($line['line'] ?? $line['body'] ?? ''));
+                if ($body === '') {
+                    continue;
+                }
+                $lineOrder = (int)($line['order'] ?? $order);
+                $speaker = self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown'));
+                $lineKey = self::normalizeExchangeDialogueLineKey((string)($line['line_key'] ?? ''));
+                if ($lineKey === '' || isset($seenLineKeys[$lineKey])) {
+                    $lineKey = self::newExchangeDialogueLineKey();
+                }
+                $seenLineKeys[$lineKey] = true;
+                $insert->execute([
+                    $versionId,
+                    $exchangeId,
+                    (int)$exchange['scene_id'],
+                    $lineOrder,
+                    $speaker,
+                    $body,
+                    $line['stage_direction'] ?? null,
+                    !empty($line['locked']) ? 1 : 0,
+                    $line['beat'] ?? $line['beat_label'] ?? null,
+                    $line['pressure_shift'] ?? null,
+                    $line['status_shift'] ?? null,
+                    $line['evidence_used'] ?? null,
+                ]);
+                $lineId = (int)$pdo->lastInsertId();
+                $keyInsert->execute([
+                    $lineKey,
+                    $exchangeId,
+                    (int)$exchange['scene_id'],
+                    $versionId,
+                    $lineId,
+                    $lineOrder,
+                    $speaker,
+                    $body,
+                    $makeCurrent ? 1 : 0,
+                ]);
+                if (array_key_exists('alternate_original_body', $line) || array_key_exists('alternates', $line)) {
+                    $originalBody = trim((string)($line['alternate_original_body'] ?? ''));
+                    self::ensureExchangeLineOriginalOption($exchangeId, $lineKey, $originalBody !== '' ? $originalBody : $body, $createdBy);
+                    if (isset($line['alternates']) && is_array($line['alternates'])) {
+                        self::saveExchangeLineAlternates($exchangeId, $lineKey, $line['alternates'], $createdBy);
+                    }
+                }
+                $order++;
+            }
+            $pdo->commit();
+            return $versionId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
-        return $versionId;
+    }
+
+    public static function ensureExchangeDialogueLineKeys(int $versionId): void
+    {
+        self::ensureExchangeTables();
+        $version = row('SELECT * FROM exchange_dialogue_versions WHERE id = ?', [$versionId]);
+        if (!$version) {
+            return;
+        }
+        $lines = rows(
+            'SELECT edl.*
+             FROM exchange_dialogue_lines edl
+             LEFT JOIN exchange_dialogue_line_keys edlk ON edlk.exchange_dialogue_line_id = edl.id
+             WHERE edl.exchange_dialogue_version_id = ? AND edlk.id IS NULL
+             ORDER BY edl.line_order ASC, edl.id ASC',
+            [$versionId]
+        );
+        if (!$lines) {
+            return;
+        }
+        $insert = db()->prepare(
+            'INSERT INTO exchange_dialogue_line_keys (line_key, exchange_id, scene_id, exchange_dialogue_version_id, exchange_dialogue_line_id, line_order, speaker, body, is_current)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        foreach ($lines as $line) {
+            $insert->execute([
+                self::newExchangeDialogueLineKey(),
+                (int)$line['exchange_id'],
+                (int)$line['scene_id'],
+                $versionId,
+                (int)$line['id'],
+                (int)$line['line_order'],
+                (string)$line['speaker'],
+                (string)$line['body'],
+                !empty($version['is_current']) ? 1 : 0,
+            ]);
+        }
+    }
+
+    public static function exchangeLineAlternates(int $exchangeId, array $lineKeys): array
+    {
+        self::ensureExchangeTables();
+        $keys = array_values(array_filter(array_map(fn($key) => self::normalizeExchangeDialogueLineKey((string)$key), $lineKeys)));
+        if (!$keys) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $rows = rows(
+            'SELECT *
+             FROM exchange_dialogue_line_alternates
+             WHERE exchange_id = ? AND is_active = 1 AND line_key IN (' . $placeholders . ')
+             ORDER BY line_key ASC, FIELD(option_type, "original", "alternate"), sort_order ASC, id ASC',
+            array_merge([$exchangeId], $keys)
+        );
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(string)$row['line_key']][] = $row;
+        }
+        return $map;
+    }
+
+    private static function ensureExchangeLineOriginalOption(int $exchangeId, string $lineKey, string $body, string $createdBy): void
+    {
+        $lineKey = self::normalizeExchangeDialogueLineKey($lineKey);
+        $body = trim($body);
+        if ($lineKey === '' || $body === '') {
+            return;
+        }
+        $existing = row(
+            'SELECT id FROM exchange_dialogue_line_alternates
+             WHERE exchange_id = ? AND line_key = ? AND option_type = "original" AND is_active = 1
+             ORDER BY id ASC
+             LIMIT 1',
+            [$exchangeId, $lineKey]
+        );
+        if ($existing) {
+            return;
+        }
+        $stmt = db()->prepare(
+            'INSERT INTO exchange_dialogue_line_alternates (exchange_id, line_key, option_type, label, body, sort_order, is_active, created_by)
+             VALUES (?, ?, "original", ?, ?, 0, 1, ?)'
+        );
+        $stmt->execute([$exchangeId, $lineKey, 'Original line', $body, $createdBy]);
+    }
+
+    private static function saveExchangeLineAlternates(int $exchangeId, string $lineKey, array $alternates, string $createdBy): void
+    {
+        $lineKey = self::normalizeExchangeDialogueLineKey($lineKey);
+        if ($lineKey === '') {
+            return;
+        }
+        $update = db()->prepare(
+            'UPDATE exchange_dialogue_line_alternates
+             SET label = ?, body = ?, sort_order = ?, is_active = 1
+             WHERE id = ? AND exchange_id = ? AND line_key = ? AND option_type = "alternate"'
+        );
+        $deactivate = db()->prepare(
+            'UPDATE exchange_dialogue_line_alternates
+             SET is_active = 0
+             WHERE id = ? AND exchange_id = ? AND line_key = ? AND option_type = "alternate"'
+        );
+        $insert = db()->prepare(
+            'INSERT INTO exchange_dialogue_line_alternates (exchange_id, line_key, option_type, label, body, sort_order, is_active, created_by)
+             VALUES (?, ?, "alternate", ?, ?, ?, 1, ?)'
+        );
+        $sortOrder = 1;
+        foreach ($alternates as $alternate) {
+            if (!is_array($alternate)) {
+                continue;
+            }
+            $id = (int)($alternate['id'] ?? 0);
+            $deleted = !empty($alternate['delete']);
+            $body = trim((string)($alternate['body'] ?? ''));
+            $label = trim((string)($alternate['label'] ?? ''));
+            if ($deleted || $body === '') {
+                if ($id > 0) {
+                    $deactivate->execute([$id, $exchangeId, $lineKey]);
+                }
+                continue;
+            }
+            if ($id > 0) {
+                $update->execute([$label !== '' ? $label : null, $body, $sortOrder, $id, $exchangeId, $lineKey]);
+            } else {
+                $insert->execute([$exchangeId, $lineKey, $label !== '' ? $label : null, $body, $sortOrder, $createdBy]);
+            }
+            $sortOrder++;
+        }
+    }
+
+    private static function normalizeExchangeDialogueLineKey(string $lineKey): string
+    {
+        $lineKey = trim($lineKey);
+        if ($lineKey === '') {
+            return '';
+        }
+        $lineKey = preg_replace('/[^A-Za-z0-9_-]/', '', $lineKey) ?? '';
+        return mb_substr($lineKey, 0, 80);
+    }
+
+    private static function newExchangeDialogueLineKey(): string
+    {
+        return 'line_' . bin2hex(random_bytes(16));
     }
 
     public static function saveExchangeVariable(int $exchangeId, array $variable, string $createdBy = 'gpt'): int
