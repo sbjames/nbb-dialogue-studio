@@ -1,0 +1,27 @@
+<?php
+declare(strict_types=1);
+
+require_once __DIR__ . '/test_helpers.php';
+
+$database = read_repo_file('app/src/AiRuntime/Database.php');
+$planner = read_repo_file('app/src/AiRuntime/PlannerService.php');
+$handler = read_repo_file('app/src/AiRuntime/Operations/RepositoryOperation.php');
+$migration = read_repo_file('database/migrations/2026_06_16_create_ai_runtime_tables.sql');
+
+assert_contains($database, 'exchange.dialogue.read', 'Runtime seeds dedicated exchange dialogue read intent');
+assert_contains($database, 'exchange.dialogue.current_scene', 'Runtime seeds current scene exchange dialogue operation');
+assert_contains($database, 'Get the current exchange plan for a scene plus current saved dialogue for every exchange in order.', 'Runtime operation describes all-exchange read packet');
+assert_contains($database, "'exchange.dialogue.current_scene','exchange.packet.get'", 'Read intent allows all-exchange read operation');
+
+assert_contains($planner, "exchange.dialogue.read", 'Planner recognizes exchange dialogue read intent');
+assert_contains($planner, "get|show|list|return|fetch|pull|extract", 'Planner matches read verbs for exchange dialogue');
+assert_contains($planner, "current saved dialogue|saved exchange dialogue|current exchange plan", 'Planner matches current saved exchange dialogue phrases');
+
+assert_contains($handler, "'exchange.dialogue.current_scene' => \$this->currentSceneExchangeDialogue(\$payload)", 'Repository handler routes current scene exchange dialogue operation');
+assert_contains($handler, 'currentSceneExchangeDialogue', 'Repository handler implements current scene exchange dialogue packet');
+assert_contains($handler, 'Do not fall back to scene dialogue versions such as Exchange 1 Only.', 'Repository operation warns against Exchange 1 Only fallback');
+
+assert_contains($migration, 'exchange.dialogue.current_scene', 'Migration seeds current scene exchange dialogue operation');
+assert_contains($migration, 'exchange.dialogue.read', 'Migration seeds exchange dialogue read intent');
+
+pass('gpt-v2 exchange dialogue read contract');

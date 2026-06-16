@@ -21,4 +21,9 @@ python3 tests/openapi_static_test.py
 echo "== SQL safety check =="
 python3 tests/sql_safety_test.py
 
+echo "== GPT v2 contract tests =="
+find tests/gpt-v2 -name '*_test.php' -print0 | sort -z | while IFS= read -r -d '' file; do
+  php "$file"
+done
+
 echo "All checks passed."

@@ -22,6 +22,7 @@ DB_PASS="${DB_PASS:-NbbLocalDev_2026}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-local@nbb.test}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-NbbUiLocal_2026}"
 ACTION_TOKEN="${ACTION_TOKEN:-local-action-token-nbb-2026}"
+GPT_V2_KEY="${GPT_V2_KEY:-local-gpt-v2-key-nbb-2026}"
 SITE_NAME="${SITE_NAME:-NBB Dialogue Studio Local}"
 BASE_URL="${BASE_URL:-http://$APP_HOST:$APP_PORT}"
 
@@ -100,6 +101,7 @@ DB_PASS=$DB_PASS
 ADMIN_EMAIL=$ADMIN_EMAIL
 ADMIN_PASSWORD=$ADMIN_PASSWORD
 ACTION_TOKEN=$ACTION_TOKEN
+GPT_V2_KEY=$GPT_V2_KEY
 ENV
   chmod 600 "$LOCAL_DIR/local.env"
 }
@@ -153,15 +155,17 @@ start_mysql() {
 }
 
 provision_database() {
-  local q_db q_user q_pass admin_hash action_hash q_admin_email q_admin_hash q_action_hash q_base_url q_site_name
+  local q_db q_user q_pass admin_hash action_hash gpt_v2_hash q_admin_email q_admin_hash q_action_hash q_gpt_v2_hash q_base_url q_site_name
   q_db="$(sql_quote "$DB_NAME")"
   q_user="$(sql_quote "$DB_USER")"
   q_pass="$(sql_quote "$DB_PASS")"
   admin_hash="$(hash_password "$ADMIN_PASSWORD")"
   action_hash="$(hash_password "$ACTION_TOKEN")"
+  gpt_v2_hash="$(hash_password "$GPT_V2_KEY")"
   q_admin_email="$(sql_quote "$ADMIN_EMAIL")"
   q_admin_hash="$(sql_quote "$admin_hash")"
   q_action_hash="$(sql_quote "$action_hash")"
+  q_gpt_v2_hash="$(sql_quote "$gpt_v2_hash")"
   q_base_url="$(sql_quote "$BASE_URL")"
   q_site_name="$(sql_quote "$SITE_NAME")"
 
@@ -190,7 +194,8 @@ ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash), display_name=VALUES
 INSERT INTO settings (setting_key, setting_value) VALUES
 ('base_url', $q_base_url),
 ('site_name', $q_site_name),
-('action_token_hash', $q_action_hash)
+('action_token_hash', $q_action_hash),
+('gpt_v2_key_hash', $q_gpt_v2_hash)
 ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value);
 SQL
 }
@@ -203,6 +208,7 @@ URL:             $BASE_URL
 Admin email:     $ADMIN_EMAIL
 Admin password:  $ADMIN_PASSWORD
 Action token:    $ACTION_TOKEN
+GPT v2 key:      $GPT_V2_KEY
 
 Local database
 Host:            $DB_HOST

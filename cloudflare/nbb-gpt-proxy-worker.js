@@ -18,7 +18,7 @@ function jsonResponse(body, status = 200) {
       "cache-control": "no-store",
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Authorization, Content-Type, X-NBB-Action-Token",
+      "access-control-allow-headers": "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key",
       "x-nbb-proxy": "cloudflare-worker",
     },
   });
@@ -73,7 +73,7 @@ export default {
     responseHeaders.set("cache-control", "no-store");
     responseHeaders.set("access-control-allow-origin", "*");
     responseHeaders.set("access-control-allow-methods", "GET, POST, OPTIONS");
-    responseHeaders.set("access-control-allow-headers", "Authorization, Content-Type, X-NBB-Action-Token");
+    responseHeaders.set("access-control-allow-headers", "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key");
     responseHeaders.set("x-nbb-proxy", "cloudflare-worker");
     responseHeaders.delete("set-cookie");
 

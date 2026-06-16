@@ -761,6 +761,31 @@ final class Repository
         );
     }
 
+    public static function exchangeRecipeListMap(array $exchangeIds): array
+    {
+        self::ensureExchangeTables();
+        $ids = array_values(array_filter(array_map('intval', $exchangeIds)));
+        if (!$ids) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $rows = rows(
+            'SELECT ser.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug, ert.title AS template_title, ert.slug AS template_slug
+             FROM scene_exchange_recipes ser
+             LEFT JOIN recipes r ON r.id = ser.parent_scene_recipe_id
+             LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id
+             WHERE ser.exchange_id IN (' . $placeholders . ')
+             ORDER BY ser.exchange_id ASC, ser.is_current DESC, ser.created_at DESC, ser.id DESC',
+            $ids
+        );
+        $map = [];
+        foreach ($rows as $recipe) {
+            $exchangeId = (int)$recipe['exchange_id'];
+            $map[$exchangeId][] = $recipe;
+        }
+        return $map;
+    }
+
     public static function exchangeVariables(int $exchangeId, int $limit = 20): array
     {
         self::ensureExchangeTables();
@@ -822,8 +847,9 @@ final class Repository
         }
         $placeholders = implode(',', array_fill(0, count($ids), '?'));
         $rows = rows(
-            'SELECT ser.*, ert.title AS template_title
+            'SELECT ser.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug, ert.title AS template_title, ert.slug AS template_slug
              FROM scene_exchange_recipes ser
+             LEFT JOIN recipes r ON r.id = ser.parent_scene_recipe_id
              LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id
              WHERE ser.exchange_id IN (' . $placeholders . ')
              ORDER BY ser.exchange_id ASC, ser.is_current DESC, ser.created_at DESC, ser.id DESC',
@@ -1449,6 +1475,10 @@ final class Repository
             'exchange_summaries' => $summaries,
             'focused_exchange' => self::exchangePacket($exchange),
             'focused_exchange_recipe' => self::exchangeRecipePacket(self::exchangeRecipeForExchange((int)$exchange['id'])),
+            'focused_exchange_recipes' => array_map(
+                fn(array $recipe) => self::exchangeRecipePacket($recipe),
+                self::exchangeRecipeListMap([(int)$exchange['id']])[(int)$exchange['id']] ?? []
+            ),
             'exchange_variables' => array_map(fn($variable) => [
                 'id' => (int)$variable['id'],
                 'type' => $variable['variable_type'],

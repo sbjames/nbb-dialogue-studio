@@ -116,6 +116,7 @@ function speaker_options(array $characters, string $selectedSpeaker = ''): strin
       <a href="#rules">Rules</a>
       <a href="#history">History</a>
       <a href="#setup">GPT Setup</a>
+      <a href="admin/ai-runtime/instructions.php">GPT v2 Runtime</a>
     </nav>
     <a class="logout" href="logout.php">Log out</a>
   </aside>

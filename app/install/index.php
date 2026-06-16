@@ -75,9 +75,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$installed) {
         $stmt->execute([$adminEmail, $adminHash, 'Writer']);
 
         $actionToken = bin2hex(random_bytes(32));
+        $gptV2Token = 'gptv2_' . bin2hex(random_bytes(24));
         $tokenHash = password_hash($actionToken, PASSWORD_DEFAULT);
         $settings = $pdo->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)');
         $settings->execute(['action_token_hash', $tokenHash]);
+        $settings->execute(['gpt_v2_key_hash', password_hash($gptV2Token, PASSWORD_DEFAULT)]);
         $settings->execute(['base_url', $baseUrl]);
         $settings->execute(['site_name', $siteName]);
         $settings->execute(['active_scene_id', '1']);
@@ -96,7 +98,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$installed) {
             "Generated: " . gmdate('c') . "\n\n" .
             "Admin email: {$adminEmail}\n" .
             "Action Bearer token: {$actionToken}\n\n" .
-            "Paste the Action Bearer token into your Custom GPT Action authentication. Do not share it.\n";
+            "GPT v2 Action key: {$gptV2Token}\n\n" .
+            "Paste the Action Bearer token into your old Custom GPT only.\n" .
+            "Paste the GPT v2 Action key into the new Custom GPT v2 X-GPT-V2-Key authentication. Do not share either token.\n";
         file_put_contents($secretsFile, $secrets);
 
         $installed = true;

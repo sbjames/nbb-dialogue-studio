@@ -125,6 +125,7 @@ try {
     $settings = $pdo->prepare('INSERT INTO settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value)');
 
     $actionToken = '';
+    $gptV2Token = '';
     $check = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1');
     $check->execute(['action_token_hash']);
     $existingTokenHash = $check->fetchColumn();
@@ -133,10 +134,17 @@ try {
         $actionToken = bin2hex(random_bytes(32));
         $settings->execute(['action_token_hash', password_hash($actionToken, PASSWORD_DEFAULT)]);
     }
+    $check->execute(['gpt_v2_key_hash']);
+    $existingGptV2Hash = $check->fetchColumn();
+    if (!$existingGptV2Hash || $rotateToken || !file_exists($secretsFile)) {
+        $gptV2Token = 'gptv2_' . bin2hex(random_bytes(24));
+        $settings->execute(['gpt_v2_key_hash', password_hash($gptV2Token, PASSWORD_DEFAULT)]);
+    }
 
     $settings->execute(['base_url', $baseUrl]);
     $settings->execute(['site_name', $siteName]);
-    $settings->execute(['active_scene_id', '1']);
+    $defaultSetting = $pdo->prepare('INSERT IGNORE INTO settings (setting_key, setting_value) VALUES (?, ?)');
+    $defaultSetting->execute(['active_scene_id', '1']);
 
     $config = "<?php\nreturn " . var_export([
         'db_host' => $dbHost,
@@ -150,15 +158,41 @@ try {
     }
     @chmod($configFile, 0600);
 
+    require_once $root . '/src/bootstrap.php';
+    \App\AiRuntime\Database::ensureRuntimeSchema();
+    out('GPT v2 runtime applied.');
+
+    $previousSecrets = is_file($secretsFile) ? (string)file_get_contents($secretsFile) : '';
+    $previousActionToken = '';
+    $previousGptV2Token = '';
+    if (preg_match('/^Action Bearer token: ([a-f0-9]{64})$/m', $previousSecrets, $match)) {
+        $previousActionToken = (string)$match[1];
+    }
+    if (preg_match('/^GPT v2 Action key: (gptv2_[a-f0-9]{48})$/m', $previousSecrets, $match)) {
+        $previousGptV2Token = (string)$match[1];
+    }
+
     $secrets = "NBB Dialogue Studio secrets\n" .
         "Generated: " . gmdate('c') . "\n\n" .
         "Admin email: {$adminEmail}\n";
     if ($actionToken !== '') {
         $secrets .= "Action Bearer token: {$actionToken}\n\n";
         $secrets .= "Paste this token into your Custom GPT Action authentication. Do not share it.\n";
+    } elseif ($previousActionToken !== '' && $existingTokenHash && password_verify($previousActionToken, (string)$existingTokenHash)) {
+        $secrets .= "Action Bearer token: {$previousActionToken}\n\n";
+        $secrets .= "Existing token hash kept. This plaintext token was preserved from the previous secrets file.\n";
     } else {
         $secrets .= "Action Bearer token: unchanged. Existing token hash kept.\n";
         $secrets .= "If you need a new plaintext token, run with NBB_ROTATE_ACTION_TOKEN=1 and --force.\n";
+    }
+    if ($gptV2Token !== '') {
+        $secrets .= "\nGPT v2 Action key: {$gptV2Token}\n";
+        $secrets .= "Use this only for the new Custom GPT v2 X-GPT-V2-Key authentication.\n";
+    } elseif ($previousGptV2Token !== '' && $existingGptV2Hash && password_verify($previousGptV2Token, (string)$existingGptV2Hash)) {
+        $secrets .= "\nGPT v2 Action key: {$previousGptV2Token}\n";
+        $secrets .= "Existing GPT v2 key hash kept. This plaintext key was preserved from the previous secrets file.\n";
+    } else {
+        $secrets .= "\nGPT v2 Action key: unchanged. Existing key hash kept.\n";
     }
     file_put_contents($secretsFile, $secrets);
     @chmod($secretsFile, 0600);
@@ -168,6 +202,11 @@ try {
         out('ACTION_BEARER_TOKEN=' . $actionToken);
     } else {
         out('ACTION_BEARER_TOKEN=unchanged');
+    }
+    if ($gptV2Token !== '') {
+        out('GPT_V2_ACTION_KEY=' . $gptV2Token);
+    } else {
+        out('GPT_V2_ACTION_KEY=unchanged');
     }
     out('Login URL: ' . $baseUrl . '/');
     out('Admin email: ' . $adminEmail);

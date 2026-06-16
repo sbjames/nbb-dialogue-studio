@@ -33,6 +33,6 @@ ErrorDocument 500 /gpt-error-log.php?code=500
   Header always set X-NBB-Machine-Endpoint "api" env=NBB_MACHINE_ENDPOINT
   Header always set X-NBB-Machine-Endpoint "public-probe" env=NBB_PUBLIC_PROBE_ENDPOINT
   Header always set Access-Control-Allow-Origin "*" env=NBB_MACHINE_ENDPOINT
-  Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-NBB-Action-Token" env=NBB_MACHINE_ENDPOINT
+  Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key" env=NBB_MACHINE_ENDPOINT
   Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS" env=NBB_MACHINE_ENDPOINT
 </IfModule>

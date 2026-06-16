@@ -6,6 +6,6 @@ Require all granted
   Header always set X-Robots-Tag "noindex, nofollow"
   Header always set X-NBB-Machine-Endpoint "api"
   Header always set Access-Control-Allow-Origin "*"
-  Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-NBB-Action-Token"
+  Header always set Access-Control-Allow-Headers "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key"
   Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
 </IfModule>

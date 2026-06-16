@@ -40,6 +40,32 @@ p { margin: .35rem 0 .75rem; }
 .eyebrow { text-transform: uppercase; letter-spacing:.12em; font-size:.72rem; color: var(--accent-2); font-weight: 800; margin: 0 0 .3rem; }
 .section-header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; margin-bottom:1rem; }
 .section-header.compact { margin-bottom:.2rem; align-items:center; }
+.runtime-disclosure { display:grid; gap:1rem; }
+.runtime-disclosure > summary { list-style:none; cursor:pointer; display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:.15rem 0 .85rem; border-bottom:1px solid var(--line); }
+.runtime-disclosure > summary::-webkit-details-marker { display:none; }
+.runtime-disclosure > summary strong { display:block; font-size:1.18rem; letter-spacing:-.025em; }
+.runtime-disclosure > summary::before { content:"+"; width:24px; height:24px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; color:var(--accent); transition:transform .15s ease; flex:0 0 auto; }
+.runtime-disclosure[open] > summary::before { content:"-"; }
+.runtime-help-grid { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.85rem; margin-top:1rem; }
+.help-card { border:1px solid var(--line); border-radius:8px; padding:.85rem; background:#fffdf9; }
+.help-card h3 { font-size:.98rem; }
+.info-dot { display:inline-grid; place-items:center; width:18px; height:18px; margin-left:.25rem; border:1px solid var(--accent-2); border-radius:50%; color:var(--accent); background:#fff8ef; font-size:.72rem; font-weight:900; cursor:help; vertical-align:middle; }
+.template-row { display:grid; grid-template-columns:minmax(240px, 1fr) auto; gap:.75rem; align-items:end; }
+.subsection-card { border:1px solid var(--line); border-radius:8px; padding:.85rem; background:#fffdf9; display:grid; gap:.75rem; }
+.subsection-card > summary { cursor:pointer; font-weight:900; color:var(--accent); list-style:none; display:flex; align-items:center; gap:.35rem; }
+.subsection-card > summary::-webkit-details-marker { display:none; }
+.subsection-card > summary::before { content:"+"; width:20px; height:20px; display:grid; place-items:center; border:1px solid var(--line); border-radius:50%; background:#fff; color:var(--accent); font-weight:900; }
+.subsection-card[open] > summary::before { content:"-"; }
+.attachment-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:.75rem; }
+.attachment-option { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:.65rem; align-items:start; border:1px solid var(--line); border-radius:8px; padding:.75rem; background:#fff; cursor:pointer; min-height:104px; }
+.attachment-option:hover, .attachment-option:focus-within { border-color:var(--accent-2); background:#fff8ef; }
+.attachment-option input { width:auto; margin-top:.2rem; }
+.attachment-option strong, .attachment-option small, .attachment-option code { display:block; }
+.attachment-option small { color:var(--muted); font-weight:500; margin:.2rem 0 .35rem; line-height:1.35; }
+.attachment-option code { white-space:normal; font-size:.72rem; color:var(--accent); }
+.compact-search { min-width:min(360px, 100%); }
+.chip-row { display:flex; flex-wrap:wrap; gap:.25rem; }
+.mini-chip { display:inline-flex; align-items:center; border:1px solid var(--line); border-radius:999px; padding:.14rem .45rem; background:#fbf8f3; color:var(--accent); font-size:.72rem; font-weight:800; white-space:nowrap; }
 .btn { border:1px solid var(--line); background:#fff; color:var(--ink); padding:.75rem 1rem; border-radius:.85rem; cursor:pointer; font-weight:700; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
 .btn:hover { border-color: var(--accent-2); }
 .btn.primary { background: var(--accent); color:#fff; border-color: var(--accent); }
@@ -170,6 +196,7 @@ textarea { resize: vertical; }
   .sidebar { position:relative; height:auto; }
   .sidebar nav { grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); }
   .hero-panel, .two-col, .exchange-overview, .exchange-script-layout, .exchange-plan-grid, .exchange-version-row { grid-template-columns: 1fr; }
+  .runtime-help-grid, .attachment-grid, .template-row { grid-template-columns: 1fr; }
   .exchange-script-header { display:grid; }
   .plan-rail { position:relative; top:auto; max-height:none; }
   .exchange-item-header { display:grid; }

@@ -29,19 +29,36 @@ Hostinger origin:
 https://api.nnb.choirbuddy.com
 ```
 
+For Custom GPT v2, GPT Builder must also use the Worker URL:
+
+```text
+https://nbb-gpt-proxy.stevieboyjames.workers.dev
+```
+
+The v2 Action authentication header is:
+
+```text
+X-GPT-V2-Key
+```
+
 ## Files That Matter
 
 | File | Purpose |
 |---|---|
 | `cloudflare/nbb-gpt-proxy-worker.js` | Cloudflare Worker code. |
 | `gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml` | Current Custom GPT Action schema. |
+| `custom-gpt-v2/openapi.actions.yaml` | New Custom GPT v2 Action schema, using the same Worker. |
 | `scripts/copy_gpt_action_token.sh` | Copies the app Action token to the Mac clipboard. |
+| `scripts/copy_gpt_v2_action_key.sh` | Copies the new GPT v2 Action key to the Mac clipboard. |
+| `scripts/copy_gpt_v2_worker_action_schema.sh` | Copies the new GPT v2 Worker schema to the Mac clipboard. |
 | `scripts/copy_worker_action_schema.sh` | Builds a Worker-url schema if the Worker URL changes. |
 
 Do not use `gpt/ACTIONS_OPENAPI.yaml` for the production Custom GPT unless you
 are intentionally testing direct Hostinger access again.
 
 ## GPT Builder Settings
+
+### Current GPT
 
 Use:
 
@@ -64,6 +81,32 @@ the NBB Action token
 
 Do not choose Bearer for the working production GPT. The direct/Bearer route was
 blocked by Hostinger bot protection.
+
+### New GPT v2
+
+Use:
+
+```text
+Schema:
+custom-gpt-v2/openapi.actions.yaml
+
+Server:
+https://nbb-gpt-proxy.stevieboyjames.workers.dev
+
+Authentication type:
+API Key
+
+Auth type:
+Custom
+
+Header name:
+X-GPT-V2-Key
+
+API key:
+the GPT v2 Action key
+```
+
+Do not point GPT v2 directly at `https://nnb.choirbuddy.com` or `https://api.nnb.choirbuddy.com`.
 
 ## Copy The Action Token
 
@@ -144,6 +187,7 @@ Active scene ID: 2
 | Token | Used For | Goes In GPT? |
 |---|---|---|
 | NBB Action token | Lets the GPT call `/api/*`. | Yes |
+| GPT v2 Action key | Lets the new GPT v2 call `/api/gpt-v2/*`. | Yes |
 | Hostinger API token | Lets local scripts inspect/create Hostinger resources. | No |
 | Cloudflare account/session | Lets you edit the Worker in Cloudflare. | No |
 

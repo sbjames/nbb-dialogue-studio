@@ -8,6 +8,9 @@ const CONFIG_FILE = PRIVATE_DIR . '/config.local.php';
 
 function should_start_session(): bool
 {
+    if (PHP_SAPI === 'cli') {
+        return false;
+    }
     $scriptName = (string)($_SERVER['SCRIPT_NAME'] ?? '');
     if (str_contains($scriptName, '/api/')) {
         return false;
@@ -52,9 +55,16 @@ function app_config(): array
 }
 
 spl_autoload_register(function (string $class): void {
-    $path = __DIR__ . '/' . $class . '.php';
-    if (file_exists($path)) {
-        require_once $path;
+    $relative = str_replace('\\', '/', $class);
+    $paths = [__DIR__ . '/' . $relative . '.php'];
+    if (str_starts_with($relative, 'App/')) {
+        $paths[] = __DIR__ . '/' . substr($relative, 4) . '.php';
+    }
+    foreach ($paths as $path) {
+        if (file_exists($path)) {
+            require_once $path;
+            return;
+        }
     }
 });
 
