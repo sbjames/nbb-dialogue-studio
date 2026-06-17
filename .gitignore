@@ -1,20 +1,63 @@
-# macOS/editor noise
-.DS_Store
-*/.DS_Store
+# =============================================================================
+# NBB Dialogue Studio — gitignore
+# Secrets and local-only paths are also documented in docs/07_SECURITY_SECRETS.md
+# =============================================================================
 
-# local dev runtime and database state
+# --- OS noise ---
+.DS_Store
+**/.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- Editor / IDE ---
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+!.vscode/extensions.json
+!.vscode/settings.json.example
+
+# Cursor — commit project rules; ignore local IDE state
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**
+
+# --- Local development runtime ---
 .local-dev/
 
-# generated deployment packages
-.dist/
-dist/*.zip
-dist/*.tar.gz
-
-# local-only deployment settings and secrets
+# --- Secrets and generated local config (never commit) ---
+.env
+.env.*
+!.env.example
+*.local
 deploy/hostinger.env
+deploy/last-action-token.txt
 app/private/config.local.php
 app/private/SECRETS_DO_NOT_SHARE.txt
 
-# runtime logs
+# --- Logs ---
 *.log
 app/private/*.log
+test-results/
+playwright-report/
+
+# --- Deployment packages ---
+.dist/
+dist/
+dist/*.zip
+dist/*.tar.gz
+*.zip
+*.tar.gz
+!exports/*.json
+
+# --- PHP / tooling (defensive; project does not use these today) ---
+vendor/
+node_modules/
+.phpunit.result.cache
+
+# --- Temp and backup files ---
+*.tmp
+*.bak
+*.backup
+*.orig

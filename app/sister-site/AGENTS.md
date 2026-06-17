@@ -1,6 +1,10 @@
 # Sister Site Build Instructions
 
-These instructions apply to work inside `app/sister-site/`.
+**Scope:** This file supplements root [`AGENTS.md`](../../AGENTS.md) and [`CODE_MAP.md`](../../CODE_MAP.md). It does **not** replace them.
+
+**Before searching code:** Read `CODE_MAP.md` section **4. Sister Site** first. Open only the files listed there unless the user asks for a cross-cutting change.
+
+These instructions apply only to work inside `app/sister-site/`.
 
 ## Purpose
 

@@ -22,6 +22,7 @@ This system keeps your musical context low while letting the GPT write dynamical
 | `docs/` | Step-by-step setup and usage instructions. |
 | `docs/img/` | UI mockup images. |
 | `cursor/` | Cursor rules and agent instructions. |
+| `CODE_MAP.md` | **Agent file router — read before searching code.** |
 | `scripts/` | Test, local development, live-data sync, and deployment scripts. |
 | `tests/` | Static tests. |
 | `cloudflare/` | Worker proxy used by the Custom GPT to reach Hostinger reliably. |

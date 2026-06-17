@@ -408,6 +408,19 @@ CREATE TABLE IF NOT EXISTS exchange_variables (
   CONSTRAINT fk_exchange_variables_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS prompt_builder_presets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  config_json LONGTEXT NOT NULL,
+  is_archived TINYINT(1) NOT NULL DEFAULT 0,
+  created_by VARCHAR(80) DEFAULT 'user',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_prompt_builder_presets_archived (is_archived, updated_at),
+  INDEX idx_prompt_builder_presets_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS change_batches (
   id INT AUTO_INCREMENT PRIMARY KEY,
   label VARCHAR(190) NOT NULL,

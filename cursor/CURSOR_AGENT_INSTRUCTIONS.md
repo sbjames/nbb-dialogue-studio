@@ -2,6 +2,10 @@
 
 You are editing **NBB Dialogue Studio**, a Hostinger shared-hosting PHP/MySQL project.
 
+## Read the code map first
+
+Before searching or opening source files, read [`CODE_MAP.md`](../CODE_MAP.md) and pick one task area. Open only the files listed for that area. See also root [`AGENTS.md`](../AGENTS.md); use [`app/sister-site/AGENTS.md`](../app/sister-site/AGENTS.md) only for sister-site work.
+
 ## Hard constraints
 
 - No Composer packages.

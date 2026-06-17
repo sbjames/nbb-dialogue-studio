@@ -2,6 +2,23 @@
 
 These rules apply to all coding work in this repository.
 
+## Read The Code Map First (Mandatory)
+
+Before `grep`, `glob`, semantic search, or opening source files, read [`CODE_MAP.md`](CODE_MAP.md) and pick **one** task area.
+
+- Open only the files listed for that area.
+- Skip paths under **Global ignore** unless the user explicitly asks.
+- Do not explore unrelated folders to "get oriented."
+
+This repo has two `AGENTS.md` files. They are not duplicates:
+
+| File | Scope |
+|---|---|
+| `AGENTS.md` (this file) | Always — global constraints and completion check |
+| `app/sister-site/AGENTS.md` | Only when the task is sister-site UI work |
+
+For non–sister-site tasks, do not load sister-site rules.
+
 ## Non-Negotiable GPT Action Invariant
 
 The Custom GPT Actions are a stable contract. Do not change existing `/api/` endpoint paths, operation IDs, authentication behavior, accepted request fields, response meaning, or writing-packet shape unless the user explicitly asks for a GPT Action contract change.

@@ -5,6 +5,8 @@ alwaysApply: true
 
 # NBB Dialogue Studio Rules
 
+- Before any code search or file reads, read `CODE_MAP.md` at the repo root and route to one task area. Do not grep/glob the whole repo first.
+- Root `AGENTS.md` always applies. `app/sister-site/AGENTS.md` applies only to sister-site tasks.
 - Hostinger shared hosting compatible: PHP + MySQL only.
 - No Composer, no Node, no framework, no build step.
 - Use PDO prepared statements for every SQL query.

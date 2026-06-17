@@ -352,6 +352,84 @@ final class Repository
         $ensured = true;
     }
 
+    public static function ensurePromptBuilderTables(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS prompt_builder_presets (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(190) NOT NULL,
+                description LONGTEXT NULL,
+                config_json LONGTEXT NOT NULL,
+                is_archived TINYINT(1) NOT NULL DEFAULT 0,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_prompt_builder_presets_archived (is_archived, updated_at),
+                INDEX idx_prompt_builder_presets_name (name)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        $ensured = true;
+    }
+
+    public static function promptBuilderPresets(bool $includeArchived = false): array
+    {
+        self::ensurePromptBuilderTables();
+        $sql = 'SELECT * FROM prompt_builder_presets '
+            . ($includeArchived ? '' : 'WHERE is_archived = 0 ')
+            . 'ORDER BY is_archived ASC, updated_at DESC, name ASC, id DESC';
+        return array_map(fn(array $row) => self::promptBuilderPresetPacket($row), rows($sql));
+    }
+
+    public static function findPromptBuilderPreset(int $presetId): ?array
+    {
+        self::ensurePromptBuilderTables();
+        $preset = row('SELECT * FROM prompt_builder_presets WHERE id = ?', [$presetId]);
+        return $preset ? self::promptBuilderPresetPacket($preset) : null;
+    }
+
+    public static function savePromptBuilderPreset(string $name, array $config, ?string $description = null, string $createdBy = 'web-ui'): int
+    {
+        self::ensurePromptBuilderTables();
+        $name = trim($name);
+        if ($name === '') {
+            throw new RuntimeException('Preset name is required.');
+        }
+        execute_sql(
+            'INSERT INTO prompt_builder_presets (name, description, config_json, is_archived, created_by) VALUES (?, ?, ?, 0, ?)',
+            [$name, trim((string)$description) ?: null, self::canonicalJson($config), $createdBy]
+        );
+        return (int)db()->lastInsertId();
+    }
+
+    public static function updatePromptBuilderPreset(int $presetId, string $name, array $config, ?string $description = null): void
+    {
+        self::ensurePromptBuilderTables();
+        $name = trim($name);
+        if ($presetId <= 0) {
+            throw new RuntimeException('Preset is required.');
+        }
+        if ($name === '') {
+            throw new RuntimeException('Preset name is required.');
+        }
+        execute_sql(
+            'UPDATE prompt_builder_presets SET name = ?, description = ?, config_json = ?, is_archived = 0 WHERE id = ?',
+            [$name, trim((string)$description) ?: null, self::canonicalJson($config), $presetId]
+        );
+    }
+
+    public static function archivePromptBuilderPreset(int $presetId): void
+    {
+        self::ensurePromptBuilderTables();
+        if ($presetId <= 0) {
+            throw new RuntimeException('Preset is required.');
+        }
+        execute_sql('UPDATE prompt_builder_presets SET is_archived = 1 WHERE id = ?', [$presetId]);
+    }
+
     private static function seedDefaultExchangeRecipeTemplates(): void
     {
         $templates = [
@@ -2071,6 +2149,21 @@ final class Repository
             'risk_notes' => compact_text($recipe['risk_notes'], 450),
             'created_by' => $recipe['created_by'],
             'is_current' => (bool)$recipe['is_current'],
+        ];
+    }
+
+    private static function promptBuilderPresetPacket(array $preset): array
+    {
+        $config = json_decode((string)($preset['config_json'] ?? '{}'), true);
+        return [
+            'id' => (int)$preset['id'],
+            'name' => (string)$preset['name'],
+            'description' => (string)($preset['description'] ?? ''),
+            'config' => is_array($config) ? $config : [],
+            'is_archived' => (bool)$preset['is_archived'],
+            'created_by' => (string)($preset['created_by'] ?? ''),
+            'created_at' => (string)($preset['created_at'] ?? ''),
+            'updated_at' => (string)($preset['updated_at'] ?? ''),
         ];
     }
 
