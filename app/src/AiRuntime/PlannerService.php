@@ -24,6 +24,7 @@ final class PlannerService
         $selected = $this->selectIntent($userRequest, $rules, $conversationSummary, $knownSelectors);
         $selectorText = trim($userRequest . "\n" . $conversationSummary);
         $selectors = $this->extractSelectors($selectorText, $knownSelectors);
+        $isMetaToolQuestion = $this->isMetaToolQuestion($userRequest, $conversationSummary);
 
         if (!$selected) {
             $data = [
@@ -45,7 +46,7 @@ final class PlannerService
         if ($selected['intent_key'] === 'dialogue.generate' && empty($selectors['scene_id'])) {
             $missing[] = 'scene_id';
         }
-        if (in_array($selected['intent_key'], ['story.scene.plan', 'story.scene.move'], true) && empty($selectors['scene_id'])) {
+        if (!$isMetaToolQuestion && in_array($selected['intent_key'], ['story.scene.plan', 'story.scene.move'], true) && empty($selectors['scene_id'])) {
             $missing[] = 'scene_id';
         }
 
@@ -59,8 +60,12 @@ final class PlannerService
                 $notes = 'Fetch the context pack and summarize the returned dialogue writing rules. No scene selector is required for this rules-only request.';
             } elseif ($selected['intent_key'] === 'exchange.dialogue.preview_recipes') {
                 $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange and available exchange recipes. Generate previews in chat only; do not save.';
+            } elseif ($selected['intent_key'] === 'context.notes.manage') {
+                $notes = 'Fetch the continuity/context guidance and answer from operation_map. Use context.text_blob.save for approved living-bible notes, ramble captures, draft plans, motifs, callbacks, and development notes; no scene selector is required unless the user wants the note tied to one scene.';
             } elseif (str_starts_with((string)$selected['intent_key'], 'story.')) {
-                $notes = 'Fetch the story planning context, then use the default story operation when live story data is needed. Generate analysis or proposed patches in chat first; save only after explicit approval.';
+                $notes = $isMetaToolQuestion
+                    ? 'Fetch the story planning context and explain which operation/context would be used. Do not require a scene selector for workflow, packet, instruction, or capability questions.'
+                    : 'Fetch the story planning context, then use the default story operation when live story data is needed. Generate analysis or proposed patches in chat first; save only after explicit approval.';
             } elseif ($selected['default_operation_key'] !== null) {
                 $notes = 'Fetch the context pack, then use the default operation if the user is asking for live site data. Do not fetch broad canon.';
             } else {
@@ -105,6 +110,7 @@ final class PlannerService
         $contextText = strtolower(trim($userRequest . "\n" . $conversationSummary . "\n" . $selectorText));
         $saveVerb = preg_match('/\b(save|store|commit|update|persist|write)\b/', $text)
             || preg_match('/\b(to|in|into)\s+(the\s+)?(db|database)\b/', $text);
+        $isMetaToolQuestion = $this->isMetaToolQuestion($userRequest, $conversationSummary);
         $candidates = [];
         foreach ($rules as $rule) {
             $score = 0;
@@ -146,6 +152,9 @@ final class PlannerService
                 if ($saveVerb && preg_match('/story\.scene_card\.save|approved_operation_key["\']?\s*:\s*["\']story\.scene_card\.save/', $contextText)) {
                     $score += 110;
                 }
+                if ($isMetaToolQuestion && preg_match('/\b(one[- ]scene|single scene|scene card|story card|scene engine|story engine|scene packet|story packet)\b/', $contextText)) {
+                    $score += 65;
+                }
             }
             if ($rule['intent_key'] === 'story.scene.move') {
                 if (preg_match('/\b(move|reorder|place|put|shift|cut|restore)\b.*\bscene\b/', $text)) {
@@ -161,6 +170,20 @@ final class PlannerService
                 }
                 if (preg_match('/\b(across|between|whole story|outline)\b.*\b(continuity|arc|motif|callback|payoff|song)\b/', $text)) {
                     $score += 75;
+                }
+            }
+            if ($rule['intent_key'] === 'context.notes.manage') {
+                if (preg_match('/\b(living bible|context notes?|text blobs?|ramble|rambling|scratchpad|development notes?|draft plans?|story notes?|not ready for cards|non[- ]canon|motifs?|callbacks?|pressure debts?|timeline events?|design notes?)\b/', $contextText)) {
+                    $score += 95;
+                }
+                if (preg_match('/\b(able to|can you|could you|where|what|which|how)\b.*\b(save|write|store|pull|read|fetch|get|sent|packet|tool|operation|action)\b/', $text)) {
+                    $score += 45;
+                }
+                if (preg_match('/\b(context\.text_blob\.save|canon\.item\.save|living[- ]bible)\b/', $contextText)) {
+                    $score += 85;
+                }
+                if (preg_match('/\b(scene cards?|story cards?)\b/', $contextText) && preg_match('/\b(not|isn.t|aren.t|without|instead of)\b/', $contextText)) {
+                    $score += 30;
                 }
             }
             if ($rule['intent_key'] === 'story.generation.manage') {
@@ -333,6 +356,19 @@ final class PlannerService
             }
         }
         return null;
+    }
+
+    private function isMetaToolQuestion(string $userRequest, string $conversationSummary = ''): bool
+    {
+        $text = strtolower(trim($userRequest . "\n" . $conversationSummary));
+        if ($text === '') {
+            return false;
+        }
+        return (bool)(
+            preg_match('/\b(what|which|how|where|when)\b.*\b(call|tool|action|operation|packet|context|information|info|sent|send|pull|fetch|read|receive|route|workflow|instructions?|rules?)\b/', $text)
+            || preg_match('/\b(are you able to|can you|could you|do you|would you)\b.*\b(save|write|store|pull|read|fetch|get|update|call|use)\b/', $text)
+            || preg_match('/\b(what gets sent|what information is sent|which packet|what packet|what do you call|which tool|which operation|which action|what can you save)\b/', $text)
+        );
     }
 
     private function recordPlan(string $requestId, string $gptKey, string $userRequest, array $data): void
