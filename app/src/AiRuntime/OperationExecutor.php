@@ -17,13 +17,10 @@ final class OperationExecutor
     public function execute(array $payload, string $requestId): array
     {
         $operationKey = trim((string)($payload['operation_key'] ?? ''));
-        $operationPayload = $payload['payload'] ?? [];
+        $operationPayload = $this->operationPayload($payload);
         $confirmed = !empty($payload['confirmed']);
         if ($operationKey === '') {
             throw new RuntimeError('MISSING_OPERATION_KEY', 'operation_key is required.', true, 422);
-        }
-        if (!is_array($operationPayload)) {
-            throw new RuntimeError('INVALID_OPERATION_PAYLOAD', 'payload must be a JSON object.', true, 422);
         }
 
         $operation = (new ModuleRepository())->findOperation($operationKey);
@@ -53,6 +50,52 @@ final class OperationExecutor
             'operation_key' => $operationKey,
             'confirmation_policy' => $operation['confirmation_policy'],
         ] + $result;
+    }
+
+    private function operationPayload(array $payload): array
+    {
+        if (array_key_exists('payload', $payload)) {
+            if (!is_array($payload['payload'])) {
+                throw new RuntimeError('INVALID_OPERATION_PAYLOAD', 'payload must be a JSON object containing the operation-specific arguments.', true, 422);
+            }
+            return $this->normalizeJsonFallbacks($payload['payload']);
+        }
+
+        if (array_key_exists('arguments', $payload)) {
+            if (!is_array($payload['arguments'])) {
+                throw new RuntimeError('INVALID_OPERATION_PAYLOAD', 'arguments must be a JSON object containing the operation-specific arguments.', true, 422);
+            }
+            return $this->normalizeJsonFallbacks($payload['arguments']);
+        }
+
+        $reserved = [
+            'gpt_key' => true,
+            'request_id' => true,
+            'operation_key' => true,
+            'confirmed' => true,
+        ];
+        return $this->normalizeJsonFallbacks(array_diff_key($payload, $reserved));
+    }
+
+    private function normalizeJsonFallbacks(array $payload): array
+    {
+        foreach ([
+            'exchanges_json' => 'exchanges',
+            'lines_json' => 'lines',
+            'previews_json' => 'previews',
+            'recipes_json' => 'recipes',
+        ] as $source => $target) {
+            if (array_key_exists($target, $payload) || !isset($payload[$source]) || !is_string($payload[$source])) {
+                continue;
+            }
+            $decoded = json_decode($payload[$source], true);
+            if (!is_array($decoded)) {
+                throw new RuntimeError('INVALID_ARGUMENTS', $source . ' must be valid JSON.', true, 422);
+            }
+            $payload[$target] = $decoded;
+        }
+
+        return $payload;
     }
 
     private function requireConfirmation(array $operation, bool $confirmed): void

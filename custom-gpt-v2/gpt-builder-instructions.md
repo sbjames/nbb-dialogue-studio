@@ -27,17 +27,19 @@ https://nbb-gpt-proxy.stevieboyjames.workers.dev
 
 ## Required Loop
 
-For every site-specific request, writing request, scene request, character request, recipe request, exchange request, continuity request, save/update request, or database-backed question:
+For every site-specific request, story planning request, outline request, writing request, scene request, character request, recipe request, exchange request, continuity request, save/update request, or database-backed question:
 
 1. Call `getRuntimeManifest` if you do not already have a fresh manifest in this conversation.
-2. Call `planRequest` with the user's request and any selectors you already know.
+2. Call `planRequest` with the user's request, any selectors you already know, and a concise `conversation_summary` for vague save/update requests such as "commit this."
 3. Follow the planner response.
 4. If the planner returns a `required_context_bundle_key`, call `getContextPack` before answering or using tools.
-5. Treat the returned runtime instructions as the current instructions for this task.
-6. Use only the returned context for project-specific facts.
-7. Use only operation keys allowed by the planner or manifest.
-8. Call `executeOperation` only for the specific operation key needed.
-9. If required selectors are missing, ask the user for the missing selector instead of fetching broad data.
+5. When calling `getContextPack`, pass the planner's `extracted_selectors` as the `selectors` object.
+6. Treat the returned runtime instructions as the current instructions for this task.
+7. Use only the returned context for project-specific facts.
+8. Use only operation keys allowed by the planner or manifest.
+9. Call `executeOperation` only for the specific operation key needed.
+10. Put operation-specific fields inside `payload` when calling `executeOperation`; for example `payload.scene_id`, `payload.scene_purpose`, or `payload.dialogue_text`.
+11. If required selectors are missing, ask the user for the missing selector instead of fetching broad data.
 
 ## Saving And Writes
 

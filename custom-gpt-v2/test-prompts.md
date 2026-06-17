@@ -19,6 +19,21 @@ Expected:
 - Planner includes `writing.dialogue.core` and `format.script.dialogue`.
 - GPT calls `getContextPack` before writing.
 
+## Story engine routing
+
+- Pull the current story outline.
+- Open scene 2 and help me define the scene engine.
+- Review story continuity and setup/payoff across the outline.
+- Move scene 2 after scene 3, but show me the risk before saving.
+
+Expected:
+
+- GPT calls `planRequest`.
+- Whole-outline requests route to `story.outline`.
+- One-scene planning routes to `story.scene.plan` and uses `story.scene.packet.get`.
+- Continuity review routes to `story.continuity.review` and uses `story.continuity.get`.
+- Move/save requests require explicit approval before `executeOperation` uses `confirmed=true`.
+
 ## Precision
 
 - Tell me everything about the canon before writing scene 2.

@@ -8,6 +8,8 @@ $contextRepo = read_repo_file('app/src/AiRuntime/ContextRepository.php');
 
 assert_contains($resolver, "dialogue.generation.context", 'Resolver handles dialogue generation context');
 assert_contains($resolver, "MISSING_SCENE_ID", 'Resolver requires exact scene_id for dialogue packs');
+assert_contains($resolver, "selectorsFromPlan", 'Resolver recovers selectors from the saved planner result');
+assert_contains($resolver, "ai_request_plans", 'Resolver can use request_id to recover planner selectors');
 assert_contains(read_repo_file('app/src/AiRuntime/Database.php'), "dialogue.rules.context", 'Runtime has dialogue rules context that does not require scene_id');
 assert_contains(read_repo_file('app/src/AiRuntime/Database.php'), "'scene_selector_required' => false", 'Dialogue rules context explicitly marks scene selector optional');
 assert_contains($resolver, "deep_canon", 'Resolver explicitly excludes deep canon');

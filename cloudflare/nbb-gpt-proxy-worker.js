@@ -13,14 +13,9 @@ const ALLOWED_PUBLIC_PATHS = new Set([
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
+    headers: proxyHeaders({
       "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "GET, POST, OPTIONS",
-      "access-control-allow-headers": "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key",
-      "x-nbb-proxy": "cloudflare-worker",
-    },
+    }),
   });
 }
 
@@ -29,6 +24,41 @@ function isAllowedPath(pathname) {
     return true;
   }
   return ALLOWED_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
+
+function isGptV2Path(pathname) {
+  return pathname.startsWith("/api/gpt-v2/");
+}
+
+function proxyHeaders(headers = {}) {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set("cache-control", "no-store");
+  responseHeaders.set("access-control-allow-origin", "*");
+  responseHeaders.set("access-control-allow-methods", "GET, POST, OPTIONS");
+  responseHeaders.set("access-control-allow-headers", "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key");
+  responseHeaders.set("x-nbb-proxy", "cloudflare-worker");
+  responseHeaders.delete("set-cookie");
+  return responseHeaders;
+}
+
+function gptV2ProxyError(status, code, message, detail = "") {
+  return jsonResponse({
+    ok: false,
+    request_id: crypto.randomUUID(),
+    data: null,
+    errors: [
+      {
+        code,
+        message,
+        recoverable: status >= 500,
+      },
+    ],
+    meta: {
+      runtime_version: "v1.0.0",
+      proxy: "cloudflare-worker",
+      detail,
+    },
+  }, status);
 }
 
 export default {
@@ -69,13 +99,21 @@ export default {
       }, 502);
     }
 
-    const responseHeaders = new Headers(response.headers);
-    responseHeaders.set("cache-control", "no-store");
-    responseHeaders.set("access-control-allow-origin", "*");
-    responseHeaders.set("access-control-allow-methods", "GET, POST, OPTIONS");
-    responseHeaders.set("access-control-allow-headers", "Authorization, Content-Type, X-NBB-Action-Token, X-GPT-V2-Key");
-    responseHeaders.set("x-nbb-proxy", "cloudflare-worker");
-    responseHeaders.delete("set-cookie");
+    const responseHeaders = proxyHeaders(response.headers);
+
+    if (isGptV2Path(url.pathname)) {
+      const contentType = response.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) {
+        const bodyText = await response.text();
+        return gptV2ProxyError(
+          response.status || 502,
+          "NON_JSON_ORIGIN_RESPONSE",
+          "The GPT v2 origin returned a non-JSON response.",
+          bodyText.slice(0, 300)
+        );
+      }
+      responseHeaders.set("content-type", "application/json; charset=utf-8");
+    }
 
     return new Response(response.body, {
       status: response.status,

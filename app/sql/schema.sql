@@ -19,6 +19,42 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS story_projects (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(160) NOT NULL UNIQUE,
+  title VARCHAR(190) NOT NULL,
+  logline LONGTEXT NULL,
+  controlling_idea LONGTEXT NULL,
+  genre_notes LONGTEXT NULL,
+  format VARCHAR(80) NOT NULL DEFAULT 'musical',
+  default_draft_id INT NULL,
+  status ENUM('active','archived') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_story_projects_status (status),
+  INDEX idx_story_projects_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_drafts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  parent_draft_id INT NULL,
+  slug VARCHAR(160) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  draft_kind ENUM('main','branch','snapshot','workshop','archive') NOT NULL DEFAULT 'main',
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  status ENUM('active','merged','abandoned','archived') NOT NULL DEFAULT 'active',
+  created_from_change_set_id INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_story_drafts_project_slug (project_id, slug),
+  INDEX idx_story_drafts_current (project_id, is_current, status),
+  INDEX idx_story_drafts_parent (parent_draft_id),
+  CONSTRAINT fk_story_drafts_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_drafts_parent FOREIGN KEY (parent_draft_id) REFERENCES story_drafts(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS characters (
   id INT AUTO_INCREMENT PRIMARY KEY,
   slug VARCHAR(120) NOT NULL UNIQUE,
@@ -62,6 +98,106 @@ CREATE TABLE IF NOT EXISTS scenes (
   INDEX idx_scenes_slug (slug),
   INDEX idx_scenes_sort_order (sort_order),
   INDEX idx_scenes_order (act_number, scene_number)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scene_order_items (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  draft_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  act_number INT NOT NULL DEFAULT 1,
+  section_label VARCHAR(190) NULL,
+  order_key VARCHAR(80) NOT NULL,
+  display_scene_number VARCHAR(80) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  status ENUM('planned','drafting','locked','cut') NOT NULL DEFAULT 'planned',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_scene_order_draft_scene (draft_id, scene_id),
+  INDEX idx_scene_order_items_list (draft_id, act_number, order_key),
+  INDEX idx_scene_order_items_project (project_id, draft_id),
+  CONSTRAINT fk_scene_order_items_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_order_items_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_order_items_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scene_story_cards (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  draft_id INT NOT NULL,
+  scene_id INT NOT NULL,
+  card_version INT NOT NULL DEFAULT 1,
+  is_current TINYINT(1) NOT NULL DEFAULT 1,
+  scene_type VARCHAR(60) NOT NULL DEFAULT 'book',
+  structural_beat VARCHAR(120) NULL,
+  scene_purpose LONGTEXT NULL,
+  pov_character_id INT NULL,
+  focus_character_id INT NULL,
+  opposing_force LONGTEXT NULL,
+  dramatic_question LONGTEXT NULL,
+  thematic_question LONGTEXT NULL,
+  entry_state LONGTEXT NULL,
+  exit_state LONGTEXT NULL,
+  value_start VARCHAR(190) NULL,
+  value_end VARCHAR(190) NULL,
+  value_shift VARCHAR(255) NULL,
+  inciting_incident LONGTEXT NULL,
+  progressive_complication LONGTEXT NULL,
+  crisis_question LONGTEXT NULL,
+  climax_choice LONGTEXT NULL,
+  resolution LONGTEXT NULL,
+  objective LONGTEXT NULL,
+  obstacle LONGTEXT NULL,
+  stakes LONGTEXT NULL,
+  urgency LONGTEXT NULL,
+  pressure LONGTEXT NULL,
+  emotional_core LONGTEXT NULL,
+  public_witnesses LONGTEXT NULL,
+  evidence_object VARCHAR(190) NULL,
+  deadline VARCHAR(190) NULL,
+  song_trigger LONGTEXT NULL,
+  song_type VARCHAR(80) NULL,
+  song_function LONGTEXT NULL,
+  reprise_of_scene_id INT NULL,
+  motifs_json LONGTEXT NULL,
+  setup_payoff_json LONGTEXT NULL,
+  gpt_brief LONGTEXT NULL,
+  notes LONGTEXT NULL,
+  status ENUM('seed','planned','drafting','review','locked','cut') NOT NULL DEFAULT 'planned',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_scene_story_cards_draft_scene (draft_id, scene_id),
+  INDEX idx_scene_story_cards_project (project_id, draft_id),
+  INDEX idx_scene_story_cards_status (status),
+  CONSTRAINT fk_scene_story_cards_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_story_cards_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_story_cards_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_story_cards_pov FOREIGN KEY (pov_character_id) REFERENCES characters(id) ON DELETE SET NULL,
+  CONSTRAINT fk_scene_story_cards_focus FOREIGN KEY (focus_character_id) REFERENCES characters(id) ON DELETE SET NULL,
+  CONSTRAINT fk_scene_story_cards_reprise FOREIGN KEY (reprise_of_scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_generations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  draft_id INT NOT NULL,
+  scene_id INT NULL,
+  generation_type VARCHAR(80) NOT NULL DEFAULT 'scene_card',
+  title VARCHAR(190) NOT NULL,
+  brief LONGTEXT NOT NULL,
+  context_md LONGTEXT NULL,
+  output_text LONGTEXT NULL,
+  acceptance_notes LONGTEXT NULL,
+  status ENUM('brief','ready_for_gpt','draft_received','accepted','rejected','archived') NOT NULL DEFAULT 'ready_for_gpt',
+  created_by VARCHAR(80) DEFAULT 'web-ui',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_story_generations_project (project_id, draft_id, updated_at),
+  INDEX idx_story_generations_scene (scene_id, status, updated_at),
+  INDEX idx_story_generations_status (status),
+  CONSTRAINT fk_story_generations_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_generations_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_generations_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS scene_characters (

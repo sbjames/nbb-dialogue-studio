@@ -14,8 +14,11 @@ assert_contains($database, 'Get the current exchange plan for a scene plus curre
 assert_contains($database, "'exchange.dialogue.current_scene','exchange.packet.get'", 'Read intent allows all-exchange read operation');
 
 assert_contains($planner, "exchange.dialogue.read", 'Planner recognizes exchange dialogue read intent');
-assert_contains($planner, "get|show|list|return|fetch|pull|extract", 'Planner matches read verbs for exchange dialogue');
+assert_contains($planner, "get|show|list|return|fetch|pull|extract|give", 'Planner matches read verbs for exchange dialogue');
+assert_contains($planner, "dialogue|dialog|lines)\\b.*\\bexchanges", 'Planner matches dialogue-before-exchanges read prompts');
 assert_contains($planner, "current saved dialogue|saved exchange dialogue|current exchange plan", 'Planner matches current saved exchange dialogue phrases');
+assert_contains($planner, "No context pack is needed for this read-only exchange dialogue request.", 'Planner directs read requests straight to the exchange read operation');
+assert_contains($database, "], null, ['exchange.dialogue.current_scene','exchange.packet.get'], 'exchange.dialogue.current_scene', 32)", 'Read intent executes the current-scene exchange operation without a context pack');
 
 assert_contains($handler, "'exchange.dialogue.current_scene' => \$this->currentSceneExchangeDialogue(\$payload)", 'Repository handler routes current scene exchange dialogue operation');
 assert_contains($handler, 'currentSceneExchangeDialogue', 'Repository handler implements current scene exchange dialogue packet');

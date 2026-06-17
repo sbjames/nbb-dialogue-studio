@@ -179,6 +179,7 @@ INSERT IGNORE INTO ai_modules (module_key, name, description) VALUES
 ('dialogue', 'Dialogue', 'Dialogue generation, revision, retrieval, and saving.'),
 ('recipe', 'Recipe Lens', 'Recipe lookup, recipe detail, and scene-tailored recipe previews.'),
 ('exchange', 'Exchange Workflows', 'Exchange planning, focused exchange context, recipes, dialogue, variables, and compilation.'),
+('story', 'Story Engine', 'Outline, scene-card, continuity, scene-order, and generation-brief tools.'),
 ('scene', 'Scene', 'Scene lookup and scene-specific context.'),
 ('character', 'Character', 'Character voice and relationship context.'),
 ('canon', 'Canon', 'Canon facts, continuity implications, and living bible context.'),
@@ -237,8 +238,8 @@ FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 INSERT IGNORE INTO ai_instruction_fragments
 (gpt_profile_id, instruction_key, title, instruction_type, body, priority, always_include, tags, version)
 SELECT id, 'workflow.action_routing', 'Action Routing Workflow', 'routing',
-'Simple dialogue, line rewrite, punch-up, or scene continuation: planRequest, then getContextPack for dialogue.generate, or executeOperation writing.packet.current with mode thin when packet shape is needed. Requests to get, show, return, pull, or list the current saved dialogue for each exchange in the current scene: use exchange.dialogue.current_scene; do not use writing.packet.current alone and do not fall back to a scene dialogue version such as Exchange 1 Only. Recipe Lens or every-recipe preview: use writing.packet.current or writing.packet.scene with mode normal, then recipe.list if recipe details are missing, show previews first, save with recipe.previews.save only after approval. Exchange planning: use writing packet mode normal, choose the strongest parent scene recipe unless selected, show ordered exchanges first, save with exchange.plan.save only after approval. Exchange recipes for the current scene or current exchange plan: use exchange.dialogue.current_scene so all exchanges and the current plan are available; use exchange.packet.get only for one specific exchange, keep the parent scene recipe intact, show recipes first, save with exchange.recipes.save only after approval. Focused exchange writing: use exchange.packet.get mode thin unless continuity requires normal or deep, write only that exchange, save approved exchange dialogue with exchange.dialogue.save, not dialogue.save. Continuity, contradictions, canon, callbacks, pressure debts, future payoff, or song structure: use writing packet mode deep and save implications only after status approval.',
-18, 0, '["workflow","routing"]', 4
+'Simple dialogue, line rewrite, punch-up, or scene continuation: planRequest, then getContextPack for dialogue.generate, or executeOperation writing.packet.current with mode thin when packet shape is needed. Story planning, outline, structure, scene-card, act order, story engine, or dramaturgy requests: use story.outline.get for the whole play, story.scene.packet.get for one scene, story.continuity.get for continuity, and story.scene_card.save, story.scene.move, or story.generation.save only after explicit approval. Requests to get, show, return, pull, or list the current saved dialogue for each exchange in the current scene: use exchange.dialogue.current_scene; do not use writing.packet.current alone and do not fall back to a scene dialogue version such as Exchange 1 Only. Recipe Lens or every-recipe preview: use writing.packet.current or writing.packet.scene with mode normal, then recipe.list if recipe details are missing, show previews first, save with recipe.previews.save only after approval. Exchange planning: use writing packet mode normal, choose the strongest parent scene recipe unless selected, show ordered exchanges first, save with exchange.plan.save only after approval. Exchange recipes for the current scene or current exchange plan: use exchange.dialogue.current_scene so all exchanges and the current plan are available; use exchange.packet.get only for one specific exchange, keep the parent scene recipe intact, show recipes first, save with exchange.recipes.save only after approval. Focused exchange writing: use exchange.packet.get mode thin unless continuity requires normal or deep, write only that exchange, save approved exchange dialogue with exchange.dialogue.save, not dialogue.save. Continuity, contradictions, canon, callbacks, pressure debts, future payoff, or song structure: use story.continuity.get for story-wide review or writing packet mode deep for a dialogue-focused scene; save implications only after status approval.',
+18, 0, '["workflow","routing"]', 5
 FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 
 INSERT IGNORE INTO ai_instruction_fragments
@@ -251,8 +252,8 @@ FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 INSERT IGNORE INTO ai_instruction_fragments
 (gpt_profile_id, instruction_key, title, instruction_type, body, priority, always_include, tags, version)
 SELECT id, 'workflow.operation_map', 'Operation Map', 'tool_policy',
-'Use these v2 operation keys through executeOperation. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, exchange.dialogue.current_scene, exchange.packet.get, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.',
-19, 0, '["workflow","operations"]', 3
+'Use these v2 operation keys through executeOperation. Put operation-specific arguments inside the executeOperation payload object, for example payload.scene_id and payload.scene_purpose for story.scene_card.save. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, story.outline.get, story.scene.packet.get, story.continuity.get, story.generations.list, exchange.dialogue.current_scene, exchange.packet.get, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: story.scene_card.save for approved story-card field updates; story.scene.move for approved draft scene ordering changes; story.generation.save for approved story generation briefs or draft records; dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.',
+19, 0, '["workflow","operations"]', 5
 FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 
 INSERT IGNORE INTO ai_instruction_fragments
@@ -283,6 +284,20 @@ SELECT id, 'workflow.exchange_dialogue_previews', 'Exchange Recipe Dialogue Prev
 38, 0, '["workflow","exchange","recipe","dialogue","preview"]', 2
 FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 
+INSERT IGNORE INTO ai_instruction_fragments
+(gpt_profile_id, instruction_key, title, instruction_type, body, priority, always_include, tags, version)
+SELECT id, 'workflow.story_engine', 'Story Engine Workflow', 'task',
+'For story planning, first decide the smallest scope. Whole-play questions use story.outline.get. One-scene planning uses story.scene.packet.get. Continuity, setup/payoff, contradiction, character arc, motif, song-function, or act-structure review uses story.continuity.get. Work in chat first: diagnose, propose options, and name likely effects before saving. Use story.scene_card.save only for approved scene-card fields, story.scene.move only for approved draft-order moves, and story.generation.save only for approved generation briefs or draft records. Never invent scenes, cards, characters, beats, or saved generations that are not in the packet.',
+39, 0, '["workflow","story","planning"]', 1
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
+INSERT IGNORE INTO ai_instruction_fragments
+(gpt_profile_id, instruction_key, title, instruction_type, body, priority, always_include, tags, version)
+SELECT id, 'format.story_engine', 'Story Engine Output Format', 'format',
+'For story-engine output, keep it skimmable and decision-oriented. Use headings such as Diagnosis, Recommended Move, Scene Card Patch, Continuity Effects, Song/Character Effects, and Save Options when relevant. For scene-card patches, list exact field names and proposed values. For scene moves, name the scene, destination act/neighbor scene, and continuity risk. For continuity reviews, separate confirmed facts from inferred risks. End with the smallest useful next action, not a broad menu.',
+40, 0, '["format","story","planning"]', 1
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
 INSERT IGNORE INTO ai_context_bundles
 (bundle_key, name, description, instruction_keys, context_source_keys, selection_policy, max_tokens)
 VALUES (
@@ -302,7 +317,68 @@ VALUES
 ('dialogue.rules.context', 'Dialogue Writing Rules Context', 'Instruction-only context for the general dialogue writing rules used before scene-specific facts are added.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.punch_up","workflow.action_routing","workflow.operation_map","writing.dialogue.core","writing.adult_farce.boundaries","writing.character.defaults","format.script.dialogue"]', '[]', '{"instruction_only":true,"scene_selector_required":false}', 3200),
 ('recipe.lens.context', 'Recipe Lens Workflow Context', 'Instructions and scoped scene facts needed for Recipe Lens work.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","writing.dialogue.core","writing.adult_farce.boundaries","writing.character.defaults","format.recipe_lens"]', '["scene.brief","character.voice","continuity.required"]', '{"include_deep_canon":false,"include_archived_notes":false}', 3500),
 ('exchange.workflow.context', 'Exchange Workflow Context', 'Instructions and scoped scene facts needed for exchange planning, exchange recipes, and focused exchange writing.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.punch_up","workflow.action_routing","workflow.operation_map","writing.dialogue.core","writing.adult_farce.boundaries","writing.character.defaults","format.script.dialogue","format.exchange_plan","format.exchange_recipes","workflow.exchange_dialogue_previews"]', '["scene.brief","character.voice","continuity.required"]', '{"include_deep_canon":false,"include_archived_notes":false}', 4200),
-('continuity.review.context', 'Continuity Review Context', 'Instructions and scoped facts for canon, continuity, contradiction, callback, payoff, and song-structure review.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","writing.character.defaults"]', '["scene.brief","character.voice","continuity.required"]', '{"include_deep_canon":false,"include_archived_notes":false}', 4500);
+('continuity.review.context', 'Continuity Review Context', 'Instructions and scoped facts for canon, continuity, contradiction, callback, payoff, and song-structure review.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","writing.character.defaults"]', '["scene.brief","character.voice","continuity.required"]', '{"include_deep_canon":false,"include_archived_notes":false}', 4500),
+('story.planning.context', 'Story Planning Context', 'Instructions and scoped facts for story-engine outline, scene-card, continuity, scene move, and generation planning.', '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine","writing.character.defaults"]', '["scene.brief","character.voice","continuity.required"]', '{"include_outline":true,"include_story_card":true,"include_deep_canon":false,"include_archived_notes":false}', 5200);
+
+INSERT IGNORE INTO ai_intent_rules
+(gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
+SELECT id, 'story.outline', 'Story Outline',
+'Use when the user asks to show, pull, inspect, plan, diagnose, or discuss the whole outline, scene order, act structure, or all scenes.',
+'["story outline","show outline","pull the scenes","list scenes","scene order","act structure","whole story","story map"]',
+'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine"]',
+NULL,
+'["story.outline.get","story.scene.packet.get","story.continuity.get","story.scene.move"]',
+'story.outline.get',
+6
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
+INSERT IGNORE INTO ai_intent_rules
+(gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
+SELECT id, 'story.scene.plan', 'Story Scene Planning',
+'Use when the user asks to pull, inspect, plan, update, revise, define, or discuss one scene story card, scene purpose, value shift, dramatic question, song function, or scene engine.',
+'["pull scene","open scene","scene card","plan this scene","define the scene engine","dramatic question","value shift","song function","update scene card"]',
+'["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine","writing.character.defaults"]',
+'story.planning.context',
+'["story.scene.packet.get","story.scene_card.save","story.generation.save","story.generations.list","canon.item.save","context.text_blob.save"]',
+'story.scene.packet.get',
+7
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
+INSERT IGNORE INTO ai_intent_rules
+(gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
+SELECT id, 'story.scene.move', 'Move Story Scene',
+'Use when the user asks to move, reorder, place, cut, restore, or change the act/order of a scene in the current story draft.',
+'["move scene","reorder scene","put this scene before","put this scene after","move to act","cut this scene from the outline"]',
+'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine"]',
+'story.planning.context',
+'["story.outline.get","story.scene.move"]',
+'story.scene.move',
+9
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
+INSERT IGNORE INTO ai_intent_rules
+(gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
+SELECT id, 'story.continuity.review', 'Story Continuity Review',
+'Use when the user asks for story continuity, setup/payoff, contradiction, character arc, motif, callback, act logic, song-function, or story-engine review across scenes.',
+'["story continuity","setup payoff","setup/payoff","contradiction","character arc","motif","callback","act logic","song function","continuity review"]',
+'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine","writing.character.defaults"]',
+'story.planning.context',
+'["story.continuity.get","story.outline.get","story.scene.packet.get","canon.item.save","context.text_blob.save"]',
+'story.continuity.get',
+12
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
+
+INSERT IGNORE INTO ai_intent_rules
+(gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
+SELECT id, 'story.generation.manage', 'Story Generation Records',
+'Use when the user asks to create, save, list, review, accept, reject, or archive story generation briefs or GPT story drafts.',
+'["story generation","generation brief","save this story draft","save this scene-card draft","list generations","accepted story draft","archive generation"]',
+'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine"]',
+'story.planning.context',
+'["story.generations.list","story.generation.save","story.scene.packet.get"]',
+'story.generations.list',
+13
+FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 
 INSERT IGNORE INTO ai_intent_rules
 (gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, priority)
@@ -415,10 +491,10 @@ INSERT IGNORE INTO ai_intent_rules
 SELECT id, 'continuity.review', 'Continuity Review',
 'Use when the user asks about canon, contradictions, continuity, callbacks, pressure debts, song structure, or future payoff.',
 '["continuity","contradiction","canon","callback","pressure debt","song structure","future payoff"]',
-'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","writing.character.defaults"]',
+'["global.runtime.rules","policy.save_confirmation","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine","writing.character.defaults"]',
 'continuity.review.context',
-'["writing.packet.current","writing.packet.scene","canon.item.save","context.text_blob.save"]',
-'writing.packet.current',
+'["story.continuity.get","writing.packet.current","writing.packet.scene","canon.item.save","context.text_blob.save"]',
+'story.continuity.get',
 45
 FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 
@@ -430,6 +506,13 @@ FROM (
   UNION ALL SELECT 'runtime', 'runtime.diagnostics', 'Runtime Diagnostics', 'Return basic database counts and runtime settings.', 'Use for debugging runtime connectivity and setup.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{}}', 1, 0, 'none'
   UNION ALL SELECT 'writing', 'writing.packet.current', 'Get Current Writing Packet', 'Get the compact packet for the active scene.', 'Use for normal dialogue, recipe, exchange, continuity, and scene analysis work when the active scene is implied.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"mode":{"type":"string"}}}', 1, 0, 'none'
   UNION ALL SELECT 'writing', 'writing.packet.scene', 'Get Scene Writing Packet', 'Get the compact packet for a selected scene.', 'Use when the user gives a specific scene_id.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","required":["scene_id"],"properties":{"scene_id":{"type":"integer"},"mode":{"type":"string"}}}', 1, 0, 'none'
+  UNION ALL SELECT 'story', 'story.outline.get', 'Get Story Outline', 'Get the current story project, draft, ordered scene outline, and recent generation queue.', 'Use when the user asks to pull scenes, inspect the outline, discuss act structure, or choose a scene to plan.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"limit":{"type":"integer"}}}', 1, 0, 'none'
+  UNION ALL SELECT 'story', 'story.scene.packet.get', 'Get Story Scene Packet', 'Get one scene story packet with scene card, characters, exchange summary, continuity, and generation history.', 'Use when the user asks to inspect, plan, revise, or chat about one scene story engine.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"scene_id":{"type":"integer"},"mode":{"type":"string"}}}', 1, 0, 'none'
+  UNION ALL SELECT 'story', 'story.continuity.get', 'Get Story Continuity Packet', 'Get outline plus continuity facts, context notes, and an optional target scene packet.', 'Use for story continuity, setup/payoff, contradiction, character arc, motif, callback, act logic, and song-function review.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"scene_id":{"type":"integer"},"mode":{"type":"string"}}}', 1, 0, 'none'
+  UNION ALL SELECT 'story', 'story.generations.list', 'List Story Generations', 'List saved story generation briefs and GPT drafts.', 'Use when the user asks to list, review, continue, accept, reject, or archive generation work.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"scene_id":{"type":"integer"},"limit":{"type":"integer"},"include_archived":{"type":"boolean"}}}', 1, 0, 'none'
+  UNION ALL SELECT 'story', 'story.scene_card.save', 'Save Story Scene Card', 'Save approved scene story-card field updates.', 'Use only after showing proposed scene-card field changes and receiving explicit permission to save them.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","required":["scene_id"],"properties":{"scene_id":{"type":"integer"},"scene_type":{"type":"string"},"structural_beat":{"type":"string"},"scene_purpose":{"type":"string"},"opposing_force":{"type":"string"},"dramatic_question":{"type":"string"},"thematic_question":{"type":"string"},"entry_state":{"type":"string"},"exit_state":{"type":"string"},"value_start":{"type":"string"},"value_end":{"type":"string"},"value_shift":{"type":"string"},"inciting_incident":{"type":"string"},"progressive_complication":{"type":"string"},"crisis_question":{"type":"string"},"climax_choice":{"type":"string"},"resolution":{"type":"string"},"objective":{"type":"string"},"obstacle":{"type":"string"},"stakes":{"type":"string"},"urgency":{"type":"string"},"pressure":{"type":"string"},"emotional_core":{"type":"string"},"public_witnesses":{"type":"string"},"evidence_object":{"type":"string"},"deadline":{"type":"string"},"song_trigger":{"type":"string"},"song_type":{"type":"string"},"song_function":{"type":"string"},"motifs_json":{"type":"string"},"setup_payoff_json":{"type":"string"},"gpt_brief":{"type":"string"},"notes":{"type":"string"},"status":{"type":"string"}}}', 0, 1, 'before_write'
+  UNION ALL SELECT 'story', 'story.scene.move', 'Move Story Scene', 'Move one scene in the current draft order.', 'Use only after showing the proposed move and receiving explicit permission to save the order change.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","required":["scene_id"],"properties":{"scene_id":{"type":"integer"},"before_scene_id":{"type":"integer"},"after_scene_id":{"type":"integer"},"act_number":{"type":"integer"},"section_label":{"type":"string"},"status":{"type":"string"}}}', 0, 1, 'before_write'
+  UNION ALL SELECT 'story', 'story.generation.save', 'Save Story Generation', 'Create or update an approved story generation brief or GPT draft record.', 'Use only after the user asks to save, store, accept, reject, or archive a story-generation brief or draft.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"generation_id":{"type":"integer"},"scene_id":{"type":"integer"},"generation_scene_id":{"type":"integer"},"generation_type":{"type":"string"},"title":{"type":"string"},"brief":{"type":"string"},"output_text":{"type":"string"},"acceptance_notes":{"type":"string"},"status":{"type":"string"}}}', 0, 1, 'before_write'
   UNION ALL SELECT 'exchange', 'exchange.packet.get', 'Get Exchange Writing Packet', 'Get focused context for one scene exchange.', 'Use for focused exchange writing, exchange recipes, and exchange punch-up.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"exchange_id":{"type":"integer"},"scene_id":{"type":"integer"},"exchange_order":{"type":"integer"},"order":{"type":"integer"},"mode":{"type":"string"}}}', 1, 0, 'none'
   UNION ALL SELECT 'exchange', 'exchange.dialogue.current_scene', 'Get Current Scene Exchange Dialogue', 'Get the current exchange plan for a scene plus current saved dialogue for every exchange in order.', 'Use when the user asks for the dialogue, lines, or saved exchange dialogue for the current scene or current exchange plan.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{"scene_id":{"type":"integer"}}}', 1, 0, 'none'
   UNION ALL SELECT 'recipe', 'recipe.list', 'List Active Recipes', 'List all active pressure/dialogue recipes.', 'Use for Recipe Lens, recipe selection, and recipe comparison.', 'App\\AiRuntime\\Operations\\RepositoryOperation', '{"type":"object","properties":{}}', 1, 0, 'none'

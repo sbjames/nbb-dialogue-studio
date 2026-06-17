@@ -232,6 +232,7 @@ final class Database
             ['dialogue', 'Dialogue', 'Dialogue generation, revision, retrieval, and saving.'],
             ['recipe', 'Recipe Lens', 'Recipe lookup, recipe detail, and scene-tailored recipe previews.'],
             ['exchange', 'Exchange Workflows', 'Exchange planning, focused exchange context, recipes, dialogue, variables, and compilation.'],
+            ['story', 'Story Engine', 'Outline, scene-card, continuity, scene-order, and generation-brief tools.'],
             ['scene', 'Scene', 'Scene lookup and scene-specific context.'],
             ['character', 'Character', 'Character voice and relationship context.'],
             ['canon', 'Canon', 'Canon facts, continuity implications, and living bible context.'],
@@ -255,12 +256,14 @@ final class Database
         self::seedInstruction($profileId, 'policy.save_confirmation', 'Save Confirmation Policy', 'tool_policy', 'Generate in chat first. Only save, update, store, commit, lock, canonise, canonize, compile, or otherwise write to the site after the user explicitly asks for that write. Praise, approval of direction, or requests to continue are not save permission. New implications are not canon automatically. If a rewrite implies a new story, character, continuity, or canon fact, say: This implies: [specific implication]. Save as active, experimental, arc_future, deprecated, locked, or ignore? For write operations, send confirmed=true only when the user has explicitly asked to save/write or has answered yes to a confirmation question.', 15, false, ['tool', 'save'], 2);
         self::seedInstruction($profileId, 'policy.locked_lines', 'Locked Line Protection Policy', 'tool_policy', 'Locked dialogue lines are protected. Do not rewrite, remove, reorder, paraphrase, unlock, or overwrite any line returned with locked=true unless the user explicitly asks to unlock or change that exact locked line. When revising around locked lines, preserve the locked line speaker, text, and order exactly and write around it. If the requested change conflicts with a locked line, explain which locked line blocks the change and ask for explicit unlock/change approval.', 16, false, ['tool', 'lock', 'dialogue'], 1);
         self::seedInstruction($profileId, 'workflow.punch_up', 'Punch-Up Workflow', 'task', 'For punch-up, line rewrite, or sharpening requests, preserve locked lines exactly. Only rewrite the requested speakers, exchange, or line ranges. Maintain the pressure engine. Make Rex sharper without making him prudish or passive. Make Victor charming, not cartoonishly cruel. Keep Card lines mechanical or commercial unless canon changes. Show the revision in chat first and save only after explicit approval.', 17, false, ['workflow', 'punch_up', 'dialogue'], 1);
-        self::seedInstruction($profileId, 'workflow.action_routing', 'Action Routing Workflow', 'routing', 'Simple dialogue, line rewrite, punch-up, or scene continuation: planRequest, then getContextPack for dialogue.generate, or executeOperation writing.packet.current with mode thin when packet shape is needed. Requests to get, show, return, pull, or list the current saved dialogue for each exchange in the current scene: use exchange.dialogue.current_scene; do not use writing.packet.current alone and do not fall back to a scene dialogue version such as Exchange 1 Only. Recipe Lens or every-recipe preview: use writing.packet.current or writing.packet.scene with mode normal, then recipe.list if recipe details are missing, show previews first, save with recipe.previews.save only after approval. Exchange planning: use writing packet mode normal, choose the strongest parent scene recipe unless selected, show ordered exchanges first, save with exchange.plan.save only after approval. Exchange recipes for the current scene or current exchange plan: use exchange.dialogue.current_scene so all exchanges and the current plan are available; use exchange.packet.get only for one specific exchange, keep the parent scene recipe intact, show recipes first, save with exchange.recipes.save only after approval. Focused exchange writing: use exchange.packet.get mode thin unless continuity requires normal or deep, write only that exchange, save approved exchange dialogue with exchange.dialogue.save, not dialogue.save. Continuity, contradictions, canon, callbacks, pressure debts, future payoff, or song structure: use writing packet mode deep and save implications only after status approval.', 18, false, ['workflow', 'routing'], 4);
-        self::seedInstruction($profileId, 'workflow.operation_map', 'Operation Map', 'tool_policy', 'Use these v2 operation keys through executeOperation. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, exchange.dialogue.current_scene, exchange.packet.get, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.', 19, false, ['workflow', 'operations'], 3);
+        self::seedInstruction($profileId, 'workflow.action_routing', 'Action Routing Workflow', 'routing', 'Simple dialogue, line rewrite, punch-up, or scene continuation: planRequest, then getContextPack for dialogue.generate, or executeOperation writing.packet.current with mode thin when packet shape is needed. Story planning, outline, structure, scene-card, act order, story engine, or dramaturgy requests: use story.outline.get for the whole play, story.scene.packet.get for one scene, story.continuity.get for continuity, and story.scene_card.save, story.scene.move, or story.generation.save only after explicit approval. Requests to get, show, return, pull, or list the current saved dialogue for each exchange in the current scene: use exchange.dialogue.current_scene; do not use writing.packet.current alone and do not fall back to a scene dialogue version such as Exchange 1 Only. Recipe Lens or every-recipe preview: use writing.packet.current or writing.packet.scene with mode normal, then recipe.list if recipe details are missing, show previews first, save with recipe.previews.save only after approval. Exchange planning: use writing packet mode normal, choose the strongest parent scene recipe unless selected, show ordered exchanges first, save with exchange.plan.save only after approval. Exchange recipes for the current scene or current exchange plan: use exchange.dialogue.current_scene so all exchanges and the current plan are available; use exchange.packet.get only for one specific exchange, keep the parent scene recipe intact, show recipes first, save with exchange.recipes.save only after approval. Focused exchange writing: use exchange.packet.get mode thin unless continuity requires normal or deep, write only that exchange, save approved exchange dialogue with exchange.dialogue.save, not dialogue.save. Continuity, contradictions, canon, callbacks, pressure debts, future payoff, or song structure: use story.continuity.get for story-wide review or writing packet mode deep for a dialogue-focused scene; save implications only after status approval.', 18, false, ['workflow', 'routing'], 5);
+        self::seedInstruction($profileId, 'workflow.operation_map', 'Operation Map', 'tool_policy', 'Use these v2 operation keys through executeOperation. Put operation-specific arguments inside the executeOperation payload object, for example payload.scene_id and payload.scene_purpose for story.scene_card.save. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, story.outline.get, story.scene.packet.get, story.continuity.get, story.generations.list, exchange.dialogue.current_scene, exchange.packet.get, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: story.scene_card.save for approved story-card field updates; story.scene.move for approved draft scene ordering changes; story.generation.save for approved story generation briefs or draft records; dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.', 19, false, ['workflow', 'operations'], 5);
         self::seedInstruction($profileId, 'format.recipe_lens', 'Recipe Lens Format', 'format', 'For Recipe Lens output, use the scene title. For each recipe include fit, best use, risk, song potential, tailored beats using actual scene facts, and a short mini-dialogue if useful. End by offering choices such as generate full dialogue from a selected recipe, combine recipes, revise previews, or save these previews. Do not save previews until the user explicitly asks.', 35, false, ['format', 'recipe'], 2);
         self::seedInstruction($profileId, 'format.exchange_plan', 'Exchange Plan Format', 'format', 'For exchange plans, show parent scene recipe, then each exchange with order, label, target lines, relationship to parent recipe, local pressure, emotional core, entry state, exit state, and required pivot. End by offering to save the plan, generate exchange recipes, or revise the plan. Do not save until the user explicitly asks.', 36, false, ['format', 'exchange'], 2);
         self::seedInstruction($profileId, 'format.exchange_recipes', 'Exchange Recipes Format', 'format', 'For Exchange Recipes output, show the parent scene recipe and the current exchange plan context. For each exchange include exchange order, label, relationship to parent recipe, local recipe engine, pressure mechanism, entry state, exit state, tailored beats, risk, and optional mini-dialogue. The relationship to parent recipe must use one of: starts, intensifies, complicates, reverses, delays, fulfills, transitions. End by offering to revise, write a selected exchange, or save the exchange recipes. Do not save until the user explicitly asks.', 37, false, ['format', 'exchange', 'recipe'], 1);
         self::seedInstruction($profileId, 'workflow.exchange_dialogue_previews', 'Exchange Recipe Dialogue Preview Workflow', 'task', 'For exchange recipe dialogue previews, infer the active scene and current exchange plan when the user says next exchange, current exchange, exchange recipes, or preview. Use exchange.dialogue.current_scene first so all exchanges, saved dialogue, current plan, and saved exchange recipes are available. If the user says next exchange, choose the next exchange with no current dialogue; if every exchange has dialogue, choose the exchange after the current or mentioned exchange; ask only if no exchange can be inferred from active scene, current plan, or user text. Generate a separate dialogue preview for each saved/current recipe attached to that exchange. If no exchange_recipes are returned for that exchange, create 2-4 unsaved exchange recipe options first from the exchange plan, parent scene recipe, and format.exchange_recipes, then generate one dialogue preview for each option. Label each preview with exchange order, exchange label, recipe title/key, target line count, and whether the recipe is saved or unsaved. Keep the parent scene recipe relationship intact, respect target lines, preserve locked lines exactly, do not change existing saved dialogue, and do not save until explicit approval.', 38, false, ['workflow', 'exchange', 'recipe', 'dialogue', 'preview'], 2);
+        self::seedInstruction($profileId, 'workflow.story_engine', 'Story Engine Workflow', 'task', 'For story planning, first decide the smallest scope. Whole-play questions use story.outline.get. One-scene planning uses story.scene.packet.get. Continuity, setup/payoff, contradiction, character arc, motif, song-function, or act-structure review uses story.continuity.get. Work in chat first: diagnose, propose options, and name likely effects before saving. Use story.scene_card.save only for approved scene-card fields, story.scene.move only for approved draft-order moves, and story.generation.save only for approved generation briefs or draft records. Never invent scenes, cards, characters, beats, or saved generations that are not in the packet.', 39, false, ['workflow', 'story', 'planning'], 1);
+        self::seedInstruction($profileId, 'format.story_engine', 'Story Engine Output Format', 'format', 'For story-engine output, keep it skimmable and decision-oriented. Use headings such as Diagnosis, Recommended Move, Scene Card Patch, Continuity Effects, Song/Character Effects, and Save Options when relevant. For scene-card patches, list exact field names and proposed values. For scene moves, name the scene, destination act/neighbor scene, and continuity risk. For continuity reviews, separate confirmed facts from inferred risks. End with the smallest useful next action, not a broad menu.', 40, false, ['format', 'story', 'planning'], 1);
 
         \execute_sql(
             'INSERT INTO ai_context_bundles (bundle_key, name, description, instruction_keys, context_source_keys, selection_policy, max_tokens)
@@ -326,17 +329,32 @@ final class Database
             ['include_deep_canon' => false, 'include_archived_notes' => false],
             4500
         );
+        self::seedContextBundle(
+            'story.planning.context',
+            'Story Planning Context',
+            'Instructions and scoped facts for story-engine outline, scene-card, continuity, scene move, and generation planning.',
+            ['global.runtime.rules', 'policy.save_confirmation', 'policy.locked_lines', 'workflow.action_routing', 'workflow.operation_map', 'workflow.story_engine', 'format.story_engine', 'writing.character.defaults'],
+            ['scene.brief', 'character.voice', 'continuity.required'],
+            ['include_outline' => true, 'include_story_card' => true, 'include_deep_canon' => false, 'include_archived_notes' => false],
+            5200
+        );
+
+        self::seedIntent($profileId, 'story.outline', 'Story Outline', 'Use when the user asks to show, pull, inspect, plan, diagnose, or discuss the whole outline, scene order, act structure, or all scenes.', ['story outline', 'show outline', 'pull the scenes', 'list scenes', 'scene order', 'act structure', 'whole story', 'story map'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], null, ['story.outline.get','story.scene.packet.get','story.continuity.get','story.scene.move'], 'story.outline.get', 6);
+        self::seedIntent($profileId, 'story.scene.plan', 'Story Scene Planning', 'Use when the user asks to pull, inspect, plan, update, revise, define, or discuss one scene story card, scene purpose, value shift, dramatic question, song function, or scene engine.', ['pull scene', 'open scene', 'scene card', 'plan this scene', 'define the scene engine', 'dramatic question', 'value shift', 'song function', 'update scene card'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'story.planning.context', ['story.scene.packet.get','story.scene_card.save','story.generation.save','story.generations.list','canon.item.save','context.text_blob.save'], 'story.scene.packet.get', 7);
+        self::seedIntent($profileId, 'story.scene.move', 'Move Story Scene', 'Use when the user asks to move, reorder, place, cut, restore, or change the act/order of a scene in the current story draft.', ['move scene', 'reorder scene', 'put this scene before', 'put this scene after', 'move to act', 'cut this scene from the outline'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], 'story.planning.context', ['story.outline.get','story.scene.move'], 'story.scene.move', 9);
+        self::seedIntent($profileId, 'story.continuity.review', 'Story Continuity Review', 'Use when the user asks for story continuity, setup/payoff, contradiction, character arc, motif, callback, act logic, song-function, or story-engine review across scenes.', ['story continuity', 'setup payoff', 'setup/payoff', 'contradiction', 'character arc', 'motif', 'callback', 'act logic', 'song function', 'continuity review'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'story.planning.context', ['story.continuity.get','story.outline.get','story.scene.packet.get','canon.item.save','context.text_blob.save'], 'story.continuity.get', 12);
+        self::seedIntent($profileId, 'story.generation.manage', 'Story Generation Records', 'Use when the user asks to create, save, list, review, accept, reject, or archive story generation briefs or GPT story drafts.', ['story generation', 'generation brief', 'save this story draft', 'save this scene-card draft', 'list generations', 'accepted story draft', 'archive generation'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], 'story.planning.context', ['story.generations.list','story.generation.save','story.scene.packet.get'], 'story.generations.list', 13);
 
         self::seedIntent($profileId, 'dialogue.generate', 'Generate Dialogue', 'Use when the user asks to write, draft, improve, rewrite, punch up, or generate dialogue for a scene, character exchange, or script excerpt.', ['write dialogue', 'draft the scene', 'create an exchange', 'rewrite this conversation', 'punch up these lines'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue'], 'dialogue.generation.context', ['writing.packet.current','writing.packet.scene','exchange.packet.get','scene.lookup','character.voice.lookup','dialogue.save','exchange.dialogue.save'], null, 10);
         self::seedIntent($profileId, 'dialogue.rules.read', 'Read Dialogue Writing Rules', 'Use when the user asks to show, explain, summarize, or list the writing rules or instructions used for dialogue generation without asking to draft dialogue.', ['writing instructions', 'writing rules', 'dialogue rules', 'dialog rules', 'instructions you use when generating dialogue', 'rules you automatically use'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue'], 'dialogue.rules.context', [], null, 8);
         self::seedIntent($profileId, 'dialogue.save', 'Save Dialogue', 'Use when the user asks to save, store, update, commit, canonise, or keep an approved dialogue excerpt.', ['save this dialogue', 'store this dialogue', 'commit the draft', 'save the scene'], ['global.runtime.rules', 'policy.save_confirmation', 'policy.locked_lines', 'workflow.operation_map'], 'runtime.workflow.context', ['dialogue.save'], 'dialogue.save', 20);
         self::seedIntent($profileId, 'recipe.lens', 'Recipe Lens', 'Use when the user asks to preview recipes, compare recipes, run Recipe Lens, or see how every recipe plays in a scene.', ['recipe lens', 'preview every recipe', 'every recipe', 'recipe previews', 'how each recipe plays out'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.recipe_lens'], 'recipe.lens.context', ['writing.packet.current','writing.packet.scene','recipe.list','recipe.get','recipe.previews.get','recipe.previews.save'], 'writing.packet.current', 30);
         self::seedIntent($profileId, 'exchange.dialogue.preview_recipes', 'Exchange Recipe Dialogue Previews', 'Use when the user asks to generate, write, draft, or preview dialogue variants for the next, current, or selected exchange from each exchange recipe.', ['preview dialogue for each exchange recipe', 'dialogue for each exchange recipe', 'next exchange recipe dialogue', 'generate dialog for each exchange recipe', 'write previews for the next exchange', 'preview dialogue variants'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue','format.exchange_recipes','workflow.exchange_dialogue_previews'], 'exchange.workflow.context', ['exchange.dialogue.current_scene','exchange.packet.get','recipe.list','recipe.get','exchange.dialogue.save'], 'exchange.dialogue.current_scene', 31);
-        self::seedIntent($profileId, 'exchange.dialogue.read', 'Read Current Exchange Dialogue', 'Use when the user asks to get, show, return, pull, extract, or list the current saved dialogue or lines for each exchange in the current scene or current exchange plan.', ['dialogue for the exchanges', 'get exchange dialogue', 'current saved dialogue for each exchange', 'show exchange dialogue', 'return exchange lines'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','format.script.dialogue'], 'runtime.workflow.context', ['exchange.dialogue.current_scene','exchange.packet.get'], 'exchange.dialogue.current_scene', 32);
+        self::seedIntent($profileId, 'exchange.dialogue.read', 'Read Current Exchange Dialogue', 'Use when the user asks to get, show, return, pull, extract, or list the current saved dialogue or lines for each exchange in the current scene or current exchange plan.', ['dialogue for the exchanges', 'get exchange dialogue', 'current saved dialogue for each exchange', 'show exchange dialogue', 'return exchange lines'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','format.script.dialogue'], null, ['exchange.dialogue.current_scene','exchange.packet.get'], 'exchange.dialogue.current_scene', 32);
         self::seedIntent($profileId, 'exchange.plan', 'Exchange Plan', 'Use when the user asks to break a scene into exchanges or create an ordered exchange plan.', ['exchange plan', 'break the scene into exchanges', 'ordered exchanges', 'plan the scene as exchanges'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.exchange_plan'], 'exchange.workflow.context', ['writing.packet.current','recipe.list','exchange.plan.save'], 'writing.packet.current', 35);
         self::seedIntent($profileId, 'exchange.recipes', 'Exchange Recipes', 'Use when the user asks to create, generate, tailor, show, or revise exchange recipes, micro-recipes, or recipes for each exchange in the current exchange plan.', ['exchange recipes', 'recipes for each exchange', 'tailored exchange recipes', 'micro-recipes', 'generate exchange recipes'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.exchange_recipes'], 'exchange.workflow.context', ['exchange.dialogue.current_scene','exchange.packet.get','recipe.list','recipe.get','exchange.recipes.save'], 'exchange.dialogue.current_scene', 33);
         self::seedIntent($profileId, 'exchange.write', 'Focused Exchange Writing', 'Use when the user asks to work on, write, revise, punch up, or save one exchange.', ['work on exchange', 'write exchange', 'focused exchange', 'exchange 2', 'save this exchange'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue'], 'exchange.workflow.context', ['exchange.packet.get','exchange.dialogue.save','exchange.variable.save','exchange.sequence.compile'], 'exchange.packet.get', 40);
-        self::seedIntent($profileId, 'continuity.review', 'Continuity Review', 'Use when the user asks about canon, contradictions, continuity, callbacks, pressure debts, song structure, or future payoff.', ['continuity', 'contradiction', 'canon', 'callback', 'pressure debt', 'song structure', 'future payoff'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','writing.character.defaults'], 'continuity.review.context', ['writing.packet.current','writing.packet.scene','canon.item.save','context.text_blob.save'], 'writing.packet.current', 45);
+        self::seedIntent($profileId, 'continuity.review', 'Continuity Review', 'Use when the user asks about canon, contradictions, continuity, callbacks, pressure debts, song structure, or future payoff.', ['continuity', 'contradiction', 'canon', 'callback', 'pressure debt', 'song structure', 'future payoff'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'continuity.review.context', ['story.continuity.get','writing.packet.current','writing.packet.scene','canon.item.save','context.text_blob.save'], 'story.continuity.get', 45);
 
         self::seedOperation('runtime', 'runtime.ping', 'Ping Runtime', 'Return basic service status and active scene id.', 'Use to check whether the runtime is reachable.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
             'type' => 'object',
@@ -360,6 +378,100 @@ final class Database
                 'mode' => ['type' => 'string'],
             ],
         ], true, false, 'none');
+        self::seedOperation('story', 'story.outline.get', 'Get Story Outline', 'Get the current story project, draft, ordered scene outline, and recent generation queue.', 'Use when the user asks to pull scenes, inspect the outline, discuss act structure, or choose a scene to plan.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'limit' => ['type' => 'integer'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('story', 'story.scene.packet.get', 'Get Story Scene Packet', 'Get one scene story packet with scene card, characters, exchange summary, continuity, and generation history.', 'Use when the user asks to inspect, plan, revise, or chat about one scene story engine.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'mode' => ['type' => 'string'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('story', 'story.continuity.get', 'Get Story Continuity Packet', 'Get outline plus continuity facts, context notes, and an optional target scene packet.', 'Use for story continuity, setup/payoff, contradiction, character arc, motif, callback, act logic, and song-function review.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'mode' => ['type' => 'string'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('story', 'story.generations.list', 'List Story Generations', 'List saved story generation briefs and GPT drafts.', 'Use when the user asks to list, review, continue, accept, reject, or archive generation work.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'limit' => ['type' => 'integer'],
+                'include_archived' => ['type' => 'boolean'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('story', 'story.scene_card.save', 'Save Story Scene Card', 'Save approved scene story-card field updates.', 'Use only after showing proposed scene-card field changes and receiving explicit permission to save them.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'required' => ['scene_id'],
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'scene_type' => ['type' => 'string'],
+                'structural_beat' => ['type' => 'string'],
+                'scene_purpose' => ['type' => 'string'],
+                'opposing_force' => ['type' => 'string'],
+                'dramatic_question' => ['type' => 'string'],
+                'thematic_question' => ['type' => 'string'],
+                'entry_state' => ['type' => 'string'],
+                'exit_state' => ['type' => 'string'],
+                'value_start' => ['type' => 'string'],
+                'value_end' => ['type' => 'string'],
+                'value_shift' => ['type' => 'string'],
+                'inciting_incident' => ['type' => 'string'],
+                'progressive_complication' => ['type' => 'string'],
+                'crisis_question' => ['type' => 'string'],
+                'climax_choice' => ['type' => 'string'],
+                'resolution' => ['type' => 'string'],
+                'objective' => ['type' => 'string'],
+                'obstacle' => ['type' => 'string'],
+                'stakes' => ['type' => 'string'],
+                'urgency' => ['type' => 'string'],
+                'pressure' => ['type' => 'string'],
+                'emotional_core' => ['type' => 'string'],
+                'public_witnesses' => ['type' => 'string'],
+                'evidence_object' => ['type' => 'string'],
+                'deadline' => ['type' => 'string'],
+                'song_trigger' => ['type' => 'string'],
+                'song_type' => ['type' => 'string'],
+                'song_function' => ['type' => 'string'],
+                'motifs_json' => ['type' => 'string'],
+                'setup_payoff_json' => ['type' => 'string'],
+                'gpt_brief' => ['type' => 'string'],
+                'notes' => ['type' => 'string'],
+                'status' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('story', 'story.scene.move', 'Move Story Scene', 'Move one scene in the current draft order.', 'Use only after showing the proposed move and receiving explicit permission to save the order change.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'required' => ['scene_id'],
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'before_scene_id' => ['type' => 'integer'],
+                'after_scene_id' => ['type' => 'integer'],
+                'act_number' => ['type' => 'integer'],
+                'section_label' => ['type' => 'string'],
+                'status' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('story', 'story.generation.save', 'Save Story Generation', 'Create or update an approved story generation brief or GPT draft record.', 'Use only after the user asks to save, store, accept, reject, or archive a story-generation brief or draft.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'generation_id' => ['type' => 'integer'],
+                'scene_id' => ['type' => 'integer'],
+                'generation_scene_id' => ['type' => 'integer'],
+                'generation_type' => ['type' => 'string'],
+                'title' => ['type' => 'string'],
+                'brief' => ['type' => 'string'],
+                'output_text' => ['type' => 'string'],
+                'acceptance_notes' => ['type' => 'string'],
+                'status' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
         self::seedOperation('exchange', 'exchange.packet.get', 'Get Exchange Writing Packet', 'Get focused context for one scene exchange.', 'Use for focused exchange writing, exchange recipes, and exchange punch-up.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
             'type' => 'object',
             'properties' => [
@@ -597,6 +709,10 @@ final class Database
 
     private static function seedContextBundle(string $key, string $name, string $description, array $instructionKeys, array $contextSourceKeys, array $selectionPolicy, int $maxTokens): void
     {
+        $existing = \row('SELECT instruction_keys FROM ai_context_bundles WHERE bundle_key = ? LIMIT 1', [$key]);
+        if ($existing) {
+            $instructionKeys = self::mergeJsonStringList($instructionKeys, $existing['instruction_keys'] ?? '[]');
+        }
         \execute_sql(
             'INSERT INTO ai_context_bundles (bundle_key, name, description, instruction_keys, context_source_keys, selection_policy, max_tokens)
              VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -607,6 +723,13 @@ final class Database
 
     private static function seedIntent(int $profileId, string $key, string $name, string $hint, array $phrases, array $instructions, ?string $bundle, array $operations, ?string $defaultOperation, int $priority): void
     {
+        $existing = \row(
+            'SELECT required_instruction_keys FROM ai_intent_rules WHERE gpt_profile_id = ? AND intent_key = ? LIMIT 1',
+            [$profileId, $key]
+        );
+        if ($existing) {
+            $instructions = self::mergeJsonStringList($instructions, $existing['required_instruction_keys'] ?? '[]');
+        }
         \execute_sql(
             'INSERT INTO ai_intent_rules (gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -632,5 +755,24 @@ final class Database
     public static function json(array $value): string
     {
         return json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * Preserve admin-attached runtime instructions when schema seeding refreshes
+     * built-in context bundles and intent rules.
+     *
+     * @param array<int,string> $seeded
+     * @return array<int,string>
+     */
+    private static function mergeJsonStringList(array $seeded, mixed $existingJson): array
+    {
+        $existing = json_decode((string)$existingJson, true);
+        if (!is_array($existing)) {
+            $existing = [];
+        }
+        return array_values(array_unique(array_filter(array_map(
+            'strval',
+            array_merge($seeded, $existing)
+        ))));
     }
 }

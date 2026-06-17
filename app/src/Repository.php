@@ -31,6 +31,9 @@ final class Repository
         'scene_exchanges' => ['plan_id', 'scene_id', 'exchange_order', 'label', 'target_line_count', 'summary', 'local_pressure', 'emotional_core', 'entry_state', 'exit_state', 'required_pivot', 'evidence_object', 'public_witnesses', 'deadline', 'song_pressure', 'status'],
         'scene_exchange_recipes' => ['exchange_id', 'parent_scene_recipe_id', 'template_id', 'relationship_to_scene_recipe', 'label', 'category', 'ui_prefix', 'tone_intensity', 'scene_modes_json', 'use_for', 'beats_json', 'required_pivot', 'comedy_engine_json', 'default_a_act', 'default_b_response', 'tailored_beats', 'pressure_path', 'risk_notes', 'created_by', 'is_current'],
         'exchange_variables' => ['exchange_id', 'variable_type', 'variable_key', 'variable_value', 'status', 'source_label'],
+        'scene_order_items' => ['project_id', 'draft_id', 'scene_id', 'act_number', 'section_label', 'order_key', 'display_scene_number', 'is_active', 'status'],
+        'scene_story_cards' => ['project_id', 'draft_id', 'scene_id', 'card_version', 'is_current', 'scene_type', 'structural_beat', 'scene_purpose', 'pov_character_id', 'focus_character_id', 'opposing_force', 'dramatic_question', 'thematic_question', 'entry_state', 'exit_state', 'value_start', 'value_end', 'value_shift', 'inciting_incident', 'progressive_complication', 'crisis_question', 'climax_choice', 'resolution', 'objective', 'obstacle', 'stakes', 'urgency', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'song_trigger', 'song_type', 'song_function', 'reprise_of_scene_id', 'motifs_json', 'setup_payoff_json', 'gpt_brief', 'notes', 'status'],
+        'story_generations' => ['project_id', 'draft_id', 'scene_id', 'generation_type', 'title', 'brief', 'context_md', 'output_text', 'acceptance_notes', 'status', 'created_by'],
     ];
 
     public static function ensureRevisionTables(): void
@@ -428,6 +431,1148 @@ final class Repository
             throw new RuntimeException('Preset is required.');
         }
         execute_sql('UPDATE prompt_builder_presets SET is_archived = 1 WHERE id = ?', [$presetId]);
+    }
+
+    public static function ensureStoryEngineTables(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        self::ensureRevisionTables();
+        self::ensureSceneOrderColumn();
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS story_projects (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(160) NOT NULL UNIQUE,
+                title VARCHAR(190) NOT NULL,
+                logline LONGTEXT NULL,
+                controlling_idea LONGTEXT NULL,
+                genre_notes LONGTEXT NULL,
+                format VARCHAR(80) NOT NULL DEFAULT "musical",
+                default_draft_id INT NULL,
+                status ENUM("active","archived") NOT NULL DEFAULT "active",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_story_projects_status (status),
+                INDEX idx_story_projects_slug (slug)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS story_drafts (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                parent_draft_id INT NULL,
+                slug VARCHAR(160) NOT NULL,
+                title VARCHAR(190) NOT NULL,
+                description LONGTEXT NULL,
+                draft_kind ENUM("main","branch","snapshot","workshop","archive") NOT NULL DEFAULT "main",
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                status ENUM("active","merged","abandoned","archived") NOT NULL DEFAULT "active",
+                created_from_change_set_id INT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_story_drafts_project_slug (project_id, slug),
+                INDEX idx_story_drafts_current (project_id, is_current, status),
+                INDEX idx_story_drafts_parent (parent_draft_id),
+                CONSTRAINT fk_story_drafts_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+                CONSTRAINT fk_story_drafts_parent FOREIGN KEY (parent_draft_id) REFERENCES story_drafts(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_order_items (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                draft_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                act_number INT NOT NULL DEFAULT 1,
+                section_label VARCHAR(190) NULL,
+                order_key VARCHAR(80) NOT NULL,
+                display_scene_number VARCHAR(80) NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                status ENUM("planned","drafting","locked","cut") NOT NULL DEFAULT "planned",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_scene_order_draft_scene (draft_id, scene_id),
+                INDEX idx_scene_order_items_list (draft_id, act_number, order_key),
+                INDEX idx_scene_order_items_project (project_id, draft_id),
+                CONSTRAINT fk_scene_order_items_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_order_items_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_order_items_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_story_cards (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                draft_id INT NOT NULL,
+                scene_id INT NOT NULL,
+                card_version INT NOT NULL DEFAULT 1,
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                scene_type VARCHAR(60) NOT NULL DEFAULT "book",
+                structural_beat VARCHAR(120) NULL,
+                scene_purpose LONGTEXT NULL,
+                pov_character_id INT NULL,
+                focus_character_id INT NULL,
+                opposing_force LONGTEXT NULL,
+                dramatic_question LONGTEXT NULL,
+                thematic_question LONGTEXT NULL,
+                entry_state LONGTEXT NULL,
+                exit_state LONGTEXT NULL,
+                value_start VARCHAR(190) NULL,
+                value_end VARCHAR(190) NULL,
+                value_shift VARCHAR(255) NULL,
+                inciting_incident LONGTEXT NULL,
+                progressive_complication LONGTEXT NULL,
+                crisis_question LONGTEXT NULL,
+                climax_choice LONGTEXT NULL,
+                resolution LONGTEXT NULL,
+                objective LONGTEXT NULL,
+                obstacle LONGTEXT NULL,
+                stakes LONGTEXT NULL,
+                urgency LONGTEXT NULL,
+                pressure LONGTEXT NULL,
+                emotional_core LONGTEXT NULL,
+                public_witnesses LONGTEXT NULL,
+                evidence_object VARCHAR(190) NULL,
+                deadline VARCHAR(190) NULL,
+                song_trigger LONGTEXT NULL,
+                song_type VARCHAR(80) NULL,
+                song_function LONGTEXT NULL,
+                reprise_of_scene_id INT NULL,
+                motifs_json LONGTEXT NULL,
+                setup_payoff_json LONGTEXT NULL,
+                gpt_brief LONGTEXT NULL,
+                notes LONGTEXT NULL,
+                status ENUM("seed","planned","drafting","review","locked","cut") NOT NULL DEFAULT "planned",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_scene_story_cards_draft_scene (draft_id, scene_id),
+                INDEX idx_scene_story_cards_project (project_id, draft_id),
+                INDEX idx_scene_story_cards_status (status),
+                CONSTRAINT fk_scene_story_cards_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_story_cards_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_story_cards_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_story_cards_pov FOREIGN KEY (pov_character_id) REFERENCES characters(id) ON DELETE SET NULL,
+                CONSTRAINT fk_scene_story_cards_focus FOREIGN KEY (focus_character_id) REFERENCES characters(id) ON DELETE SET NULL,
+                CONSTRAINT fk_scene_story_cards_reprise FOREIGN KEY (reprise_of_scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS story_generations (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                draft_id INT NOT NULL,
+                scene_id INT NULL,
+                generation_type VARCHAR(80) NOT NULL DEFAULT "scene_card",
+                title VARCHAR(190) NOT NULL,
+                brief LONGTEXT NOT NULL,
+                context_md LONGTEXT NULL,
+                output_text LONGTEXT NULL,
+                acceptance_notes LONGTEXT NULL,
+                status ENUM("brief","ready_for_gpt","draft_received","accepted","rejected","archived") NOT NULL DEFAULT "ready_for_gpt",
+                created_by VARCHAR(80) DEFAULT "web-ui",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_story_generations_project (project_id, draft_id, updated_at),
+                INDEX idx_story_generations_scene (scene_id, status, updated_at),
+                INDEX idx_story_generations_status (status),
+                CONSTRAINT fk_story_generations_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+                CONSTRAINT fk_story_generations_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+                CONSTRAINT fk_story_generations_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        self::ensureDefaultStoryEngineRows();
+        $ensured = true;
+    }
+
+    public static function storyEngineContext(): array
+    {
+        self::ensureStoryEngineTables();
+        $project = row('SELECT * FROM story_projects WHERE status = "active" ORDER BY id ASC LIMIT 1');
+        if (!$project) {
+            return ['project' => null, 'draft' => null];
+        }
+        $draft = row(
+            'SELECT * FROM story_drafts WHERE project_id = ? AND is_current = 1 AND status = "active" ORDER BY id DESC LIMIT 1',
+            [(int)$project['id']]
+        );
+        return ['project' => $project, 'draft' => $draft];
+    }
+
+    public static function storyOutline(): array
+    {
+        $context = self::storyEngineContext();
+        $draft = $context['draft'];
+        if (!$draft) {
+            return [];
+        }
+        return rows(
+            'SELECT soi.*, s.slug, s.title, s.location, s.summary, s.pressure, s.song_trigger, s.status AS scene_status,
+                    s.act_number AS legacy_act_number, s.scene_number, s.sort_order,
+                    ssc.scene_type, ssc.structural_beat, ssc.scene_purpose, ssc.dramatic_question,
+                    ssc.value_shift, ssc.song_type, ssc.status AS card_status
+             FROM scene_order_items soi
+             JOIN scenes s ON s.id = soi.scene_id
+             LEFT JOIN scene_story_cards ssc ON ssc.draft_id = soi.draft_id AND ssc.scene_id = soi.scene_id
+             WHERE soi.draft_id = ? AND soi.is_active = 1
+             ORDER BY soi.act_number ASC, soi.order_key ASC, s.sort_order ASC, s.id ASC',
+            [(int)$draft['id']]
+        );
+    }
+
+    public static function sceneStoryCard(int $sceneId): ?array
+    {
+        $context = self::storyEngineContext();
+        $draft = $context['draft'];
+        if (!$draft || $sceneId <= 0) {
+            return null;
+        }
+        return row('SELECT * FROM scene_story_cards WHERE draft_id = ? AND scene_id = ? LIMIT 1', [(int)$draft['id'], $sceneId]);
+    }
+
+    public static function saveSceneStoryCard(int $sceneId, array $data, string $createdBy = 'web-ui'): int
+    {
+        $context = self::storyEngineContext();
+        $project = $context['project'];
+        $draft = $context['draft'];
+        if (!$project || !$draft) {
+            throw new RuntimeException('Story project and current draft are required.');
+        }
+        if ($sceneId <= 0 || !self::findScene($sceneId)) {
+            throw new RuntimeException('Scene is required.');
+        }
+
+        $existing = row('SELECT * FROM scene_story_cards WHERE draft_id = ? AND scene_id = ? LIMIT 1', [(int)$draft['id'], $sceneId]);
+        $cardId = $existing ? (int)$existing['id'] : 0;
+        $before = $cardId > 0 ? self::snapshotRecord('scene_story_cards', $cardId) : null;
+        $values = self::sceneStoryCardValues((int)$project['id'], (int)$draft['id'], $sceneId, $data, $existing);
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $batchId = self::createChangeBatch('Story card save', $createdBy, 'sister-story-generations', 'Saved scene story planning fields.');
+            if ($cardId > 0) {
+                execute_sql(
+                    'UPDATE scene_story_cards
+                     SET card_version=?, is_current=?, scene_type=?, structural_beat=?, scene_purpose=?, pov_character_id=?, focus_character_id=?,
+                         opposing_force=?, dramatic_question=?, thematic_question=?, entry_state=?, exit_state=?, value_start=?, value_end=?,
+                         value_shift=?, inciting_incident=?, progressive_complication=?, crisis_question=?, climax_choice=?, resolution=?,
+                         objective=?, obstacle=?, stakes=?, urgency=?, pressure=?, emotional_core=?, public_witnesses=?, evidence_object=?,
+                         deadline=?, song_trigger=?, song_type=?, song_function=?, reprise_of_scene_id=?, motifs_json=?, setup_payoff_json=?,
+                         gpt_brief=?, notes=?, status=?
+                     WHERE id=?',
+                    [
+                        $values['card_version'],
+                        $values['is_current'],
+                        $values['scene_type'],
+                        $values['structural_beat'],
+                        $values['scene_purpose'],
+                        $values['pov_character_id'],
+                        $values['focus_character_id'],
+                        $values['opposing_force'],
+                        $values['dramatic_question'],
+                        $values['thematic_question'],
+                        $values['entry_state'],
+                        $values['exit_state'],
+                        $values['value_start'],
+                        $values['value_end'],
+                        $values['value_shift'],
+                        $values['inciting_incident'],
+                        $values['progressive_complication'],
+                        $values['crisis_question'],
+                        $values['climax_choice'],
+                        $values['resolution'],
+                        $values['objective'],
+                        $values['obstacle'],
+                        $values['stakes'],
+                        $values['urgency'],
+                        $values['pressure'],
+                        $values['emotional_core'],
+                        $values['public_witnesses'],
+                        $values['evidence_object'],
+                        $values['deadline'],
+                        $values['song_trigger'],
+                        $values['song_type'],
+                        $values['song_function'],
+                        $values['reprise_of_scene_id'],
+                        $values['motifs_json'],
+                        $values['setup_payoff_json'],
+                        $values['gpt_brief'],
+                        $values['notes'],
+                        $values['status'],
+                        $cardId,
+                    ]
+                );
+            } else {
+                execute_sql(
+                    'INSERT INTO scene_story_cards
+                     (project_id, draft_id, scene_id, card_version, is_current, scene_type, structural_beat, scene_purpose, pov_character_id, focus_character_id,
+                      opposing_force, dramatic_question, thematic_question, entry_state, exit_state, value_start, value_end, value_shift, inciting_incident,
+                      progressive_complication, crisis_question, climax_choice, resolution, objective, obstacle, stakes, urgency, pressure, emotional_core,
+                      public_witnesses, evidence_object, deadline, song_trigger, song_type, song_function, reprise_of_scene_id, motifs_json, setup_payoff_json,
+                      gpt_brief, notes, status)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    array_values($values)
+                );
+                $cardId = (int)$pdo->lastInsertId();
+            }
+            self::logRevision('scene_story_cards', $cardId, $before ? 'update' : 'create', $before, self::snapshotRecord('scene_story_cards', $cardId), $createdBy, 'sister-story-generations', $batchId);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $cardId;
+    }
+
+    public static function createStoryGeneration(array $data, string $createdBy = 'web-ui'): int
+    {
+        $context = self::storyEngineContext();
+        $project = $context['project'];
+        $draft = $context['draft'];
+        if (!$project || !$draft) {
+            throw new RuntimeException('Story project and current draft are required.');
+        }
+
+        $sceneId = self::optionalPositiveInt($data['generation_scene_id'] ?? $data['scene_id'] ?? null);
+        if ($sceneId !== null && !self::findScene($sceneId)) {
+            throw new RuntimeException('Selected scene was not found.');
+        }
+        $type = self::storyGenerationType((string)($data['generation_type'] ?? 'scene_card'));
+        $brief = trim((string)($data['brief'] ?? ''));
+        if ($brief === '') {
+            throw new RuntimeException('Generation brief is required.');
+        }
+        $title = trim((string)($data['title'] ?? ''));
+        if ($title === '') {
+            $title = self::storyGenerationTypeLabel($type);
+            if ($sceneId !== null) {
+                $scene = self::findScene($sceneId);
+                $title .= ': ' . (string)($scene['title'] ?? 'Scene');
+            }
+        }
+        $status = self::storyGenerationStatus((string)($data['status'] ?? 'ready_for_gpt'));
+        $contextMd = self::buildStoryGenerationContext((int)$project['id'], (int)$draft['id'], $sceneId, $type, $title, $brief);
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            execute_sql(
+                'INSERT INTO story_generations (project_id, draft_id, scene_id, generation_type, title, brief, context_md, output_text, acceptance_notes, status, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)',
+                [(int)$project['id'], (int)$draft['id'], $sceneId, $type, $title, $brief, $contextMd, $status, $createdBy]
+            );
+            $id = (int)$pdo->lastInsertId();
+            $batchId = self::createChangeBatch('Story generation brief', $createdBy, 'sister-story-generations', 'Created a GPT-ready story generation brief.');
+            self::logRevision('story_generations', $id, 'create', null, self::snapshotRecord('story_generations', $id), $createdBy, 'sister-story-generations', $batchId);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $id;
+    }
+
+    public static function updateStoryGeneration(int $generationId, array $data, string $createdBy = 'web-ui', ?string $forcedStatus = null): void
+    {
+        $existing = self::findStoryGeneration($generationId);
+        if (!$existing) {
+            throw new RuntimeException('Story generation was not found.');
+        }
+        $status = self::storyGenerationStatus($forcedStatus ?? (string)($data['status'] ?? $existing['status']));
+        $outputText = trim((string)($data['output_text'] ?? $existing['output_text'] ?? ''));
+        $acceptanceNotes = trim((string)($data['acceptance_notes'] ?? $existing['acceptance_notes'] ?? ''));
+        $before = self::snapshotRecord('story_generations', $generationId);
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            execute_sql(
+                'UPDATE story_generations SET output_text = ?, acceptance_notes = ?, status = ? WHERE id = ?',
+                [$outputText, $acceptanceNotes, $status, $generationId]
+            );
+            $batchId = self::createChangeBatch('Story generation review', $createdBy, 'sister-story-generations', 'Updated a saved story generation draft.');
+            self::logRevision('story_generations', $generationId, 'update', $before, self::snapshotRecord('story_generations', $generationId), $createdBy, 'sister-story-generations', $batchId);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function storyGenerations(?int $sceneId = null, int $limit = 20, bool $includeArchived = false): array
+    {
+        $context = self::storyEngineContext();
+        $draft = $context['draft'];
+        if (!$draft) {
+            return [];
+        }
+        $where = ['sg.draft_id = ?'];
+        $params = [(int)$draft['id']];
+        if ($sceneId !== null && $sceneId > 0) {
+            $where[] = '(sg.scene_id = ? OR sg.scene_id IS NULL)';
+            $params[] = $sceneId;
+        }
+        if (!$includeArchived) {
+            $where[] = 'sg.status <> "archived"';
+        }
+        return rows(
+            'SELECT sg.*, s.title AS scene_title, s.slug AS scene_slug
+             FROM story_generations sg
+             LEFT JOIN scenes s ON s.id = sg.scene_id
+             WHERE ' . implode(' AND ', $where) . '
+             ORDER BY FIELD(sg.status, "ready_for_gpt", "draft_received", "brief", "accepted", "rejected", "archived"), sg.updated_at DESC, sg.id DESC
+             LIMIT ' . (int)$limit,
+            $params
+        );
+    }
+
+    public static function findStoryGeneration(int $generationId): ?array
+    {
+        self::ensureStoryEngineTables();
+        return row(
+            'SELECT sg.*, s.title AS scene_title, s.slug AS scene_slug
+             FROM story_generations sg
+             LEFT JOIN scenes s ON s.id = sg.scene_id
+             WHERE sg.id = ?',
+            [$generationId]
+        );
+    }
+
+    public static function storyScenePacket(int $sceneId, string $mode = 'normal'): array
+    {
+        self::ensureStoryEngineTables();
+        $mode = in_array($mode, ['thin', 'normal', 'deep'], true) ? $mode : 'normal';
+        $context = self::storyEngineContext();
+        $project = $context['project'];
+        $draft = $context['draft'];
+        $scene = self::findScene($sceneId);
+        if (!$project || !$draft || !$scene) {
+            throw new RuntimeException('Story project, draft, and scene are required.');
+        }
+
+        $order = row('SELECT * FROM scene_order_items WHERE draft_id = ? AND scene_id = ? LIMIT 1', [(int)$draft['id'], $sceneId]);
+        $card = self::sceneStoryCard($sceneId);
+        $characters = array_map(fn(array $character): array => [
+            'id' => (int)$character['id'],
+            'slug' => (string)$character['slug'],
+            'name' => (string)$character['name'],
+            'role' => (string)($character['role_label'] ?? ''),
+            'scene_want' => compact_text((string)($character['scene_want'] ?: $character['current_want']), $mode === 'deep' ? 700 : 320),
+            'tactic' => compact_text((string)($character['tactic'] ?? ''), 300),
+            'leverage_notes' => compact_text((string)($character['leverage_notes'] ?? ''), 260),
+            'risk_notes' => compact_text((string)($character['risk_notes'] ?: $character['current_fear']), 320),
+            'current_state' => compact_text((string)($character['scene_current_state'] ?: $character['current_state']), 320),
+            'voice_notes' => compact_text((string)($character['voice_notes'] ?? ''), $mode === 'deep' ? 700 : 320),
+            'do_not_write' => compact_text((string)($character['do_not_write'] ?? ''), 320),
+        ], self::sceneCharacters($sceneId));
+
+        $plan = self::currentExchangePlan($sceneId);
+        $exchangePlan = null;
+        if ($plan) {
+            $fullPlan = self::exchangePlanWithExchanges((int)$plan['id']) ?: $plan + ['exchanges' => []];
+            $exchanges = is_array($fullPlan['exchanges'] ?? null) ? $fullPlan['exchanges'] : [];
+            $exchangePlan = [
+                'id' => (int)$fullPlan['id'],
+                'label' => (string)$fullPlan['label'],
+                'parent_scene_recipe_id' => $fullPlan['parent_scene_recipe_id'] !== null ? (int)$fullPlan['parent_scene_recipe_id'] : null,
+                'parent_scene_recipe_title' => $fullPlan['parent_scene_recipe_title'] ?? null,
+                'status' => (string)$fullPlan['status'],
+                'notes' => compact_text((string)($fullPlan['notes'] ?? ''), 450),
+                'exchanges' => array_map(fn(array $exchange): array => [
+                    'id' => (int)$exchange['id'],
+                    'order' => (int)$exchange['exchange_order'],
+                    'label' => (string)$exchange['label'],
+                    'target_line_count' => $exchange['target_line_count'] !== null ? (int)$exchange['target_line_count'] : null,
+                    'summary' => compact_text((string)($exchange['summary'] ?? ''), 260),
+                    'local_pressure' => compact_text((string)($exchange['local_pressure'] ?? ''), 320),
+                    'entry_state' => compact_text((string)($exchange['entry_state'] ?? ''), 220),
+                    'exit_state' => compact_text((string)($exchange['exit_state'] ?? ''), 220),
+                    'required_pivot' => compact_text((string)($exchange['required_pivot'] ?? ''), 260),
+                    'status' => (string)$exchange['status'],
+                ], $exchanges),
+            ];
+        }
+
+        $continuityLimit = $mode === 'deep' ? 18 : 8;
+        $generations = array_map(fn(array $generation): array => [
+            'id' => (int)$generation['id'],
+            'type' => (string)$generation['generation_type'],
+            'title' => (string)$generation['title'],
+            'status' => (string)$generation['status'],
+            'brief' => compact_text((string)$generation['brief'], 350),
+            'output_text' => $mode === 'deep' ? compact_text((string)($generation['output_text'] ?? ''), 700) : '',
+            'updated_at' => (string)$generation['updated_at'],
+        ], self::storyGenerations($sceneId, $mode === 'deep' ? 10 : 5));
+
+        return [
+            'packet_type' => 'story_scene_packet',
+            'mode' => $mode,
+            'project' => [
+                'id' => (int)$project['id'],
+                'slug' => (string)$project['slug'],
+                'title' => (string)$project['title'],
+                'format' => (string)$project['format'],
+            ],
+            'draft' => [
+                'id' => (int)$draft['id'],
+                'slug' => (string)$draft['slug'],
+                'title' => (string)$draft['title'],
+            ],
+            'scene' => [
+                'id' => (int)$scene['id'],
+                'slug' => (string)$scene['slug'],
+                'title' => (string)$scene['title'],
+                'act_number' => $scene['act_number'] !== null ? (int)$scene['act_number'] : null,
+                'scene_number' => $scene['scene_number'],
+                'location' => $scene['location'],
+                'summary' => compact_text((string)($scene['summary'] ?? ''), $mode === 'deep' ? 1200 : 500),
+                'pressure' => compact_text((string)($scene['pressure'] ?? ''), 600),
+                'song_trigger' => compact_text((string)($scene['song_trigger'] ?? ''), 500),
+                'status' => (string)$scene['status'],
+            ],
+            'order' => $order ? [
+                'id' => (int)$order['id'],
+                'act_number' => (int)$order['act_number'],
+                'section_label' => $order['section_label'],
+                'order_key' => (string)$order['order_key'],
+                'display_scene_number' => $order['display_scene_number'],
+                'status' => (string)$order['status'],
+            ] : null,
+            'story_card' => $card ? self::storyCardPacket($card, $mode) : null,
+            'characters' => $characters,
+            'exchange_plan' => $exchangePlan,
+            'continuity' => [
+                'canon' => array_map(fn(array $item): array => self::canonPacket($item, $mode === 'deep' ? 1000 : 600), self::canonItems($sceneId, array_column($characters, 'name'), $continuityLimit)),
+                'context_items' => array_map(fn(array $item): array => self::contextItemPacket($item, $mode === 'deep' ? 1000 : 600), self::contextItems($sceneId, null, $continuityLimit)),
+            ],
+            'generation_history' => $generations,
+            'action_policy_hint' => 'Use this packet to discuss, plan, revise, or propose scene-card changes. Save with story.scene_card.save only after explicit user approval.',
+        ];
+    }
+
+    public static function storyContinuityPacket(?int $sceneId = null, string $mode = 'normal'): array
+    {
+        self::ensureStoryEngineTables();
+        $mode = in_array($mode, ['thin', 'normal', 'deep'], true) ? $mode : 'normal';
+        $outline = array_map(fn(array $item): array => [
+            'scene_id' => (int)$item['scene_id'],
+            'title' => (string)$item['title'],
+            'act_number' => (int)$item['act_number'],
+            'display_scene_number' => $item['display_scene_number'],
+            'scene_type' => $item['scene_type'],
+            'structural_beat' => $item['structural_beat'],
+            'purpose' => compact_text((string)($item['scene_purpose'] ?: $item['summary']), 220),
+            'dramatic_question' => compact_text((string)($item['dramatic_question'] ?? ''), 180),
+            'value_shift' => (string)($item['value_shift'] ?? ''),
+            'song_type' => $item['song_type'],
+            'status' => (string)($item['card_status'] ?: $item['scene_status']),
+        ], self::storyOutline());
+
+        $targetScene = $sceneId && self::findScene($sceneId) ? self::storyScenePacket($sceneId, $mode === 'thin' ? 'normal' : $mode) : null;
+        $canonLimit = $mode === 'deep' ? 80 : 35;
+        $contextLimit = $mode === 'deep' ? 80 : 35;
+
+        return [
+            'packet_type' => 'story_continuity_packet',
+            'mode' => $mode,
+            'target_scene_id' => $sceneId,
+            'outline' => $outline,
+            'target_scene_packet' => $targetScene,
+            'canon_items' => array_map(
+                fn(array $item): array => self::canonPacket($item, $mode === 'deep' ? 1200 : 700),
+                rows(
+                    'SELECT id, entity_type, entity_id, entity_name, item_key, item_value, status, scene_id, priority, updated_at
+                     FROM canon_items
+                     WHERE status IN ("active","locked","scene_specific","arc_future","experimental","contradiction")
+                     ORDER BY FIELD(status,"locked","active","scene_specific","arc_future","experimental","contradiction"), priority ASC, updated_at DESC
+                     LIMIT ' . (int)$canonLimit
+                )
+            ),
+            'context_items' => array_map(
+                fn(array $item): array => self::contextItemPacket($item, $mode === 'deep' ? 1200 : 700),
+                rows(
+                    'SELECT id, item_type, title, body, status, tags, scene_id, character_id, updated_at
+                     FROM context_items
+                     WHERE status IN ("active","locked","scene_specific","arc_future","experimental","contradiction")
+                     ORDER BY FIELD(status,"locked","active","scene_specific","arc_future","experimental","contradiction"), updated_at DESC
+                     LIMIT ' . (int)$contextLimit
+                )
+            ),
+            'action_policy_hint' => 'Use this for continuity, setup/payoff, contradiction, character-arc, and song-function review. Save new facts with canon.item.save or context.text_blob.save only after explicit status approval.',
+        ];
+    }
+
+    public static function moveStoryScene(int $sceneId, ?int $beforeSceneId, ?int $afterSceneId, ?int $actNumber = null, ?string $sectionLabel = null, string $status = '', string $createdBy = 'web-ui'): array
+    {
+        self::ensureStoryEngineTables();
+        $context = self::storyEngineContext();
+        $draft = $context['draft'];
+        if (!$draft || $sceneId <= 0 || !self::findScene($sceneId)) {
+            throw new RuntimeException('Current draft and scene are required.');
+        }
+        if ($beforeSceneId !== null && !self::findScene($beforeSceneId)) {
+            throw new RuntimeException('before_scene_id was not found.');
+        }
+        if ($afterSceneId !== null && !self::findScene($afterSceneId)) {
+            throw new RuntimeException('after_scene_id was not found.');
+        }
+
+        $draftId = (int)$draft['id'];
+        $current = row('SELECT * FROM scene_order_items WHERE draft_id = ? AND scene_id = ? LIMIT 1', [$draftId, $sceneId]);
+        if (!$current) {
+            self::ensureDefaultStoryEngineRows();
+            $current = row('SELECT * FROM scene_order_items WHERE draft_id = ? AND scene_id = ? LIMIT 1', [$draftId, $sceneId]);
+        }
+        if (!$current) {
+            throw new RuntimeException('Scene order item was not found.');
+        }
+
+        $referenceSceneId = $beforeSceneId ?? $afterSceneId;
+        if ($referenceSceneId !== null && $referenceSceneId === $sceneId) {
+            throw new RuntimeException('A scene cannot be moved before or after itself.');
+        }
+        $reference = $referenceSceneId !== null
+            ? row('SELECT * FROM scene_order_items WHERE draft_id = ? AND scene_id = ? LIMIT 1', [$draftId, $referenceSceneId])
+            : null;
+        if ($referenceSceneId !== null && !$reference) {
+            throw new RuntimeException('Reference scene is not in the current story draft.');
+        }
+        $newActNumber = $reference ? (int)$reference['act_number'] : ($actNumber !== null && $actNumber > 0 ? $actNumber : (int)$current['act_number']);
+        $newSectionLabel = $sectionLabel !== null && trim($sectionLabel) !== '' ? trim($sectionLabel) : (string)($reference['section_label'] ?? $current['section_label'] ?? ('Act ' . $newActNumber));
+        $newStatus = $status !== '' ? self::storyOrderStatus($status) : (string)$current['status'];
+        $newIsActive = $newStatus === 'cut' ? 0 : 1;
+
+        $siblings = rows(
+            'SELECT id, scene_id, order_key
+             FROM scene_order_items
+             WHERE draft_id = ? AND act_number = ? AND is_active = 1 AND scene_id <> ?
+             ORDER BY order_key ASC, id ASC',
+            [$draftId, $newActNumber, $sceneId]
+        );
+        $insertIndex = count($siblings);
+        if ($beforeSceneId !== null) {
+            foreach ($siblings as $index => $sibling) {
+                if ((int)$sibling['scene_id'] === $beforeSceneId) {
+                    $insertIndex = $index;
+                    break;
+                }
+            }
+        } elseif ($afterSceneId !== null) {
+            foreach ($siblings as $index => $sibling) {
+                if ((int)$sibling['scene_id'] === $afterSceneId) {
+                    $insertIndex = $index + 1;
+                    break;
+                }
+            }
+        }
+
+        $previousKey = $insertIndex > 0 ? (string)$siblings[$insertIndex - 1]['order_key'] : null;
+        $nextKey = $insertIndex < count($siblings) ? (string)$siblings[$insertIndex]['order_key'] : null;
+        $keyPlan = self::storyOrderKeyBetween($previousKey, $nextKey, $insertIndex + 1);
+        $newOrderKey = (string)$keyPlan['key'];
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $batchId = self::createChangeBatch('Story scene move', $createdBy, 'gpt-v2-story', 'Moved a scene in the story draft order.');
+            $affectedIds = [(int)$current['id']];
+            if (!empty($keyPlan['rebalance'])) {
+                array_splice($siblings, $insertIndex, 0, [[
+                    'id' => (int)$current['id'],
+                    'scene_id' => $sceneId,
+                    'order_key' => (string)$current['order_key'],
+                ]]);
+                $affectedIds = array_values(array_unique(array_map(fn(array $sibling): int => (int)$sibling['id'], $siblings)));
+            }
+
+            $beforeById = [];
+            foreach ($affectedIds as $affectedId) {
+                $beforeById[$affectedId] = self::snapshotRecord('scene_order_items', $affectedId);
+            }
+
+            if (!empty($keyPlan['rebalance'])) {
+                $orderStmt = $pdo->prepare('UPDATE scene_order_items SET order_key = ? WHERE id = ?');
+                $moveStmt = $pdo->prepare('UPDATE scene_order_items SET act_number = ?, section_label = ?, order_key = ?, status = ?, is_active = ? WHERE id = ?');
+                foreach ($siblings as $index => $sibling) {
+                    $nextOrderKey = self::storyOrderKey($index + 1);
+                    if ((int)$sibling['id'] === (int)$current['id']) {
+                        $moveStmt->execute([$newActNumber, $newSectionLabel, $nextOrderKey, $newStatus, $newIsActive, (int)$sibling['id']]);
+                    } else {
+                        $orderStmt->execute([$nextOrderKey, (int)$sibling['id']]);
+                    }
+                }
+            } else {
+                $stmt = $pdo->prepare('UPDATE scene_order_items SET act_number = ?, section_label = ?, order_key = ?, status = ?, is_active = ? WHERE id = ?');
+                $stmt->execute([$newActNumber, $newSectionLabel, $newOrderKey, $newStatus, $newIsActive, (int)$current['id']]);
+            }
+
+            foreach ($affectedIds as $affectedId) {
+                $after = self::snapshotRecord('scene_order_items', $affectedId);
+                if ($beforeById[$affectedId] && $after && $beforeById[$affectedId] != $after) {
+                    self::logRevision('scene_order_items', $affectedId, 'update', $beforeById[$affectedId], $after, $createdBy, 'gpt-v2-story-move', $batchId, 'Scene order changed in current story draft.');
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return [
+            'scene_id' => $sceneId,
+            'act_number' => $newActNumber,
+            'section_label' => $newSectionLabel,
+            'status' => $newStatus,
+            'is_active' => (bool)$newIsActive,
+            'outline' => self::storyOutline(),
+        ];
+    }
+
+    private static function ensureDefaultStoryEngineRows(): array
+    {
+        $project = row('SELECT * FROM story_projects WHERE status = "active" ORDER BY id ASC LIMIT 1');
+        if (!$project) {
+            $title = setting('site_name', 'NBB Dialogue Studio') ?: 'NBB Dialogue Studio';
+            $slug = slugify($title);
+            execute_sql(
+                'INSERT INTO story_projects (slug, title, format, status) VALUES (?, ?, "musical", "active")',
+                [$slug, $title]
+            );
+            $project = row('SELECT * FROM story_projects WHERE id = ?', [(int)db()->lastInsertId()]);
+        }
+        if (!$project) {
+            throw new RuntimeException('Could not create the default story project.');
+        }
+
+        $projectId = (int)$project['id'];
+        $draft = row(
+            'SELECT * FROM story_drafts WHERE project_id = ? AND is_current = 1 AND status = "active" ORDER BY id DESC LIMIT 1',
+            [$projectId]
+        );
+        if (!$draft) {
+            execute_sql(
+                'INSERT INTO story_drafts (project_id, slug, title, description, draft_kind, is_current, status) VALUES (?, "current", "Current Draft", ?, "main", 1, "active")',
+                [$projectId, 'Default working draft created for the sister-site story generation workflow.']
+            );
+            $draftId = (int)db()->lastInsertId();
+            execute_sql('UPDATE story_drafts SET is_current = 0 WHERE project_id = ? AND id <> ?', [$projectId, $draftId]);
+            execute_sql('UPDATE story_projects SET default_draft_id = ? WHERE id = ?', [$draftId, $projectId]);
+            $draft = row('SELECT * FROM story_drafts WHERE id = ?', [$draftId]);
+        } elseif ((int)($project['default_draft_id'] ?? 0) !== (int)$draft['id']) {
+            execute_sql('UPDATE story_projects SET default_draft_id = ? WHERE id = ?', [(int)$draft['id'], $projectId]);
+        }
+        if (!$draft) {
+            throw new RuntimeException('Could not create the current story draft.');
+        }
+
+        $position = 1;
+        foreach (self::getAllScenes() as $scene) {
+            $sceneId = (int)$scene['id'];
+            if (!row('SELECT id FROM scene_order_items WHERE draft_id = ? AND scene_id = ? LIMIT 1', [(int)$draft['id'], $sceneId])) {
+                $actNumber = (int)($scene['act_number'] ?? 0);
+                if ($actNumber <= 0) {
+                    $actNumber = 1;
+                }
+                execute_sql(
+                    'INSERT INTO scene_order_items (project_id, draft_id, scene_id, act_number, section_label, order_key, display_scene_number, is_active, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)',
+                    [
+                        $projectId,
+                        (int)$draft['id'],
+                        $sceneId,
+                        $actNumber,
+                        'Act ' . $actNumber,
+                        self::storyOrderKey($position),
+                        $scene['scene_number'] !== null ? (string)$scene['scene_number'] : (string)$position,
+                        self::storyOrderStatus((string)$scene['status']),
+                    ]
+                );
+            }
+            if (!row('SELECT id FROM scene_story_cards WHERE draft_id = ? AND scene_id = ? LIMIT 1', [(int)$draft['id'], $sceneId])) {
+                $seedData = [
+                    'scene_type' => trim((string)($scene['song_trigger'] ?? '')) !== '' ? 'book_to_song' : 'book',
+                    'scene_purpose' => $scene['summary'] ?? '',
+                    'pressure' => $scene['pressure'] ?? '',
+                    'emotional_core' => $scene['emotional_core'] ?? '',
+                    'public_witnesses' => $scene['public_witnesses'] ?? '',
+                    'evidence_object' => $scene['evidence_object'] ?? '',
+                    'deadline' => $scene['deadline'] ?? '',
+                    'exit_state' => $scene['exit_state'] ?? '',
+                    'song_trigger' => $scene['song_trigger'] ?? '',
+                    'status' => self::storyCardStatusFromScene((string)$scene['status']),
+                ];
+                $values = self::sceneStoryCardValues($projectId, (int)$draft['id'], $sceneId, $seedData, null);
+                execute_sql(
+                    'INSERT INTO scene_story_cards
+                     (project_id, draft_id, scene_id, card_version, is_current, scene_type, structural_beat, scene_purpose, pov_character_id, focus_character_id,
+                      opposing_force, dramatic_question, thematic_question, entry_state, exit_state, value_start, value_end, value_shift, inciting_incident,
+                      progressive_complication, crisis_question, climax_choice, resolution, objective, obstacle, stakes, urgency, pressure, emotional_core,
+                      public_witnesses, evidence_object, deadline, song_trigger, song_type, song_function, reprise_of_scene_id, motifs_json, setup_payoff_json,
+                      gpt_brief, notes, status)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    array_values($values)
+                );
+            }
+            $position++;
+        }
+
+        return ['project' => $project, 'draft' => $draft];
+    }
+
+    private static function sceneStoryCardValues(int $projectId, int $draftId, int $sceneId, array $data, ?array $existing): array
+    {
+        return [
+            'project_id' => $projectId,
+            'draft_id' => $draftId,
+            'scene_id' => $sceneId,
+            'card_version' => max(1, (int)($existing['card_version'] ?? 0) + 1),
+            'is_current' => 1,
+            'scene_type' => self::storySceneType((string)($data['scene_type'] ?? $existing['scene_type'] ?? 'book')),
+            'structural_beat' => self::nullableTrim($data['structural_beat'] ?? $existing['structural_beat'] ?? null),
+            'scene_purpose' => self::nullableTrim($data['scene_purpose'] ?? $existing['scene_purpose'] ?? null),
+            'pov_character_id' => self::optionalPositiveInt($data['pov_character_id'] ?? $existing['pov_character_id'] ?? null),
+            'focus_character_id' => self::optionalPositiveInt($data['focus_character_id'] ?? $existing['focus_character_id'] ?? null),
+            'opposing_force' => self::nullableTrim($data['opposing_force'] ?? $existing['opposing_force'] ?? null),
+            'dramatic_question' => self::nullableTrim($data['dramatic_question'] ?? $existing['dramatic_question'] ?? null),
+            'thematic_question' => self::nullableTrim($data['thematic_question'] ?? $existing['thematic_question'] ?? null),
+            'entry_state' => self::nullableTrim($data['entry_state'] ?? $existing['entry_state'] ?? null),
+            'exit_state' => self::nullableTrim($data['exit_state'] ?? $existing['exit_state'] ?? null),
+            'value_start' => self::nullableTrim($data['value_start'] ?? $existing['value_start'] ?? null),
+            'value_end' => self::nullableTrim($data['value_end'] ?? $existing['value_end'] ?? null),
+            'value_shift' => self::nullableTrim($data['value_shift'] ?? $existing['value_shift'] ?? null),
+            'inciting_incident' => self::nullableTrim($data['inciting_incident'] ?? $existing['inciting_incident'] ?? null),
+            'progressive_complication' => self::nullableTrim($data['progressive_complication'] ?? $existing['progressive_complication'] ?? null),
+            'crisis_question' => self::nullableTrim($data['crisis_question'] ?? $existing['crisis_question'] ?? null),
+            'climax_choice' => self::nullableTrim($data['climax_choice'] ?? $existing['climax_choice'] ?? null),
+            'resolution' => self::nullableTrim($data['resolution'] ?? $existing['resolution'] ?? null),
+            'objective' => self::nullableTrim($data['objective'] ?? $existing['objective'] ?? null),
+            'obstacle' => self::nullableTrim($data['obstacle'] ?? $existing['obstacle'] ?? null),
+            'stakes' => self::nullableTrim($data['stakes'] ?? $existing['stakes'] ?? null),
+            'urgency' => self::nullableTrim($data['urgency'] ?? $existing['urgency'] ?? null),
+            'pressure' => self::nullableTrim($data['pressure'] ?? $existing['pressure'] ?? null),
+            'emotional_core' => self::nullableTrim($data['emotional_core'] ?? $existing['emotional_core'] ?? null),
+            'public_witnesses' => self::nullableTrim($data['public_witnesses'] ?? $existing['public_witnesses'] ?? null),
+            'evidence_object' => self::nullableTrim($data['evidence_object'] ?? $existing['evidence_object'] ?? null),
+            'deadline' => self::nullableTrim($data['deadline'] ?? $existing['deadline'] ?? null),
+            'song_trigger' => self::nullableTrim($data['song_trigger'] ?? $existing['song_trigger'] ?? null),
+            'song_type' => self::nullableTrim($data['song_type'] ?? $existing['song_type'] ?? null),
+            'song_function' => self::nullableTrim($data['song_function'] ?? $existing['song_function'] ?? null),
+            'reprise_of_scene_id' => self::optionalPositiveInt($data['reprise_of_scene_id'] ?? $existing['reprise_of_scene_id'] ?? null),
+            'motifs_json' => self::jsonField($data['motifs_json'] ?? $existing['motifs_json'] ?? null),
+            'setup_payoff_json' => self::jsonField($data['setup_payoff_json'] ?? $existing['setup_payoff_json'] ?? null),
+            'gpt_brief' => self::nullableTrim($data['gpt_brief'] ?? $existing['gpt_brief'] ?? null),
+            'notes' => self::nullableTrim($data['notes'] ?? $existing['notes'] ?? null),
+            'status' => self::storyCardStatus((string)($data['status'] ?? $existing['status'] ?? 'planned')),
+        ];
+    }
+
+    private static function storyCardPacket(array $card, string $mode = 'normal'): array
+    {
+        $limit = $mode === 'deep' ? 1000 : 450;
+        return [
+            'id' => (int)$card['id'],
+            'scene_id' => (int)$card['scene_id'],
+            'card_version' => (int)$card['card_version'],
+            'scene_type' => (string)$card['scene_type'],
+            'structural_beat' => $card['structural_beat'],
+            'scene_purpose' => compact_text((string)($card['scene_purpose'] ?? ''), $limit),
+            'opposing_force' => compact_text((string)($card['opposing_force'] ?? ''), 450),
+            'dramatic_question' => compact_text((string)($card['dramatic_question'] ?? ''), 450),
+            'thematic_question' => compact_text((string)($card['thematic_question'] ?? ''), 450),
+            'entry_state' => compact_text((string)($card['entry_state'] ?? ''), 380),
+            'exit_state' => compact_text((string)($card['exit_state'] ?? ''), 380),
+            'value_start' => $card['value_start'],
+            'value_end' => $card['value_end'],
+            'value_shift' => $card['value_shift'],
+            'inciting_incident' => compact_text((string)($card['inciting_incident'] ?? ''), 450),
+            'progressive_complication' => compact_text((string)($card['progressive_complication'] ?? ''), 450),
+            'crisis_question' => compact_text((string)($card['crisis_question'] ?? ''), 450),
+            'climax_choice' => compact_text((string)($card['climax_choice'] ?? ''), 450),
+            'resolution' => compact_text((string)($card['resolution'] ?? ''), 450),
+            'objective' => compact_text((string)($card['objective'] ?? ''), 450),
+            'obstacle' => compact_text((string)($card['obstacle'] ?? ''), 450),
+            'stakes' => compact_text((string)($card['stakes'] ?? ''), 450),
+            'urgency' => compact_text((string)($card['urgency'] ?? ''), 300),
+            'pressure' => compact_text((string)($card['pressure'] ?? ''), $limit),
+            'emotional_core' => compact_text((string)($card['emotional_core'] ?? ''), 450),
+            'public_witnesses' => compact_text((string)($card['public_witnesses'] ?? ''), 350),
+            'evidence_object' => $card['evidence_object'],
+            'deadline' => $card['deadline'],
+            'song_trigger' => compact_text((string)($card['song_trigger'] ?? ''), 450),
+            'song_type' => $card['song_type'],
+            'song_function' => compact_text((string)($card['song_function'] ?? ''), 450),
+            'motifs' => json_decode((string)($card['motifs_json'] ?? ''), true) ?: [],
+            'setup_payoff' => json_decode((string)($card['setup_payoff_json'] ?? ''), true) ?: [],
+            'gpt_brief' => compact_text((string)($card['gpt_brief'] ?? ''), $limit),
+            'notes' => compact_text((string)($card['notes'] ?? ''), $mode === 'deep' ? 900 : 450),
+            'status' => (string)$card['status'],
+        ];
+    }
+
+    private static function canonPacket(array $item, int $limit): array
+    {
+        return [
+            'id' => (int)$item['id'],
+            'entity_type' => (string)$item['entity_type'],
+            'entity_id' => isset($item['entity_id']) && $item['entity_id'] !== null ? (int)$item['entity_id'] : null,
+            'entity_name' => (string)($item['entity_name'] ?? ''),
+            'key' => (string)($item['item_key'] ?? ''),
+            'value' => compact_text((string)($item['item_value'] ?? ''), $limit),
+            'status' => (string)$item['status'],
+            'scene_id' => isset($item['scene_id']) && $item['scene_id'] !== null ? (int)$item['scene_id'] : null,
+            'priority' => isset($item['priority']) ? (int)$item['priority'] : null,
+            'updated_at' => (string)($item['updated_at'] ?? ''),
+        ];
+    }
+
+    private static function contextItemPacket(array $item, int $limit): array
+    {
+        return [
+            'id' => (int)$item['id'],
+            'type' => (string)($item['item_type'] ?? ''),
+            'title' => (string)($item['title'] ?? ''),
+            'body' => compact_text((string)($item['body'] ?? ''), $limit),
+            'status' => (string)$item['status'],
+            'tags' => (string)($item['tags'] ?? ''),
+            'scene_id' => isset($item['scene_id']) && $item['scene_id'] !== null ? (int)$item['scene_id'] : null,
+            'character_id' => isset($item['character_id']) && $item['character_id'] !== null ? (int)$item['character_id'] : null,
+            'updated_at' => (string)($item['updated_at'] ?? ''),
+        ];
+    }
+
+    private static function buildStoryGenerationContext(int $projectId, int $draftId, ?int $sceneId, string $type, string $title, string $brief): string
+    {
+        $project = row('SELECT * FROM story_projects WHERE id = ?', [$projectId]);
+        $draft = row('SELECT * FROM story_drafts WHERE id = ?', [$draftId]);
+        $lines = [
+            '# Story generation request',
+            '',
+            '- Project: ' . (string)($project['title'] ?? 'Story project'),
+            '- Draft: ' . (string)($draft['title'] ?? 'Current draft'),
+            '- Request type: ' . self::storyGenerationTypeLabel($type),
+            '- Request title: ' . $title,
+            '',
+            '## Writer brief',
+            compact_text($brief, 1800),
+        ];
+
+        $outline = self::storyOutline();
+        if ($outline) {
+            $lines[] = '';
+            $lines[] = '## Current outline';
+            foreach (array_slice($outline, 0, 30) as $item) {
+                $label = 'Act ' . (string)$item['act_number'] . ', ' . (string)($item['display_scene_number'] ?: $item['scene_number'] ?: $item['id']);
+                $summary = compact_text((string)($item['scene_purpose'] ?: $item['summary'] ?: $item['pressure']), 180);
+                $lines[] = '- ' . $label . ': ' . (string)$item['title'] . ($summary !== '' ? ' - ' . $summary : '');
+            }
+        }
+
+        if ($sceneId !== null) {
+            $scene = self::findScene($sceneId);
+            $card = self::sceneStoryCard($sceneId);
+            $lines[] = '';
+            $lines[] = '## Target scene';
+            if ($scene) {
+                self::appendMarkdownField($lines, 'Scene', (string)$scene['title'] . ' (' . (string)$scene['slug'] . ')');
+                self::appendMarkdownField($lines, 'Location', $scene['location'] ?? null);
+                self::appendMarkdownField($lines, 'Legacy summary', $scene['summary'] ?? null);
+                self::appendMarkdownField($lines, 'Legacy pressure', $scene['pressure'] ?? null);
+                self::appendMarkdownField($lines, 'Legacy song trigger', $scene['song_trigger'] ?? null);
+            }
+            if ($card) {
+                $lines[] = '';
+                $lines[] = '## Scene story card';
+                foreach ([
+                    'Scene type' => 'scene_type',
+                    'Structural beat' => 'structural_beat',
+                    'Purpose' => 'scene_purpose',
+                    'Dramatic question' => 'dramatic_question',
+                    'Thematic question' => 'thematic_question',
+                    'Opposing force' => 'opposing_force',
+                    'Objective' => 'objective',
+                    'Obstacle' => 'obstacle',
+                    'Stakes' => 'stakes',
+                    'Urgency' => 'urgency',
+                    'Entry state' => 'entry_state',
+                    'Exit state' => 'exit_state',
+                    'Value shift' => 'value_shift',
+                    'Inciting incident' => 'inciting_incident',
+                    'Progressive complication' => 'progressive_complication',
+                    'Crisis question' => 'crisis_question',
+                    'Climax choice' => 'climax_choice',
+                    'Resolution' => 'resolution',
+                    'Song type' => 'song_type',
+                    'Song function' => 'song_function',
+                    'GPT brief' => 'gpt_brief',
+                ] as $label => $key) {
+                    self::appendMarkdownField($lines, $label, $card[$key] ?? null);
+                }
+            }
+
+            $characters = self::sceneCharacters($sceneId);
+            if ($characters) {
+                $lines[] = '';
+                $lines[] = '## Characters in scene';
+                foreach ($characters as $character) {
+                    $parts = array_filter([
+                        (string)$character['name'],
+                        $character['role_label'] ? 'role: ' . (string)$character['role_label'] : '',
+                        $character['scene_want'] ? 'want: ' . compact_text((string)$character['scene_want'], 180) : '',
+                        $character['tactic'] ? 'tactic: ' . compact_text((string)$character['tactic'], 180) : '',
+                        $character['scene_current_state'] ? 'state: ' . compact_text((string)$character['scene_current_state'], 180) : '',
+                    ]);
+                    $lines[] = '- ' . implode('; ', $parts);
+                }
+            }
+
+            $dialogue = self::latestDialogueLines($sceneId, 12);
+            if ($dialogue) {
+                $lines[] = '';
+                $lines[] = '## Current dialogue sample';
+                foreach ($dialogue['lines'] as $line) {
+                    $locked = !empty($line['is_locked']) ? ' [locked]' : '';
+                    $lines[] = '- ' . (string)$line['speaker'] . $locked . ': ' . compact_text((string)$line['body'], 220);
+                }
+            }
+        }
+
+        $lines[] = '';
+        $lines[] = '## Response contract';
+        $lines[] = '- Generate in chat first. Do not claim anything is saved.';
+        $lines[] = '- Preserve locked facts and locked lines.';
+        $lines[] = '- Return clear sections for story effect, scene/card changes, character impact, song impact, continuity risks, and a compact draft or patch.';
+        $lines[] = '- If the request needs a database save, propose exact fields for the writer to review.';
+
+        return implode("\n", $lines);
+    }
+
+    private static function appendMarkdownField(array &$lines, string $label, ?string $value): void
+    {
+        $value = compact_text($value, 700);
+        if ($value !== '') {
+            $lines[] = '- ' . $label . ': ' . $value;
+        }
+    }
+
+    private static function storyOrderKey(int $position): string
+    {
+        return str_pad((string)($position * 1000), 8, '0', STR_PAD_LEFT);
+    }
+
+    private static function storyOrderKeyBetween(?string $previousKey, ?string $nextKey, int $fallbackPosition): array
+    {
+        $previous = $previousKey !== null && is_numeric($previousKey) ? (int)$previousKey : null;
+        $next = $nextKey !== null && is_numeric($nextKey) ? (int)$nextKey : null;
+
+        if ($previous === null && $next === null) {
+            return ['key' => self::storyOrderKey($fallbackPosition), 'rebalance' => false];
+        }
+        if ($previous === null && $next !== null) {
+            if ($next > 1) {
+                return ['key' => str_pad((string)max(1, intdiv($next, 2)), 8, '0', STR_PAD_LEFT), 'rebalance' => false];
+            }
+            return ['key' => self::storyOrderKey($fallbackPosition), 'rebalance' => true];
+        }
+        if ($previous !== null && $next === null) {
+            return ['key' => str_pad((string)($previous + 1000), 8, '0', STR_PAD_LEFT), 'rebalance' => false];
+        }
+        if ($previous !== null && $next !== null && $next - $previous > 1) {
+            return ['key' => str_pad((string)($previous + intdiv($next - $previous, 2)), 8, '0', STR_PAD_LEFT), 'rebalance' => false];
+        }
+
+        return ['key' => self::storyOrderKey($fallbackPosition), 'rebalance' => true];
+    }
+
+    private static function storyOrderStatus(string $status): string
+    {
+        return match ($status) {
+            'planned' => 'planned',
+            'drafting' => 'drafting',
+            'locked' => 'locked',
+            'cut' => 'cut',
+            'deprecated' => 'cut',
+            'active' => 'drafting',
+            default => 'planned',
+        };
+    }
+
+    private static function storyCardStatusFromScene(string $status): string
+    {
+        return match ($status) {
+            'locked' => 'locked',
+            'deprecated' => 'cut',
+            'experimental' => 'seed',
+            default => 'planned',
+        };
+    }
+
+    private static function storySceneType(string $type): string
+    {
+        $allowed = ['book', 'song', 'book_to_song', 'song_to_book', 'transition', 'reprise', 'finale'];
+        return in_array($type, $allowed, true) ? $type : 'book';
+    }
+
+    private static function storyCardStatus(string $status): string
+    {
+        return match ($status) {
+            'seed', 'planned', 'drafting', 'review', 'locked', 'cut' => $status,
+            'active' => 'drafting',
+            'deprecated' => 'cut',
+            default => 'planned',
+        };
+    }
+
+    private static function storyGenerationType(string $type): string
+    {
+        $allowed = ['outline', 'scene_card', 'exchange_plan', 'dialogue_pass', 'song_moment', 'rewrite', 'continuity_review', 'character_arc'];
+        return in_array($type, $allowed, true) ? $type : 'scene_card';
+    }
+
+    private static function storyGenerationTypeLabel(string $type): string
+    {
+        return [
+            'outline' => 'Outline generation',
+            'scene_card' => 'Scene card generation',
+            'exchange_plan' => 'Exchange plan generation',
+            'dialogue_pass' => 'Dialogue pass',
+            'song_moment' => 'Song moment',
+            'rewrite' => 'Rewrite',
+            'continuity_review' => 'Continuity review',
+            'character_arc' => 'Character arc',
+        ][$type] ?? 'Story generation';
+    }
+
+    private static function storyGenerationStatus(string $status): string
+    {
+        $allowed = ['brief', 'ready_for_gpt', 'draft_received', 'accepted', 'rejected', 'archived'];
+        return in_array($status, $allowed, true) ? $status : 'ready_for_gpt';
+    }
+
+    private static function nullableTrim(mixed $value): ?string
+    {
+        $text = trim((string)$value);
+        return $text !== '' ? $text : null;
+    }
+
+    private static function optionalPositiveInt(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $int = (int)$value;
+        return $int > 0 ? $int : null;
     }
 
     private static function seedDefaultExchangeRecipeTemplates(): void
@@ -1951,12 +3096,12 @@ final class Repository
             if ($line === '') {
                 continue;
             }
-            if (preg_match('/^([A-Z][A-Z0-9 .\'\-]{1,60})\s*:\s*(.+)$/u', $line, $m)) {
+            if (preg_match('/^([A-Z][A-Z0-9 .\'\-]{1,60})\s*:\s*(.+)$/iu', $line, $m)) {
                 $currentSpeaker = trim($m[1]);
                 $parsed[] = ['speaker' => ucwords(strtolower($currentSpeaker)), 'line' => trim($m[2])];
                 continue;
             }
-            if (preg_match('/^([A-Z][A-Z0-9 .\'\-]{1,60})$/u', $line, $m)) {
+            if (preg_match('/^([A-Z][A-Z0-9 .\'\-]{1,60})$/iu', $line, $m)) {
                 $currentSpeaker = trim($m[1]);
                 continue;
             }

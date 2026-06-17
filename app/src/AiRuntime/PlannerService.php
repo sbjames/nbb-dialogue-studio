@@ -12,6 +12,7 @@ final class PlannerService
         if ($userRequest === '') {
             throw new RuntimeError('MISSING_USER_REQUEST', 'user_request is required.', true, 422);
         }
+        $conversationSummary = trim((string)($payload['conversation_summary'] ?? ''));
 
         $knownSelectors = $payload['known_selectors'] ?? [];
         if (!is_array($knownSelectors)) {
@@ -20,8 +21,9 @@ final class PlannerService
 
         $moduleRepository = new ModuleRepository();
         $rules = $moduleRepository->activeIntentRules($gptKey);
-        $selected = $this->selectIntent($userRequest, $rules);
-        $selectors = $this->extractSelectors($userRequest, $knownSelectors);
+        $selected = $this->selectIntent($userRequest, $rules, $conversationSummary, $knownSelectors);
+        $selectorText = trim($userRequest . "\n" . $conversationSummary);
+        $selectors = $this->extractSelectors($selectorText, $knownSelectors);
 
         if (!$selected) {
             $data = [
@@ -43,6 +45,9 @@ final class PlannerService
         if ($selected['intent_key'] === 'dialogue.generate' && empty($selectors['scene_id'])) {
             $missing[] = 'scene_id';
         }
+        if (in_array($selected['intent_key'], ['story.scene.plan', 'story.scene.move'], true) && empty($selectors['scene_id'])) {
+            $missing[] = 'scene_id';
+        }
 
         $nextAction = 'answer';
         $notes = 'Use only the returned runtime guidance.';
@@ -54,6 +59,8 @@ final class PlannerService
                 $notes = 'Fetch the context pack and summarize the returned dialogue writing rules. No scene selector is required for this rules-only request.';
             } elseif ($selected['intent_key'] === 'exchange.dialogue.preview_recipes') {
                 $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange and available exchange recipes. Generate previews in chat only; do not save.';
+            } elseif (str_starts_with((string)$selected['intent_key'], 'story.')) {
+                $notes = 'Fetch the story planning context, then use the default story operation when live story data is needed. Generate analysis or proposed patches in chat first; save only after explicit approval.';
             } elseif ($selected['default_operation_key'] !== null) {
                 $notes = 'Fetch the context pack, then use the default operation if the user is asking for live site data. Do not fetch broad canon.';
             } else {
@@ -61,7 +68,13 @@ final class PlannerService
             }
         } elseif ($selected['default_operation_key'] !== null) {
             $nextAction = 'executeOperation';
-            $notes = 'Use executeOperation only after required payload fields and confirmation policy are satisfied.';
+            if ($selected['intent_key'] === 'exchange.dialogue.read') {
+                $notes = 'Call executeOperation with exchange.dialogue.current_scene. No context pack is needed for this read-only exchange dialogue request.';
+            } elseif ($selected['intent_key'] === 'story.outline') {
+                $notes = 'Call executeOperation with story.outline.get. No context pack is needed for this read-only outline request.';
+            } else {
+                $notes = 'Use executeOperation only after required payload fields and confirmation policy are satisfied.';
+            }
         }
 
         $data = [
@@ -85,9 +98,13 @@ final class PlannerService
         return $data;
     }
 
-    private function selectIntent(string $userRequest, array $rules): ?array
+    private function selectIntent(string $userRequest, array $rules, string $conversationSummary = '', array $knownSelectors = []): ?array
     {
         $text = strtolower($userRequest);
+        $selectorText = json_encode($knownSelectors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
+        $contextText = strtolower(trim($userRequest . "\n" . $conversationSummary . "\n" . $selectorText));
+        $saveVerb = preg_match('/\b(save|store|commit|update|persist|write)\b/', $text)
+            || preg_match('/\b(to|in|into)\s+(the\s+)?(db|database)\b/', $text);
         $candidates = [];
         foreach ($rules as $rule) {
             $score = 0;
@@ -105,6 +122,55 @@ final class PlannerService
                     $score += 35;
                 }
             }
+            if ($rule['intent_key'] === 'story.outline') {
+                if (preg_match('/\b(story outline|outline|story map|scene order|act structure|whole story|whole play)\b/', $text)) {
+                    $score += 80;
+                }
+                if (preg_match('/\b(show|get|pull|list|return|fetch|inspect|diagnose|plan)\b.*\b(scenes?|outline|acts?)\b/', $text)) {
+                    $score += 75;
+                }
+                if (preg_match('/\b(scenes?|acts?)\b.*\b(order|structure|map|outline)\b/', $text)) {
+                    $score += 60;
+                }
+            }
+            if ($rule['intent_key'] === 'story.scene.plan') {
+                if (preg_match('/\b(scene card|story card|scene engine|story engine|dramatic question|thematic question|value shift|inciting incident|crisis question|climax choice|scene purpose|song function|song trigger)\b/', $text)) {
+                    $score += 85;
+                }
+                if (preg_match('/\b(pull|open|get|inspect|plan|define|revise|update|edit|chat about|talk about)\b.*\bscene\b/', $text) && !preg_match('/\b(dialogue|dialog|lines|script)\b/', $text)) {
+                    $score += 75;
+                }
+                if ($saveVerb && preg_match('/\b(scene[- ]?card|story[- ]?card|scene engine|story engine|scene purpose|dramatic question|thematic question|value shift|inciting incident|crisis question|climax choice|song function|song trigger)\b/', $contextText)) {
+                    $score += 100;
+                }
+                if ($saveVerb && preg_match('/story\.scene_card\.save|approved_operation_key["\']?\s*:\s*["\']story\.scene_card\.save/', $contextText)) {
+                    $score += 110;
+                }
+            }
+            if ($rule['intent_key'] === 'story.scene.move') {
+                if (preg_match('/\b(move|reorder|place|put|shift|cut|restore)\b.*\bscene\b/', $text)) {
+                    $score += 90;
+                }
+                if (preg_match('/\b(before|after|act\s+\d+|scene order)\b.*\bscene\b/', $text)) {
+                    $score += 65;
+                }
+            }
+            if ($rule['intent_key'] === 'story.continuity.review') {
+                if (preg_match('/\b(story continuity|setup\/payoff|setup payoff|payoff|contradiction|character arc|motif|callback|act logic|song function|continuity review)\b/', $text)) {
+                    $score += 90;
+                }
+                if (preg_match('/\b(across|between|whole story|outline)\b.*\b(continuity|arc|motif|callback|payoff|song)\b/', $text)) {
+                    $score += 75;
+                }
+            }
+            if ($rule['intent_key'] === 'story.generation.manage') {
+                if (preg_match('/\b(story generation|generation brief|story draft|scene-card draft|saved generations?|generation queue)\b/', $text)) {
+                    $score += 85;
+                }
+                if (preg_match('/\b(save|store|accept|reject|archive|list|review)\b.*\b(generation|brief|story draft)\b/', $text)) {
+                    $score += 80;
+                }
+            }
             if ($rule['intent_key'] === 'dialogue.rules.read') {
                 if (preg_match('/\b(writing|dialogue|dialog|dialogue-generation|dialogue generation)\b.*\b(rules?|instructions?|guidance|style)\b/', $text)) {
                     $score += 85;
@@ -117,11 +183,14 @@ final class PlannerService
                 }
             }
             if ($rule['intent_key'] === 'dialogue.save') {
-                if (preg_match('/\b(save|store|commit|canonise|canonize|keep|update)\b/', $text)) {
-                    $score += 45;
+                if (preg_match('/\b(save|store|commit|canonise|canonize|keep|update)\b/', $text) && preg_match('/\b(dialogue|dialog|lines|script)\b/', $contextText)) {
+                    $score += 70;
                 }
-                if (preg_match('/\b(dialogue|dialog|draft|scene|lines|script)\b/', $text)) {
+                if (preg_match('/\b(dialogue|dialog|lines|script)\b/', $text)) {
                     $score += 25;
+                }
+                if ($saveVerb && preg_match('/dialogue\.save|approved_operation_key["\']?\s*:\s*["\']dialogue\.save/', $contextText)) {
+                    $score += 90;
                 }
             }
             if ($rule['intent_key'] === 'recipe.lens') {
@@ -169,11 +238,14 @@ final class PlannerService
                 }
             }
             if ($rule['intent_key'] === 'exchange.dialogue.read') {
-                if (preg_match('/\b(get|show|list|return|fetch|pull|extract)\b.*\b(dialogue|dialog|lines)\b.*\bexchanges?\b/', $text)) {
-                    $score += 80;
+                if (preg_match('/\b(get|show|list|return|fetch|pull|extract|give)\b.*\b(dialogue|dialog|lines)\b.*\bexchanges?\b/', $text)) {
+                    $score += 90;
                 }
                 if (preg_match('/\bexchanges?\b.*\b(dialogue|dialog|lines)\b/', $text)) {
-                    $score += 70;
+                    $score += 85;
+                }
+                if (preg_match('/\b(dialogue|dialog|lines)\b.*\bexchanges?\b/', $text)) {
+                    $score += 85;
                 }
                 if (preg_match('/\b(current saved dialogue|saved exchange dialogue|current exchange plan)\b/', $text)) {
                     $score += 35;

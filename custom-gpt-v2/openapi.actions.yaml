@@ -165,8 +165,10 @@ components:
           type: string
         conversation_summary:
           type: string
+          description: Short summary of the immediately relevant conversation context. Required for vague save/update requests like "commit this" so the planner knows what object was approved.
         known_selectors:
           type: object
+          description: Selectors already known from chat or previous action results, such as scene_id, exchange_order, characters, or approved_operation_key.
           additionalProperties: true
       required:
         - user_request
@@ -184,6 +186,7 @@ components:
           type: string
         selectors:
           type: object
+          description: Selector object from planRequest.data.extracted_selectors, such as scene_id, exchange_order, or characters.
           additionalProperties: true
         max_tokens:
           type: integer
@@ -201,15 +204,222 @@ components:
           type: string
         operation_key:
           type: string
+          description: Operation key from the runtime manifest or planner, such as story.scene_card.save.
         confirmed:
           type: boolean
+          description: Set true only after explicit user approval when the operation writes to the site.
           default: false
         payload:
           type: object
+          description: Preferred carrier for operation-specific arguments. For story.scene_card.save, put scene_id and story-card fields here, not as top-level fields.
           additionalProperties: true
+        arguments:
+          type: object
+          description: Alias for payload if the tool UI labels operation arguments this way.
+          additionalProperties: true
+        name:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.name.
+        slug:
+          type: string
+          description: Compatibility fallback for character.upsert, scene.upsert, and recipe.upsert. Prefer payload.slug.
+        archetype:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.archetype.
+        core_identity:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.core_identity.
+        current_want:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.current_want.
+        current_fear:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.current_fear.
+        current_state:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.current_state.
+        arc_notes:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.arc_notes.
+        voice_notes:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.voice_notes.
+        do_not_write:
+          type: string
+          description: Compatibility fallback for character.upsert. Prefer payload.do_not_write.
+        title:
+          type: string
+          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, and dialogue.save. Prefer payload.title.
+        scene_id:
+          type: integer
+          description: Compatibility fallback for scene-scoped operations if the tool UI cannot send payload. Prefer payload.scene_id.
+        act_number:
+          type: integer
+          description: Compatibility fallback for scene.upsert and story.scene.move. Prefer payload.act_number.
+        scene_number:
+          type: number
+          description: Compatibility fallback for scene.upsert. Prefer payload.scene_number.
+        location:
+          type: string
+          description: Compatibility fallback for scene.upsert. Prefer payload.location.
+        summary:
+          type: string
+          description: Compatibility fallback for scene.upsert and exchange plan items. Prefer payload.summary.
+        make_active:
+          type: boolean
+          description: Compatibility fallback for scene.upsert. Prefer payload.make_active.
+        scene_type:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.scene_type.
+        structural_beat:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.structural_beat.
+        scene_purpose:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.scene_purpose.
+        opposing_force:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.opposing_force.
+        dramatic_question:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.dramatic_question.
+        thematic_question:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.thematic_question.
+        entry_state:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.entry_state.
+        exit_state:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.exit_state.
+        value_start:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_start.
+        value_end:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_end.
+        value_shift:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_shift.
+        objective:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.objective.
+        obstacle:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.obstacle.
+        stakes:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.stakes.
+        pressure:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.pressure.
+        emotional_core:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.emotional_core.
+        inciting_incident:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.inciting_incident.
+        progressive_complication:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.progressive_complication.
+        crisis_question:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.crisis_question.
+        climax_choice:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.climax_choice.
+        resolution:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.resolution.
+        urgency:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.urgency.
+        public_witnesses:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.public_witnesses.
+        evidence_object:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.evidence_object.
+        deadline:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.deadline.
+        song_trigger:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_trigger.
+        song_type:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_type.
+        song_function:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_function.
+        motifs_json:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.motifs_json.
+        setup_payoff_json:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.setup_payoff_json.
+        gpt_brief:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.gpt_brief.
+        notes:
+          type: string
+          description: Compatibility fallback for story.scene_card.save. Prefer payload.notes.
+        status:
+          type: string
+          description: Compatibility fallback for write operations. Prefer payload.status. For story cards, allowed statuses are seed, planned, drafting, review, locked, and cut; active is normalized to drafting.
+        order_key:
+          type: string
+          description: Compatibility fallback for story scene operations. Prefer payload.order_key.
+        exchange_id:
+          type: integer
+          description: Compatibility fallback for exchange-scoped operations. Prefer payload.exchange_id.
+        exchange_order:
+          type: integer
+          description: Compatibility fallback for exchange-scoped operations. Prefer payload.exchange_order.
+        order:
+          type: integer
+          description: Compatibility fallback for exchange-scoped operations. Prefer payload.order.
+        parent_scene_recipe_id:
+          type: integer
+          description: Compatibility fallback for exchange.plan.save. Prefer payload.parent_scene_recipe_id.
+        parent_scene_recipe_slug:
+          type: string
+          description: Compatibility fallback for exchange.plan.save. Prefer payload.parent_scene_recipe_slug.
+        label:
+          type: string
+          description: Compatibility fallback for exchange.plan.save, exchange.dialogue.save, and exchange.sequence.compile. Prefer payload.label.
+        version_label:
+          type: string
+          description: Compatibility fallback for exchange.dialogue.save and dialogue saves. Prefer payload.version_label.
+        exchanges:
+          type: array
+          description: Compatibility fallback for exchange.plan.save. Prefer payload.exchanges.
+          items:
+            type: object
+            additionalProperties: true
+        exchanges_json:
+          type: string
+          description: String fallback for exchange.plan.save when the tool UI cannot send an array. Must be a JSON array of exchange objects.
+        lines:
+          type: array
+          description: Compatibility fallback for exchange.dialogue.save. Prefer payload.lines.
+          items:
+            type: object
+            additionalProperties: true
+        lines_json:
+          type: string
+          description: String fallback for exchange.dialogue.save when the tool UI cannot send an array. Must be a JSON array of dialogue line objects.
+        dialogue_text:
+          type: string
+          description: Compatibility fallback for exchange.dialogue.save and dialogue.save. Prefer payload.dialogue_text.
+        make_current:
+          type: boolean
+          description: Compatibility fallback for exchange.plan.save, exchange.recipes.save, and exchange.dialogue.save. Prefer payload.make_current.
+        source_prompt:
+          type: string
+          description: Compatibility fallback for exchange.plan.save and exchange.dialogue.save. Prefer payload.source_prompt.
       required:
         - operation_key
-        - payload
     FeedbackRequest:
       type: object
       properties:

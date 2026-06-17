@@ -21,6 +21,16 @@ Use these files when creating the new GPT:
 
 Server endpoints live under `app/api/gpt-v2/` and require the separate `X-GPT-V2-Key` header.
 
+Story planning, scene-card editing, continuity review, scene ordering, and story-generation records are exposed as dynamic runtime operations through `executeOperation`, including:
+
+- `story.outline.get`
+- `story.scene.packet.get`
+- `story.continuity.get`
+- `story.generations.list`
+- `story.scene_card.save`
+- `story.scene.move`
+- `story.generation.save`
+
 The Custom GPT should call the existing Cloudflare Worker:
 
 ```text

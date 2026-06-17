@@ -14,6 +14,7 @@ final class ContextResolver
         if (!is_array($selectors)) {
             $selectors = [];
         }
+        $selectors = array_replace($this->selectorsFromPlan($requestId, $gptKey), $selectors);
         $maxTokens = max(500, min(12000, (int)($payload['max_tokens'] ?? 3500)));
 
         if ($intentKey === '' || $bundleKey === '') {
@@ -100,5 +101,19 @@ final class ContextResolver
     {
         $text = json_encode($parts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '';
         return (int)ceil(str_word_count(strip_tags($text)) * 1.35);
+    }
+
+    private function selectorsFromPlan(string $requestId, string $gptKey): array
+    {
+        $row = \row(
+            'SELECT extracted_selectors FROM ai_request_plans WHERE request_id = ? AND gpt_key = ? LIMIT 1',
+            [$requestId, $gptKey]
+        );
+        if (!$row) {
+            return [];
+        }
+
+        $selectors = json_decode((string)($row['extracted_selectors'] ?? '{}'), true);
+        return is_array($selectors) ? $selectors : [];
     }
 }

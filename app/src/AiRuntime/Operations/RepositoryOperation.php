@@ -16,6 +16,13 @@ final class RepositoryOperation implements OperationHandlerInterface
             'runtime.diagnostics' => $this->diagnostics(),
             'writing.packet.current' => $this->currentWritingPacket($payload),
             'writing.packet.scene' => $this->sceneWritingPacket($payload),
+            'story.outline.get' => $this->storyOutline($payload),
+            'story.scene.packet.get' => $this->storyScenePacket($payload),
+            'story.continuity.get' => $this->storyContinuity($payload),
+            'story.generations.list' => $this->storyGenerationsList($payload),
+            'story.scene_card.save' => $this->saveStorySceneCard($payload),
+            'story.scene.move' => $this->moveStoryScene($payload),
+            'story.generation.save' => $this->saveStoryGeneration($payload),
             'exchange.packet.get' => $this->exchangeWritingPacket($payload),
             'exchange.dialogue.current_scene' => $this->currentSceneExchangeDialogue($payload),
             'recipe.list' => $this->listRecipes(),
@@ -80,6 +87,106 @@ final class RepositoryOperation implements OperationHandlerInterface
             throw new RuntimeError('SCENE_NOT_FOUND', 'No scene exists for the selected scene_id.', true, 404);
         }
         return \Repository::buildWritingPacket($sceneId, $this->mode($payload));
+    }
+
+    private function storyOutline(array $payload): array
+    {
+        \Repository::ensureStoryEngineTables();
+        $context = \Repository::storyEngineContext();
+        return [
+            'packet_type' => 'story_outline',
+            'project' => $context['project'],
+            'draft' => $context['draft'],
+            'active_scene_id' => \Repository::getCurrentSceneId(),
+            'outline' => \Repository::storyOutline(),
+            'recent_generations' => \Repository::storyGenerations(null, (int)($payload['limit'] ?? 10)),
+            'action_policy_hint' => 'Use story.scene.packet.get for one scene. Save outline order changes with story.scene.move only after explicit approval.',
+        ];
+    }
+
+    private function storyScenePacket(array $payload): array
+    {
+        $sceneId = (int)($payload['scene_id'] ?? \Repository::getCurrentSceneId());
+        if ($sceneId <= 0) {
+            throw new RuntimeError('MISSING_SCENE_ID', 'scene_id is required or an active scene must be set.', true, 422);
+        }
+        if (!\Repository::findScene($sceneId)) {
+            throw new RuntimeError('SCENE_NOT_FOUND', 'No scene exists for the selected scene_id.', true, 404);
+        }
+        return \Repository::storyScenePacket($sceneId, $this->mode($payload));
+    }
+
+    private function storyContinuity(array $payload): array
+    {
+        $sceneId = isset($payload['scene_id']) ? (int)$payload['scene_id'] : null;
+        if ($sceneId !== null && $sceneId > 0 && !\Repository::findScene($sceneId)) {
+            throw new RuntimeError('SCENE_NOT_FOUND', 'No scene exists for the selected scene_id.', true, 404);
+        }
+        return \Repository::storyContinuityPacket($sceneId && $sceneId > 0 ? $sceneId : null, $this->mode($payload));
+    }
+
+    private function storyGenerationsList(array $payload): array
+    {
+        \Repository::ensureStoryEngineTables();
+        $sceneId = isset($payload['scene_id']) ? (int)$payload['scene_id'] : null;
+        return [
+            'packet_type' => 'story_generations',
+            'scene_id' => $sceneId && $sceneId > 0 ? $sceneId : null,
+            'generations' => \Repository::storyGenerations($sceneId && $sceneId > 0 ? $sceneId : null, (int)($payload['limit'] ?? 20), !empty($payload['include_archived'])),
+        ];
+    }
+
+    private function saveStorySceneCard(array $payload): array
+    {
+        $sceneId = (int)($payload['scene_id'] ?? \Repository::getCurrentSceneId());
+        if ($sceneId <= 0) {
+            throw new RuntimeError('MISSING_SCENE_ID', 'scene_id is required or an active scene must be set.', true, 422);
+        }
+        $cardId = \Repository::saveSceneStoryCard($sceneId, $payload, 'gpt-v2');
+        return [
+            'scene_story_card_id' => $cardId,
+            'scene_id' => $sceneId,
+            'story_scene_packet' => \Repository::storyScenePacket($sceneId, 'normal'),
+        ];
+    }
+
+    private function moveStoryScene(array $payload): array
+    {
+        $sceneId = (int)($payload['scene_id'] ?? 0);
+        if ($sceneId <= 0) {
+            throw new RuntimeError('MISSING_SCENE_ID', 'scene_id is required.', true, 422);
+        }
+        $beforeSceneId = isset($payload['before_scene_id']) && (int)$payload['before_scene_id'] > 0 ? (int)$payload['before_scene_id'] : null;
+        $afterSceneId = isset($payload['after_scene_id']) && (int)$payload['after_scene_id'] > 0 ? (int)$payload['after_scene_id'] : null;
+        if ($beforeSceneId !== null && $afterSceneId !== null) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'Use before_scene_id or after_scene_id, not both.', true, 422);
+        }
+        return \Repository::moveStoryScene(
+            $sceneId,
+            $beforeSceneId,
+            $afterSceneId,
+            isset($payload['act_number']) ? (int)$payload['act_number'] : null,
+            isset($payload['section_label']) ? (string)$payload['section_label'] : null,
+            (string)($payload['status'] ?? ''),
+            'gpt-v2'
+        );
+    }
+
+    private function saveStoryGeneration(array $payload): array
+    {
+        $generationId = (int)($payload['generation_id'] ?? 0);
+        if ($generationId > 0) {
+            \Repository::updateStoryGeneration($generationId, $payload, 'gpt-v2');
+        } else {
+            $generationId = \Repository::createStoryGeneration($payload, 'gpt-v2');
+            if (trim((string)($payload['output_text'] ?? '')) !== '' || trim((string)($payload['acceptance_notes'] ?? '')) !== '') {
+                \Repository::updateStoryGeneration($generationId, $payload, 'gpt-v2', (string)($payload['status'] ?? 'draft_received'));
+            }
+        }
+        return [
+            'story_generation_id' => $generationId,
+            'story_generation' => \Repository::findStoryGeneration($generationId),
+        ];
     }
 
     private function exchangeWritingPacket(array $payload): array

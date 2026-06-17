@@ -7,6 +7,33 @@
     setTimeout(() => toast.classList.remove('visible'), 1600);
   }
 
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    const fallback = document.createElement('textarea');
+    fallback.value = text;
+    fallback.setAttribute('readonly', '');
+    fallback.style.position = 'fixed';
+    fallback.style.top = '-1000px';
+    document.body.append(fallback);
+    fallback.select();
+    document.execCommand('copy');
+    fallback.remove();
+    return Promise.resolve();
+  }
+
+  document.querySelectorAll('[data-copy-target]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const selector = button.getAttribute('data-copy-target');
+      const target = selector ? document.querySelector(selector) : null;
+      if (!target) return;
+      copyText(target.value || target.textContent || '').then(() => {
+        showToast('Copied.');
+      });
+    });
+  });
+
   document.querySelectorAll('[data-lock-exchange-lines]').forEach((button) => {
     button.addEventListener('click', () => {
       const targetFormId = button.getAttribute('data-lock-target-form');

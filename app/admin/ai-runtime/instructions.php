@@ -56,6 +56,12 @@ function ai_runtime_attachment_targets(): array {
             'bundle_keys' => ['continuity.review.context'],
             'intent_keys' => ['continuity.review'],
         ],
+        'story_planning' => [
+            'label' => 'Story planning',
+            'description' => 'Use this rule for whole-play planning, one-scene drafting, scene cards, scene moves, continuity, and generation briefs.',
+            'bundle_keys' => ['story.planning.context'],
+            'intent_keys' => ['story.outline', 'story.scene.plan', 'story.scene.move', 'story.continuity.review', 'story.generation.manage'],
+        ],
         'runtime_workflow' => [
             'label' => 'Tool workflow',
             'description' => 'Use this only for tool-routing, save-policy, or operation-map instructions.',
@@ -339,6 +345,7 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
               <option value="dialogue_style">Dialogue style rule</option>
               <option value="dialogue_format">Dialogue format rule</option>
               <option value="character_default">Character default rule</option>
+              <option value="story_workflow">Story planning workflow rule</option>
               <option value="tool_policy">Save/tool policy rule</option>
             </select>
           </label>
@@ -375,6 +382,7 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
           </div>
           <div class="quick-actions">
             <button type="button" class="btn" data-attach-preset="dialogue">Select dialogue defaults</button>
+            <button type="button" class="btn" data-attach-preset="story">Select story planning</button>
             <button type="button" class="btn" data-attach-preset="clear">Clear attachments</button>
           </div>
         </details>
@@ -479,6 +487,14 @@ const instructionTemplates = {
     tags: 'writing, character',
     body: 'Describe the character default. Start with: Use live runtime context first. When the packet does not say otherwise...'
   },
+  story_workflow: {
+    key: 'workflow.story.',
+    title: 'Story Planning Workflow Rule',
+    type: 'task',
+    priority: '39',
+    tags: 'workflow, story, planning',
+    body: 'Describe the story-planning behavior the GPT must follow. Include when to pull outline context, when to pull one-scene packets, output order, and what must wait for save approval.'
+  },
   tool_policy: {
     key: 'policy.',
     title: 'Tool Policy Rule',
@@ -514,15 +530,26 @@ document.getElementById('apply-instruction-template')?.addEventListener('click',
       input.checked = ['dialogue_writing', 'dialogue_rules_view'].includes(input.value);
     });
   }
+  if (selected === 'story_workflow') {
+    document.querySelectorAll('input[name="attach_targets[]"]').forEach((input) => {
+      input.checked = input.value === 'story_planning';
+    });
+  }
 });
 
 document.querySelectorAll('[data-attach-preset]').forEach((button) => {
   button.addEventListener('click', () => {
     const preset = button.getAttribute('data-attach-preset');
     document.querySelectorAll('input[name="attach_targets[]"]').forEach((input) => {
-      input.checked = preset === 'dialogue'
-        ? ['dialogue_writing', 'dialogue_rules_view'].includes(input.value)
-        : false;
+      if (preset === 'dialogue') {
+        input.checked = ['dialogue_writing', 'dialogue_rules_view'].includes(input.value);
+        return;
+      }
+      if (preset === 'story') {
+        input.checked = input.value === 'story_planning';
+        return;
+      }
+      input.checked = false;
     });
   });
 });
