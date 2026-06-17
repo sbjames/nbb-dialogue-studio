@@ -26,8 +26,8 @@ http://127.0.0.1:47071
 Local app login:
 
 ```text
-Email: local@nbb.test
-Password: NbbUiLocal_2026
+Username: admin
+Password: admin123
 ```
 
 Local database credentials:

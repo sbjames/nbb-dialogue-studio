@@ -1,0 +1,26 @@
+---
+description: when user wants a handoff packet, task analysis, or file impact list without writing code yet
+alwaysApply: false
+---
+Task:
+respond to the users task and provide the following
+
+- inspect the repo
+
+- produce the handoff packet
+- keep the relevant tree small
+- say what should change
+- name the function if you know it
+- identify only the files that matter
+- identify what not to inspect that the model might want to inspect
+- tell me which files are most likely to change
+- do not write code yet
+- do not include full file contents unless I ask
+- tell me what pitfalls to avoid
+
+Extra constraints:
+- prioritize minimal context
+- assume a second, more expensive model will do the actual edit
+- optimize for safe file selection, not broad exploration
+- Start the output with a clear goal description
+```

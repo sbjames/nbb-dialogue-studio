@@ -20,8 +20,8 @@ http://127.0.0.1:47071
 Local login:
 
 ```text
-Email: local@nbb.test
-Password: NbbUiLocal_2026
+Username: admin
+Password: admin123
 ```
 
 Full local setup notes are in `docs/09_LOCAL_DEV.md`.

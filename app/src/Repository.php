@@ -19,7 +19,7 @@ final class Repository
 
     private const REVISION_COLUMNS = [
         'characters' => ['slug', 'name', 'archetype', 'core_identity', 'current_want', 'current_fear', 'current_state', 'arc_notes', 'voice_notes', 'do_not_write', 'status'],
-        'scenes' => ['slug', 'title', 'act_number', 'scene_number', 'location', 'summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger', 'active_rule_set_id', 'status'],
+        'scenes' => ['slug', 'title', 'sort_order', 'act_number', 'scene_number', 'location', 'summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger', 'active_rule_set_id', 'status'],
         'scene_characters' => ['scene_id', 'character_id', 'role_label', 'scene_want', 'tactic', 'leverage_notes', 'risk_notes', 'current_state'],
         'recipes' => ['slug', 'title', 'category', 'summary', 'abstract_beats_json', 'pressure_type', 'fit_notes', 'risk_notes', 'is_active'],
         'rule_sets' => ['slug', 'title', 'rules_text', 'status', 'is_active'],
@@ -313,6 +313,45 @@ final class Repository
         $ensured = true;
     }
 
+    public static function ensureSceneOrderColumn(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1', ['scenes', 'sort_order'])) {
+            execute_sql('ALTER TABLE scenes ADD COLUMN sort_order INT NOT NULL DEFAULT 0 AFTER title');
+        }
+        if (!row('SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1', ['scenes', 'idx_scenes_sort_order'])) {
+            execute_sql('ALTER TABLE scenes ADD INDEX idx_scenes_sort_order (sort_order)');
+        }
+
+        $orderedScenes = rows(
+            'SELECT id, sort_order, act_number, scene_number, title
+             FROM scenes
+             ORDER BY CASE WHEN sort_order > 0 THEN 0 ELSE 1 END ASC, sort_order ASC, COALESCE(act_number, 99) ASC, COALESCE(scene_number, 999) ASC, title ASC, id ASC'
+        );
+        $seenSortOrders = [];
+        $needsNormalization = false;
+        foreach ($orderedScenes as $scene) {
+            $sortOrder = (int)$scene['sort_order'];
+            if ($sortOrder <= 0 || isset($seenSortOrders[$sortOrder])) {
+                $needsNormalization = true;
+                break;
+            }
+            $seenSortOrders[$sortOrder] = true;
+        }
+        if ($needsNormalization) {
+            $stmt = db()->prepare('UPDATE scenes SET sort_order = ? WHERE id = ?');
+            $sortOrder = 1;
+            foreach ($orderedScenes as $scene) {
+                $stmt->execute([$sortOrder, (int)$scene['id']]);
+                $sortOrder++;
+            }
+        }
+        $ensured = true;
+    }
+
     private static function seedDefaultExchangeRecipeTemplates(): void
     {
         $templates = [
@@ -498,7 +537,67 @@ final class Repository
 
     public static function getAllScenes(): array
     {
-        return rows('SELECT * FROM scenes ORDER BY COALESCE(act_number, 99), COALESCE(scene_number, 999), title');
+        self::ensureSceneOrderColumn();
+        return rows('SELECT * FROM scenes ORDER BY sort_order ASC, COALESCE(act_number, 99), COALESCE(scene_number, 999), title, id');
+    }
+
+    public static function nextSceneSortOrder(): int
+    {
+        self::ensureSceneOrderColumn();
+        $row = row('SELECT MAX(sort_order) AS max_sort_order FROM scenes');
+        return max(1, (int)($row['max_sort_order'] ?? 0) + 1);
+    }
+
+    public static function moveScene(int $sceneId, string $direction, string $createdBy = 'web-ui', ?string $sourceLabel = null): ?array
+    {
+        self::ensureSceneOrderColumn();
+        self::ensureRevisionTables();
+
+        $scenes = self::getAllScenes();
+        $currentIndex = null;
+        foreach ($scenes as $index => $scene) {
+            if ((int)$scene['id'] === $sceneId) {
+                $currentIndex = $index;
+                break;
+            }
+        }
+        if ($currentIndex === null) {
+            return null;
+        }
+
+        $neighborIndex = $direction === 'up' ? $currentIndex - 1 : $currentIndex + 1;
+        if (!isset($scenes[$neighborIndex])) {
+            return $scenes[$currentIndex];
+        }
+
+        $currentScene = $scenes[$currentIndex];
+        $neighborScene = $scenes[$neighborIndex];
+        $beforeCurrent = self::snapshotRecord('scenes', (int)$currentScene['id']);
+        $beforeNeighbor = self::snapshotRecord('scenes', (int)$neighborScene['id']);
+        $batchId = self::createChangeBatch(
+            'Scene reorder',
+            $createdBy,
+            $sourceLabel,
+            'Moved scene "' . (string)$currentScene['title'] . '" ' . ($direction === 'up' ? 'up' : 'down') . '.'
+        );
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare('UPDATE scenes SET sort_order = ? WHERE id = ?');
+            $stmt->execute([(int)$neighborScene['sort_order'], (int)$currentScene['id']]);
+            $stmt->execute([(int)$currentScene['sort_order'], (int)$neighborScene['id']]);
+            self::logRevision('scenes', (int)$currentScene['id'], 'update', $beforeCurrent, self::snapshotRecord('scenes', (int)$currentScene['id']), $createdBy, $sourceLabel, $batchId, 'Updated scene sort order.');
+            self::logRevision('scenes', (int)$neighborScene['id'], 'update', $beforeNeighbor, self::snapshotRecord('scenes', (int)$neighborScene['id']), $createdBy, $sourceLabel, $batchId, 'Updated scene sort order.');
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return self::findScene($sceneId);
     }
 
     public static function getAllCharacters(): array
@@ -784,6 +883,73 @@ final class Repository
             $map[$exchangeId][] = $recipe;
         }
         return $map;
+    }
+
+    public static function findExchangeRecipeById(int $recipeId): ?array
+    {
+        self::ensureExchangeTables();
+        return row(
+            'SELECT ser.*, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug, ert.title AS template_title, ert.slug AS template_slug
+             FROM scene_exchange_recipes ser
+             LEFT JOIN recipes r ON r.id = ser.parent_scene_recipe_id
+             LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id
+             WHERE ser.id = ?',
+            [$recipeId]
+        );
+    }
+
+    public static function setCurrentExchangeRecipe(int $exchangeId, int $recipeId, string $createdBy = 'web-ui'): void
+    {
+        self::ensureExchangeTables();
+        self::ensureRevisionTables();
+        $exchange = self::findExchangeById($exchangeId);
+        if (!$exchange) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $recipe = self::findExchangeRecipeById($recipeId);
+        if (!$recipe || (int)$recipe['exchange_id'] !== $exchangeId) {
+            throw new RuntimeException('Exchange recipe not found for this exchange.');
+        }
+
+        $affectedRows = rows(
+            'SELECT id FROM scene_exchange_recipes WHERE exchange_id = ? AND (is_current = 1 OR id = ?) ORDER BY id ASC',
+            [$exchangeId, $recipeId]
+        );
+        $beforeSnapshots = [];
+        foreach ($affectedRows as $affectedRow) {
+            $affectedId = (int)$affectedRow['id'];
+            $beforeSnapshots[$affectedId] = self::snapshotRecord('scene_exchange_recipes', $affectedId);
+        }
+
+        $pdo = db();
+        $batchId = self::createChangeBatch('Set current exchange recipe', $createdBy, 'sister-script', 'Promoted an existing exchange recipe to current from the sister-site script page.');
+        try {
+            $pdo->beginTransaction();
+            $clearStmt = $pdo->prepare('UPDATE scene_exchange_recipes SET is_current = 0 WHERE exchange_id = ?');
+            $clearStmt->execute([$exchangeId]);
+            $setStmt = $pdo->prepare('UPDATE scene_exchange_recipes SET is_current = 1 WHERE id = ? AND exchange_id = ?');
+            $setStmt->execute([$recipeId, $exchangeId]);
+
+            foreach (array_keys($beforeSnapshots) as $affectedId) {
+                self::logRevision(
+                    'scene_exchange_recipes',
+                    (int)$affectedId,
+                    'update',
+                    $beforeSnapshots[(int)$affectedId],
+                    self::snapshotRecord('scene_exchange_recipes', (int)$affectedId),
+                    $createdBy,
+                    'sister-script',
+                    $batchId,
+                    'Updated current exchange recipe selection.'
+                );
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 
     public static function exchangeVariables(int $exchangeId, int $limit = 20): array
@@ -1081,6 +1247,58 @@ final class Repository
         $id = (int)db()->lastInsertId();
         self::logRevision('scene_exchange_recipes', $id, 'create', null, self::snapshotRecord('scene_exchange_recipes', $id), $createdBy, 'exchange-recipe');
         return $id;
+    }
+
+    public static function updateExchangeRecipe(int $exchangeId, int $recipeId, array $recipe, string $createdBy = 'web-ui'): int
+    {
+        self::ensureExchangeTables();
+        self::ensureRevisionTables();
+        $exchange = self::findExchangeById($exchangeId);
+        if (!$exchange) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $existing = self::findExchangeRecipeById($recipeId);
+        if (!$existing || (int)$existing['exchange_id'] !== $exchangeId) {
+            throw new RuntimeException('Exchange recipe not found for this exchange.');
+        }
+
+        $parentRecipeId = $existing['parent_scene_recipe_id'] !== null ? (int)$existing['parent_scene_recipe_id'] : null;
+        if (!empty($recipe['parent_scene_recipe_id']) || !empty($recipe['parent_scene_recipe_slug'])) {
+            $parentRecipe = self::findRecipeBySlugOrId($recipe['parent_scene_recipe_id'] ?? $recipe['parent_scene_recipe_slug']);
+            $parentRecipeId = $parentRecipe ? (int)$parentRecipe['id'] : $parentRecipeId;
+        } elseif ($parentRecipeId === null && $exchange['parent_scene_recipe_id'] !== null) {
+            $parentRecipeId = (int)$exchange['parent_scene_recipe_id'];
+        }
+
+        $label = trim((string)($recipe['label'] ?? $existing['label'] ?? 'Exchange recipe'));
+        $before = self::snapshotRecord('scene_exchange_recipes', $recipeId);
+        $stmt = db()->prepare(
+            'UPDATE scene_exchange_recipes
+             SET parent_scene_recipe_id = ?, relationship_to_scene_recipe = ?, label = ?, category = ?, ui_prefix = ?, tone_intensity = ?, scene_modes_json = ?, use_for = ?, beats_json = ?, required_pivot = ?, comedy_engine_json = ?, default_a_act = ?, default_b_response = ?, tailored_beats = ?, pressure_path = ?, risk_notes = ?
+             WHERE id = ? AND exchange_id = ?'
+        );
+        $stmt->execute([
+            $parentRecipeId,
+            self::exchangeRelationship((string)($recipe['relationship_to_scene_recipe'] ?? $existing['relationship_to_scene_recipe'] ?? 'intensifies')),
+            $label !== '' ? $label : 'Exchange recipe',
+            (string)($recipe['category'] ?? $existing['category'] ?? 'exchange_recipe'),
+            (string)($recipe['ui_prefix'] ?? $existing['ui_prefix'] ?? ''),
+            (string)($recipe['tone_intensity'] ?? $existing['tone_intensity'] ?? ''),
+            self::jsonField($recipe['scene_modes'] ?? $recipe['scene_modes_json'] ?? ($existing['scene_modes_json'] ?? null)),
+            (string)($recipe['use_for'] ?? $existing['use_for'] ?? ''),
+            self::jsonField($recipe['beats'] ?? $recipe['beats_json'] ?? ($existing['beats_json'] ?? null)),
+            (string)($recipe['required_pivot'] ?? $existing['required_pivot'] ?? ''),
+            self::jsonField($recipe['comedy_engine'] ?? $recipe['comedy_engine_json'] ?? ($existing['comedy_engine_json'] ?? null)),
+            (string)($recipe['default_a_act'] ?? $existing['default_a_act'] ?? ''),
+            (string)($recipe['default_b_response'] ?? $existing['default_b_response'] ?? ''),
+            self::jsonOrText($recipe['tailored_beats'] ?? ($existing['tailored_beats'] ?? null)),
+            self::jsonOrText($recipe['pressure_path'] ?? ($existing['pressure_path'] ?? null)),
+            self::jsonOrText($recipe['risk_notes'] ?? $recipe['risk'] ?? ($existing['risk_notes'] ?? null)),
+            $recipeId,
+            $exchangeId,
+        ]);
+        self::logRevision('scene_exchange_recipes', $recipeId, 'update', $before, self::snapshotRecord('scene_exchange_recipes', $recipeId), $createdBy, 'exchange-recipe');
+        return $recipeId;
     }
 
     public static function saveExchangeDialogue(int $exchangeId, string $label, array $lines, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int

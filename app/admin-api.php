@@ -59,6 +59,7 @@ try {
             break;
 
         case 'save_scene':
+            Repository::ensureSceneOrderColumn();
             $id = (int)($_POST['id'] ?? 0);
             $before = $id > 0 ? Repository::snapshotRecord('scenes', $id) : null;
             $title = trim((string)($_POST['title'] ?? ''));
@@ -83,7 +84,10 @@ try {
             if ($id > 0) {
                 execute_sql('UPDATE scenes SET slug=?, title=?, act_number=?, scene_number=?, location=?, summary=?, pressure=?, emotional_core=?, public_witnesses=?, evidence_object=?, deadline=?, exit_state=?, song_trigger=?, status=? WHERE id=?', array_merge($params, [$id]));
             } else {
-                execute_sql('INSERT INTO scenes (slug, title, act_number, scene_number, location, summary, pressure, emotional_core, public_witnesses, evidence_object, deadline, exit_state, song_trigger, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', $params);
+                execute_sql(
+                    'INSERT INTO scenes (slug, title, sort_order, act_number, scene_number, location, summary, pressure, emotional_core, public_witnesses, evidence_object, deadline, exit_state, song_trigger, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                    array_merge([$slug, $title, Repository::nextSceneSortOrder()], array_slice($params, 2))
+                );
                 $id = (int)db()->lastInsertId();
             }
             Repository::logRevision('scenes', $id, $before ? 'update' : 'create', $before, Repository::snapshotRecord('scenes', $id), 'web-ui', 'admin-api');

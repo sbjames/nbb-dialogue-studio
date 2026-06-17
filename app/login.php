@@ -36,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <?php if ($error): ?><div class="alert alert-danger"><?= h($error) ?></div><?php endif; ?>
     <form method="post">
       <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
-      <label>Email<input type="email" name="email" autocomplete="username" required></label>
+      <label>Username<input type="text" name="email" autocomplete="username" required></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <button type="submit" class="btn primary full">Log in</button>
     </form>

@@ -5,21 +5,21 @@ function sister_site_sidebar(string $activeKey): void
 {
     $siteName = setting('site_name', 'NBB Dialogue Studio');
     ?>
-    <aside class="sidebar">
+    <aside class="sidebar" id="sister-site-sidebar" aria-label="Site navigation">
       <div class="brand">
         <span class="brand-mark">NBB</span>
-        <div>
-          <strong><?= h($siteName) ?></strong>
+        <div class="sidebar-text">
+          <strong class="brand-title"><?= h($siteName) ?></strong>
           <small>Sister site builder</small>
         </div>
       </div>
       <nav>
         <?php foreach (sister_site_pages() as $page): ?>
-          <a href="<?= h($page['href']) ?>" class="<?= $page['key'] === $activeKey ? 'is-active' : '' ?>"><?= h($page['label']) ?></a>
+          <a href="<?= h($page['href']) ?>" class="<?= $page['key'] === $activeKey ? 'is-active' : '' ?>"><span class="sidebar-label"><?= h($page['label']) ?></span></a>
         <?php endforeach; ?>
-        <a href="../index.php#write">Original Studio</a>
+        <a href="../index.php#write"><span class="sidebar-label">Original Studio</span></a>
       </nav>
-      <a class="logout" href="../logout.php">Log out</a>
+      <a class="logout" href="../logout.php"><span class="sidebar-label">Log out</span></a>
     </aside>
     <?php
 }
@@ -36,7 +36,12 @@ function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): 
       <link rel="stylesheet" href="assets/css/sister-site.css">
     </head>
     <body>
-    <div class="app-shell">
+    <button class="sidebar-toggle" id="sister-sidebar-toggle" type="button" aria-controls="sister-site-sidebar" aria-expanded="true" aria-label="Collapse navigation">
+      ☰
+      <span class="sr-only">Collapse navigation</span>
+    </button>
+    <div class="sidebar-scrim" id="sister-sidebar-scrim" hidden></div>
+    <div class="app-shell" id="sister-app-shell">
       <?php sister_site_sidebar($activeKey); ?>
     <?php
 }
@@ -44,6 +49,104 @@ function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): 
 function sister_site_page_end(): void
 {
     ?>
+    <script>
+      (function () {
+        const shell = document.getElementById('sister-app-shell');
+        const toggle = document.getElementById('sister-sidebar-toggle');
+        const sidebar = document.getElementById('sister-site-sidebar');
+        const scrim = document.getElementById('sister-sidebar-scrim');
+
+        if (!shell || !toggle || !sidebar || !scrim) {
+          return;
+        }
+
+        const mobileQuery = window.matchMedia('(max-width: 55.999rem)');
+
+        const setMobileState = (open) => {
+          shell.classList.toggle('is-sidebar-open', open);
+          const mobileLabel = open ? 'Close navigation' : 'Open navigation';
+          toggle.setAttribute('aria-expanded', String(open));
+          toggle.setAttribute('aria-label', mobileLabel);
+
+          const srLabel = toggle.querySelector('.sr-only');
+          if (srLabel) {
+            srLabel.textContent = mobileLabel;
+          }
+
+          sidebar.setAttribute('aria-hidden', String(!open));
+          scrim.hidden = !open;
+        };
+
+        const setDesktopState = (collapsed) => {
+          shell.classList.remove('is-sidebar-open');
+          shell.classList.toggle('is-sidebar-collapsed', collapsed);
+          const desktopLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
+          toggle.setAttribute('aria-expanded', String(!collapsed));
+          toggle.setAttribute('aria-label', desktopLabel);
+
+          const srLabel = toggle.querySelector('.sr-only');
+          if (srLabel) {
+            srLabel.textContent = desktopLabel;
+          }
+
+          sidebar.removeAttribute('aria-hidden');
+          scrim.hidden = true;
+        };
+
+        const syncSidebarState = () => {
+          if (mobileQuery.matches) {
+            shell.classList.remove('is-sidebar-collapsed');
+            setMobileState(shell.classList.contains('is-sidebar-open'));
+          } else {
+            setDesktopState(shell.classList.contains('is-sidebar-collapsed'));
+          }
+        };
+
+        const closeMobileSidebar = () => {
+          if (!mobileQuery.matches) {
+            return;
+          }
+
+          shell.classList.remove('is-sidebar-open');
+          syncSidebarState();
+        };
+
+        toggle.addEventListener('click', function () {
+          if (mobileQuery.matches) {
+            const open = !shell.classList.contains('is-sidebar-open');
+            shell.classList.toggle('is-sidebar-open', open);
+          } else {
+            shell.classList.toggle('is-sidebar-collapsed');
+          }
+
+          syncSidebarState();
+        });
+
+        scrim.addEventListener('click', closeMobileSidebar);
+
+        sidebar.addEventListener('click', function (event) {
+          if (!mobileQuery.matches) {
+            return;
+          }
+
+          if (event.target.closest('a[href]')) {
+            closeMobileSidebar();
+          }
+        });
+
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') {
+            closeMobileSidebar();
+          }
+        });
+
+        mobileQuery.addEventListener('change', function () {
+          syncSidebarState();
+        });
+
+        syncSidebarState();
+      })();
+    </script>
     </div>
     </body>
     </html>

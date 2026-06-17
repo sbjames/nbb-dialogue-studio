@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS scenes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   slug VARCHAR(120) NOT NULL UNIQUE,
   title VARCHAR(190) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
   act_number INT NULL,
   scene_number DECIMAL(6,2) NULL,
   location VARCHAR(255) NULL,
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS scenes (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_scenes_status (status),
   INDEX idx_scenes_slug (slug),
+  INDEX idx_scenes_sort_order (sort_order),
   INDEX idx_scenes_order (act_number, scene_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
