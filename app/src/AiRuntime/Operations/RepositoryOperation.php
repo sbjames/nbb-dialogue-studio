@@ -29,6 +29,7 @@ final class RepositoryOperation implements OperationHandlerInterface
             'brainstorming.session.archive' => $this->archiveBrainstormSession($payload),
             'exchange.packet.get' => $this->exchangeWritingPacket($payload),
             'exchange.dialogue.current_scene' => $this->currentSceneExchangeDialogue($payload),
+            'exchange.recipe_templates.list' => $this->listExchangeRecipeTemplates(),
             'recipe.list' => $this->listRecipes(),
             'recipe.get' => $this->getRecipe($payload),
             'recipe.previews.get' => $this->getRecipePreviews($payload),
@@ -310,6 +311,7 @@ final class RepositoryOperation implements OperationHandlerInterface
         $dialogueMap = \Repository::exchangeDialogueMap($exchangeIds);
         $recipeMap = \Repository::exchangeRecipeMap($exchangeIds);
         $recipeListMap = \Repository::exchangeRecipeListMap($exchangeIds);
+        $templateRows = \Repository::getExchangeRecipeTemplates(true);
         $packets = [];
         $missingDialogue = [];
 
@@ -320,6 +322,7 @@ final class RepositoryOperation implements OperationHandlerInterface
             if (!$currentDialogue) {
                 $missingDialogue[] = (int)$exchange['exchange_order'];
             }
+            $savedExchangeRecipes = array_map(fn(array $recipe) => $this->exchangeRecipeSummary($recipe), $recipeListMap[$exchangeId] ?? []);
             $packets[] = [
                 'id' => $exchangeId,
                 'plan_id' => (int)$exchange['plan_id'],
@@ -339,6 +342,7 @@ final class RepositoryOperation implements OperationHandlerInterface
                 'song_pressure' => \compact_text($exchange['song_pressure'], 350),
                 'status' => $exchange['status'],
                 'current_exchange_recipe' => $this->exchangeRecipeSummary($recipeMap[$exchangeId] ?? null),
+                'saved_exchange_recipes' => $savedExchangeRecipes,
                 'exchange_recipes' => array_map(fn(array $recipe) => $this->exchangeRecipeSummary($recipe), $recipeListMap[$exchangeId] ?? []),
                 'current_exchange_dialogue' => $currentDialogue,
             ];
@@ -346,6 +350,13 @@ final class RepositoryOperation implements OperationHandlerInterface
 
         return [
             'packet_type' => 'current_scene_exchange_dialogue',
+            'exchange_recipe_scope' => [
+                'source_of_truth' => 'exchanges[].saved_exchange_recipes',
+                'current_recipe_field' => 'exchanges[].current_exchange_recipe',
+                'template_field' => 'exchange_recipe_templates',
+                'save_operation' => 'exchange.recipes.save',
+                'note' => 'Saved exchange recipes are exchange-scoped micro-recipes. When no saved exchange recipes exist yet, use exchange_recipe_templates as the exchange recipe database. Scene recipes, recipe previews, and parent_scene_recipe fields are macro context, not the exchange recipe list.',
+            ],
             'scene' => $this->sceneSummary($scene),
             'exchange_plan' => [
                 'id' => (int)$plan['id'],
@@ -358,9 +369,27 @@ final class RepositoryOperation implements OperationHandlerInterface
                 'parent_scene_recipe_slug' => $plan['parent_scene_recipe_slug'] ?? null,
             ],
             'exchange_count' => count($packets),
+            'exchange_recipe_templates' => array_map(fn(array $template) => $this->exchangeRecipeTemplateSummary($template), $templateRows),
             'exchanges' => $packets,
             'missing_dialogue_exchange_orders' => $missingDialogue,
-            'action_policy_hint' => 'Use this read packet for requests asking for the current saved dialogue for each exchange and for exchange recipe dialogue previews. Return exchanges in order. Do not fall back to scene dialogue versions such as Exchange 1 Only.',
+            'action_policy_hint' => 'Use exchanges[].saved_exchange_recipes for exchange recipe dialogue previews and exchanges[].current_exchange_recipe for the current micro-recipe. If there are no saved exchange recipes, use exchange_recipe_templates as the exchange recipe database. Do not treat scene recipes, recipe previews, or parent_scene_recipe as saved exchange recipes. Return exchanges in order. Do not fall back to scene dialogue versions such as Exchange 1 Only.',
+        ];
+    }
+
+    private function listExchangeRecipeTemplates(): array
+    {
+        \Repository::ensureExchangeTables();
+        return [
+            'packet_type' => 'exchange_recipe_templates',
+            'exchange_recipe_scope' => [
+                'source_of_truth' => 'exchange_recipe_templates',
+                'save_operation' => 'exchange.recipes.save',
+                'note' => 'These are the exchange/dialogue recipe templates from exchange_recipe_templates. They are not scene recipes from recipes.',
+            ],
+            'exchange_recipe_templates' => array_map(
+                fn(array $template) => $this->exchangeRecipeTemplateSummary($template),
+                \Repository::getExchangeRecipeTemplates(true)
+            ),
         ];
     }
 
@@ -776,6 +805,27 @@ final class RepositoryOperation implements OperationHandlerInterface
             'default_b_response' => $recipe['default_b_response'] ?? null,
             'risk_notes' => \compact_text($recipe['risk_notes'], 350),
             'is_current' => (bool)$recipe['is_current'],
+        ];
+    }
+
+    private function exchangeRecipeTemplateSummary(array $template): array
+    {
+        return [
+            'id' => (int)$template['id'],
+            'slug' => (string)$template['slug'],
+            'title' => (string)$template['title'],
+            'label' => $template['label'] ?? null,
+            'category' => $template['category'] ?? null,
+            'ui_prefix' => $template['ui_prefix'] ?? null,
+            'tone_intensity' => $template['tone_intensity'] ?? null,
+            'scene_modes' => json_decode((string)($template['scene_modes_json'] ?? ''), true) ?: [],
+            'use_for' => \compact_text($template['use_for'] ?? '', 500),
+            'beats' => json_decode((string)($template['beats_json'] ?? ''), true) ?: [],
+            'required_pivot' => \compact_text($template['required_pivot'] ?? '', 400),
+            'comedy_engine' => json_decode((string)($template['comedy_engine_json'] ?? ''), true) ?: [],
+            'default_a_act' => $template['default_a_act'] ?? null,
+            'default_b_response' => $template['default_b_response'] ?? null,
+            'risk_notes' => \compact_text($template['risk_notes'] ?? '', 350),
         ];
     }
 

@@ -3180,6 +3180,12 @@ final class Repository
         }
         $sceneMode = in_array((string)($budget['scene_mode'] ?? $mode), ['thin', 'normal', 'deep'], true) ? (string)$budget['scene_mode'] : $mode;
         $scenePacket = self::buildWritingPacket($sceneId, $sceneMode);
+        $scenePacket['recipes'] = [];
+        unset($scenePacket['saved_recipe_previews']);
+        $scenePacket['recipe_scope'] = [
+            'scene_recipes_omitted' => true,
+            'note' => 'This exchange packet omits scene-level recipe lists. Use saved_exchange_recipes for exchange micro-recipes and parent_scene_recipe only as macro scene context.',
+        ];
         $plan = self::exchangePlanWithExchanges((int)$exchange['plan_id']);
         $parentRecipe = null;
         if ($plan && $plan['parent_scene_recipe_id'] !== null) {
@@ -3234,11 +3240,36 @@ final class Repository
                 ], $dialogue['lines']),
             ];
         }
+        $savedExchangeRecipes = array_map(
+            fn(array $recipe) => self::exchangeRecipePacket($recipe),
+            self::exchangeRecipeListMap([(int)$exchange['id']])[(int)$exchange['id']] ?? []
+        );
+        $exchangeRecipeTemplates = array_map(
+            fn(array $template) => self::exchangeRecipeTemplatePacket($template),
+            self::getExchangeRecipeTemplates(true)
+        );
+        $currentExchangeRecipe = null;
+        foreach ($savedExchangeRecipes as $savedExchangeRecipe) {
+            if (!empty($savedExchangeRecipe['is_current'])) {
+                $currentExchangeRecipe = $savedExchangeRecipe;
+                break;
+            }
+        }
+        if ($currentExchangeRecipe === null) {
+            $currentExchangeRecipe = $savedExchangeRecipes[0] ?? null;
+        }
         return [
             'ok' => true,
             'packet_type' => 'exchange_writing_packet',
             'mode' => $mode,
             'generated_at' => gmdate('c'),
+            'exchange_recipe_scope' => [
+                'source_of_truth' => 'saved_exchange_recipes',
+                'current_recipe_field' => 'focused_exchange_recipe',
+                'template_field' => 'exchange_recipe_templates',
+                'save_endpoint' => 'saveExchangeRecipes',
+                'note' => 'Exchange recipes are saved micro-recipes for this focused exchange. When no saved exchange recipes exist yet, use exchange_recipe_templates as the exchange recipe database. Scene recipes and recipe previews are macro scene context, not the exchange recipe list.',
+            ],
             'scene_packet' => $scenePacket,
             'parent_scene_recipe' => $parentRecipe,
             'exchange_plan' => $plan ? [
@@ -3250,11 +3281,10 @@ final class Repository
             ] : null,
             'exchange_summaries' => $summaries,
             'focused_exchange' => self::exchangePacket($exchange),
-            'focused_exchange_recipe' => self::exchangeRecipePacket(self::exchangeRecipeForExchange((int)$exchange['id'])),
-            'focused_exchange_recipes' => array_map(
-                fn(array $recipe) => self::exchangeRecipePacket($recipe),
-                self::exchangeRecipeListMap([(int)$exchange['id']])[(int)$exchange['id']] ?? []
-            ),
+            'focused_exchange_recipe' => $currentExchangeRecipe,
+            'saved_exchange_recipes' => $savedExchangeRecipes,
+            'focused_exchange_recipes' => $savedExchangeRecipes,
+            'exchange_recipe_templates' => $exchangeRecipeTemplates,
             'exchange_variables' => array_map(fn($variable) => [
                 'id' => (int)$variable['id'],
                 'type' => $variable['variable_type'],
@@ -3629,6 +3659,27 @@ final class Repository
             'risk_notes' => compact_text($recipe['risk_notes'], 450),
             'created_by' => $recipe['created_by'],
             'is_current' => (bool)$recipe['is_current'],
+        ];
+    }
+
+    private static function exchangeRecipeTemplatePacket(array $template): array
+    {
+        return [
+            'id' => (int)$template['id'],
+            'slug' => $template['slug'],
+            'title' => $template['title'],
+            'label' => $template['label'],
+            'category' => $template['category'],
+            'ui_prefix' => $template['ui_prefix'],
+            'tone_intensity' => $template['tone_intensity'],
+            'scene_modes' => json_decode((string)$template['scene_modes_json'], true) ?: [],
+            'use_for' => compact_text($template['use_for'], 500),
+            'beats' => json_decode((string)$template['beats_json'], true) ?: [],
+            'required_pivot' => compact_text($template['required_pivot'], 400),
+            'comedy_engine' => json_decode((string)$template['comedy_engine_json'], true) ?: [],
+            'default_a_act' => $template['default_a_act'],
+            'default_b_response' => $template['default_b_response'],
+            'risk_notes' => compact_text($template['risk_notes'], 350),
         ];
     }
 

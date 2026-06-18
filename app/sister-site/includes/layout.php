@@ -33,7 +33,7 @@ function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): 
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title><?= h(sister_site_document_title($pageTitle)) ?></title>
-      <link rel="stylesheet" href="assets/css/sister-site.css">
+      <link rel="stylesheet" href="<?= h(sister_site_asset_url('assets/css/sister-site.css')) ?>">
     </head>
     <body>
     <button class="sidebar-toggle" id="sister-sidebar-toggle" type="button" aria-controls="sister-site-sidebar" aria-expanded="true" aria-label="Collapse navigation">
@@ -60,7 +60,8 @@ function sister_site_page_end(): void
           return;
         }
 
-        const mobileQuery = window.matchMedia('(max-width: 55.999rem)');
+      const mobileQuery = window.matchMedia('(max-width: 55.999rem)');
+      const isMobile = () => mobileQuery.matches;
 
         const setMobileState = (open) => {
           shell.classList.toggle('is-sidebar-open', open);
@@ -94,7 +95,7 @@ function sister_site_page_end(): void
         };
 
         const syncSidebarState = () => {
-          if (mobileQuery.matches) {
+          if (isMobile()) {
             shell.classList.remove('is-sidebar-collapsed');
             setMobileState(shell.classList.contains('is-sidebar-open'));
           } else {
@@ -103,7 +104,7 @@ function sister_site_page_end(): void
         };
 
         const closeMobileSidebar = () => {
-          if (!mobileQuery.matches) {
+          if (!isMobile()) {
             return;
           }
 
@@ -112,11 +113,12 @@ function sister_site_page_end(): void
         };
 
         toggle.addEventListener('click', function () {
-          if (mobileQuery.matches) {
+          if (isMobile()) {
             const open = !shell.classList.contains('is-sidebar-open');
             shell.classList.toggle('is-sidebar-open', open);
           } else {
-            shell.classList.toggle('is-sidebar-collapsed');
+            shell.classList.remove('is-sidebar-collapsed');
+            shell.classList.remove('is-sidebar-open');
           }
 
           syncSidebarState();
@@ -125,7 +127,7 @@ function sister_site_page_end(): void
         scrim.addEventListener('click', closeMobileSidebar);
 
         sidebar.addEventListener('click', function (event) {
-          if (!mobileQuery.matches) {
+          if (!isMobile()) {
             return;
           }
 
@@ -141,6 +143,7 @@ function sister_site_page_end(): void
         });
 
         mobileQuery.addEventListener('change', function () {
+          shell.classList.remove('is-sidebar-open');
           syncSidebarState();
         });
 

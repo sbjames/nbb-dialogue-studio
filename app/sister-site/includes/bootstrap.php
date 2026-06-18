@@ -10,6 +10,20 @@ function sister_site_require_admin(): void
         exit;
     }
     if (!is_admin_logged_in()) {
+        $config = app_config();
+        $remoteAddr = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+        $isLocalRequest = in_array($remoteAddr, ['127.0.0.1', '::1'], true);
+        if (!empty($config['debug']) && $isLocalRequest) {
+            $requestUri = (string)($_SERVER['REQUEST_URI'] ?? '/sister-site/');
+            $path = parse_url($requestUri, PHP_URL_PATH);
+            $query = parse_url($requestUri, PHP_URL_QUERY);
+            $target = is_string($path) && $path !== '' ? ltrim($path, '/') : 'sister-site/index.php';
+            if (is_string($query) && $query !== '') {
+                $target .= '?' . $query;
+            }
+            header('Location: ../dev-login.php?redirect=' . rawurlencode($target));
+            exit;
+        }
         header('Location: ../login.php');
         exit;
     }
@@ -32,4 +46,11 @@ function sister_site_pages(): array
 function sister_site_document_title(string $pageTitle): string
 {
     return $pageTitle . ' - Sister Site - ' . setting('site_name', 'NBB Dialogue Studio');
+}
+
+function sister_site_asset_url(string $relativePath): string
+{
+    $fullPath = __DIR__ . '/../' . ltrim($relativePath, '/');
+    $version = is_file($fullPath) ? (string)filemtime($fullPath) : (string)time();
+    return ltrim($relativePath, '/') . '?v=' . rawurlencode($version);
 }

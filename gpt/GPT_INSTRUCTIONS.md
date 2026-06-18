@@ -33,6 +33,8 @@ Exchange planning:
 
 Exchange recipes:
 - Use `getExchangeWritingPacket` for one exchange, or `getCurrentWritingPacket` plus the current exchange plan for all exchanges.
+- Treat `saved_exchange_recipes` as the exchange recipe list and `focused_exchange_recipe` as the current exchange recipe.
+- Do not treat `scene_packet.recipes`, `saved_recipe_previews`, or `parent_scene_recipe` as exchange recipes.
 - Keep the parent scene recipe intact.
 - Each exchange recipe must state `relationship_to_scene_recipe`: starts, intensifies, complicates, reverses, delays, fulfills, or transitions.
 - Show recipes first. Save with `saveExchangeRecipes` only after approval.
@@ -41,6 +43,7 @@ Focused exchange writing:
 - Call `getExchangeWritingPacket(mode=thin)` unless continuity requires `normal` or `deep`.
 - Write only that exchange, respecting target line count when present.
 - Use the parent scene recipe as macro pressure and the exchange recipe as local beat pattern.
+- Prefer the current `focused_exchange_recipe`; if the user asks for alternatives, choose from `saved_exchange_recipes`.
 - Save approved exchange dialogue with `saveExchangeDialogue`, not `saveDialogueVersion`.
 
 Continuity, contradictions, bible status, arc change, pressure debts, callbacks, future payoff, or song structure:

@@ -204,7 +204,7 @@ components:
           type: string
         operation_key:
           type: string
-          description: Operation key from the runtime manifest or planner, such as story.scene_card.save.
+          description: Operation key from the runtime manifest or planner, such as story.scene_card.save. For exchange recipe work, use exchange.dialogue.current_scene to read saved_exchange_recipes and exchange_recipe_templates, use exchange.recipe_templates.list for the actual exchange recipe database when saved_exchange_recipes are empty, and use exchange.recipes.save to save approved exchange micro-recipes. Do not use recipe.list for exchange recipes.
         confirmed:
           type: boolean
           description: Set true only after explicit user approval when the operation writes to the site.

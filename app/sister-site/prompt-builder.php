@@ -298,6 +298,6 @@ sister_site_page_start('Prompt Builder', 'prompt-builder');
 
     <script type="application/json" id="prompt-builder-data"><?= prompt_builder_json($builderData) ?></script>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="assets/js/sister-site.js"></script>
+    <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
   </main>
 <?php sister_site_page_end(); ?>

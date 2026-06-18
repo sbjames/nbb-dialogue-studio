@@ -52,6 +52,7 @@
     --color-line-strong: #b8c5bd;
     --color-accent: #215c54;
     --color-accent-strong: #16433e;
+    --color-sidebar-bg: #161541;
     --color-accent-soft: #dcefeb;
     --color-ink-inverse: #f8fbf7;
     --color-warn: #8a4a14;
@@ -226,19 +227,6 @@
     overflow-x: hidden;
   }
 
-  .app-shell:not(.is-sidebar-open):not(.is-sidebar-collapsed) .sidebar {
-    transform: translateX(-100%);
-  }
-
-  .app-shell.is-sidebar-open .sidebar {
-    transform: translateX(0);
-  }
-
-  .app-shell.is-sidebar-open .sidebar-scrim {
-    opacity: 1;
-    pointer-events: auto;
-  }
-
   .sidebar {
     display: grid;
     gap: var(--space-5);
@@ -255,7 +243,7 @@
     transform: translateX(-100%);
     transition: transform 0.2s ease;
     z-index: var(--z-modal);
-    background: var(--color-accent-strong);
+    background: var(--color-sidebar-bg);
     color: var(--color-ink-inverse);
   }
 
@@ -374,10 +362,10 @@
       position: sticky;
       top: 0;
       left: auto;
-      min-height: 100vh;
-      width: auto;
-      max-width: none;
-      transform: none;
+    min-height: 100vh;
+    width: auto;
+    max-width: none;
+    transform: none;
       grid-template-rows: auto 1fr auto;
       border-right: 1px solid color-mix(in srgb, var(--color-ink-inverse) 12%, transparent);
       border-bottom: 0;
@@ -412,6 +400,21 @@
 
     .main {
       padding: var(--space-7);
+    }
+  }
+
+  @media (max-width: 55.999rem) {
+    .app-shell:not(.is-sidebar-open) .sidebar {
+      transform: translateX(-100%);
+    }
+
+    .app-shell.is-sidebar-open .sidebar {
+      transform: translateX(0);
+    }
+
+    .app-shell.is-sidebar-open .sidebar-scrim {
+      opacity: 1;
+      pointer-events: auto;
     }
   }
 }
@@ -1310,6 +1313,177 @@
     background: var(--color-surface-tint);
   }
 
+  .brainstorm-session-list,
+  .brainstorm-version-body,
+  .brainstorm-version-detail-body {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .brainstorm-session-card,
+  .brainstorm-version-card,
+  .brainstorm-version-detail {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+    overflow: hidden;
+  }
+
+  .brainstorm-session-card.is-active,
+  .brainstorm-version-card[open],
+  .brainstorm-version-detail[open] {
+    border-color: color-mix(in srgb, var(--color-accent) 42%, var(--color-line));
+    background: var(--color-surface-tint);
+  }
+
+  .brainstorm-session-summary,
+  .brainstorm-version-summary,
+  .brainstorm-version-detail-summary {
+    position: relative;
+    display: grid;
+    gap: var(--space-3);
+    min-height: var(--control-height);
+    cursor: pointer;
+    list-style: none;
+    padding: var(--space-3);
+    padding-right: calc(var(--space-3) + 1.75rem);
+  }
+
+  .brainstorm-session-summary {
+    gap: var(--space-2);
+  }
+
+  .brainstorm-session-summary::-webkit-details-marker,
+  .brainstorm-version-summary::-webkit-details-marker,
+  .brainstorm-version-detail-summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .brainstorm-session-summary::before,
+  .brainstorm-version-summary::before,
+  .brainstorm-version-detail-summary::before {
+    content: "▸";
+    position: absolute;
+    top: var(--space-3);
+    right: var(--space-3);
+    color: var(--color-accent);
+    font-weight: 900;
+    transition: transform .15s ease;
+  }
+
+  .brainstorm-session-card[open] .brainstorm-session-summary::before,
+  .brainstorm-version-card[open] .brainstorm-version-summary::before,
+  .brainstorm-version-detail[open] .brainstorm-version-detail-summary::before {
+    transform: rotate(90deg);
+  }
+
+  .brainstorm-session-summary-main,
+  .brainstorm-version-summary-main,
+  .brainstorm-version-detail-summary > div {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-1);
+  }
+
+  .brainstorm-session-title {
+    display: block;
+    color: var(--color-text);
+    font-size: var(--text-lg);
+    line-height: var(--line-tight);
+    overflow-wrap: anywhere;
+  }
+
+  .brainstorm-session-summary-text {
+    display: block;
+    max-width: 72ch;
+  }
+
+  .brainstorm-session-summary-text,
+  .brainstorm-session-updated,
+  .brainstorm-session-meta-text,
+  .brainstorm-version-detail-summary span {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+
+  .brainstorm-session-summary-meta,
+  .brainstorm-version-summary-meta {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .brainstorm-session-summary-meta {
+    margin-top: var(--space-1);
+    padding-right: var(--space-4);
+  }
+
+  .brainstorm-session-body,
+  .brainstorm-version-body,
+  .brainstorm-version-detail-body {
+    border-top: 1px solid var(--color-line);
+    padding: var(--space-3);
+  }
+
+  .brainstorm-session-body {
+    display: grid;
+    gap: var(--space-3);
+    background: color-mix(in srgb, var(--color-surface) 72%, transparent);
+  }
+
+  .brainstorm-session-body .stack {
+    gap: var(--space-2);
+  }
+
+  .brainstorm-session-body p,
+  .brainstorm-version-detail-body p {
+    max-width: 78ch;
+  }
+
+  .preserve-linebreaks {
+    white-space: pre-line;
+  }
+
+  .brainstorm-session-meta-text {
+    max-width: 78ch;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--color-line);
+  }
+
+  .brainstorm-session-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-3);
+  }
+
+  .brainstorm-session-actions .btn,
+  .brainstorm-session-actions .inline-action-form {
+    flex: 1 1 9rem;
+  }
+
+  .brainstorm-version-picker {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .brainstorm-decisions-field textarea {
+    min-height: 9rem;
+  }
+
+  .decision-list {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding-left: var(--space-5);
+  }
+
+  .decision-list li {
+    overflow-wrap: anywhere;
+  }
+
   .story-context-textarea {
     min-height: 18rem;
     font-family: var(--font-mono);
@@ -1333,6 +1507,22 @@
     width: auto;
     min-height: 0;
     margin: 0;
+  }
+
+  .inline-check {
+    display: flex;
+    min-height: var(--control-height);
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .inline-check input {
+    width: 1.15rem;
+    height: 1.15rem;
+    min-height: 0;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0;
   }
 
   .help-text {
@@ -2113,6 +2303,17 @@
 
     .story-character-list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .brainstorm-version-summary,
+    .brainstorm-version-detail-summary {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+    }
+
+    .brainstorm-version-summary-meta {
+      justify-content: flex-end;
+      padding-right: var(--space-4);
     }
 
     .modal {

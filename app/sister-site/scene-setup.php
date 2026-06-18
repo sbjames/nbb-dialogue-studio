@@ -102,6 +102,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             sister_scene_setup_redirect($postedSceneId);
         }
 
+        if ($action === 'update_sister_scene_status') {
+            if ($postedSceneId <= 0) {
+                throw new RuntimeException('Scene is required.');
+            }
+            $updatedScene = sister_scene_update_status($postedSceneId, (string)($_POST['scene_status'] ?? 'active'), 'sister-scene-setup');
+            $_SESSION['flash_success'] = 'Set scene status to ' . (string)($updatedScene['status'] ?? 'active') . '.';
+            sister_scene_setup_redirect($postedSceneId);
+        }
+
+        if ($action === 'delete_sister_scene') {
+            if ($postedSceneId <= 0) {
+                throw new RuntimeException('Scene is required.');
+            }
+            if ((string)($_POST['delete_confirm_step'] ?? '') !== 'final') {
+                throw new RuntimeException('Scene deletion needs final confirmation.');
+            }
+            $deleted = sister_scene_delete($postedSceneId);
+            $deletedScene = is_array($deleted['scene'] ?? null) ? $deleted['scene'] : [];
+            $fallbackSceneId = (int)($deleted['fallback_scene_id'] ?? 0);
+            $_SESSION['flash_success'] = 'Deleted "' . (string)($deletedScene['title'] ?? 'scene') . '".';
+            sister_scene_setup_redirect($fallbackSceneId);
+        }
+
         if (!in_array($action, ['create_sister_scene', 'save_sister_scene', 'save_sister_scene_set_active'], true)) {
             throw new RuntimeException('Unknown scene setup action.');
         }
@@ -152,6 +175,8 @@ $flashSuccess = $_SESSION['flash_success'] ?? '';
 unset($_SESSION['flash_error'], $_SESSION['flash_success']);
 $isEditing = $selectedSceneId > 0;
 $isActiveScene = $isEditing && $activeSceneId === $selectedSceneId;
+$confirmDeleteScene = $isEditing && isset($_GET['confirm_delete_scene']);
+$finalConfirmDeleteScene = $isEditing && isset($_GET['final_confirm_delete_scene']);
 
 sister_site_page_start($isEditing ? 'Edit Scene' : 'New Scene', 'scene-setup');
 ?>
@@ -327,6 +352,25 @@ sister_site_page_start($isEditing ? 'Edit Scene' : 'New Scene', 'scene-setup');
       </div>
     </form>
 
+    <?php if ($isEditing): ?>
+      <section class="panel">
+        <div class="script-scene-heading">
+          <p class="eyebrow">Scene status</p>
+          <h2>Status: <?= h((string)($selectedScene['status'] ?? 'active')) ?></h2>
+        </div>
+        <form method="post" action="scene-setup.php?scene_id=<?= $selectedSceneId ?>" class="toolbar">
+          <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+          <input type="hidden" name="action" value="update_sister_scene_status">
+          <input type="hidden" name="scene_id" value="<?= $selectedSceneId ?>">
+          <?php foreach ($basicStatuses as $status): ?>
+            <button class="btn <?= (string)($selectedScene['status'] ?? 'active') === $status ? 'primary' : '' ?>" type="submit" name="scene_status" value="<?= h($status) ?>" <?= (string)($selectedScene['status'] ?? 'active') === $status ? 'disabled' : '' ?>>
+              <?= h(ucfirst($status)) ?>
+            </button>
+          <?php endforeach; ?>
+        </form>
+      </section>
+    <?php endif; ?>
+
     <?php if ($isEditing && !$isActiveScene): ?>
       <form method="post" action="scene-setup.php?scene_id=<?= $selectedSceneId ?>" class="panel scene-active-panel">
         <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
@@ -335,8 +379,41 @@ sister_site_page_start($isEditing ? 'Edit Scene' : 'New Scene', 'scene-setup');
         <button class="btn primary" type="submit">Set as active scene</button>
       </form>
     <?php endif; ?>
+
+    <?php if ($isEditing): ?>
+      <section class="panel">
+        <div class="script-scene-heading">
+          <p class="eyebrow">Danger zone</p>
+          <h2>Delete scene</h2>
+          <p class="muted">Remove this scene, its dialogue, exchange setup, recipe previews, and scene-specific character setup.</p>
+        </div>
+        <?php if ($finalConfirmDeleteScene): ?>
+          <div class="toolbar">
+            <span>Final confirmation: delete this scene permanently?</span>
+            <form method="post" action="scene-setup.php?scene_id=<?= $selectedSceneId ?>">
+              <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
+              <input type="hidden" name="action" value="delete_sister_scene">
+              <input type="hidden" name="scene_id" value="<?= $selectedSceneId ?>">
+              <input type="hidden" name="delete_confirm_step" value="final">
+              <button class="btn danger" type="submit">Delete permanently</button>
+            </form>
+            <a class="btn" href="scene-setup.php?scene_id=<?= $selectedSceneId ?>">Cancel</a>
+          </div>
+        <?php elseif ($confirmDeleteScene): ?>
+          <div class="toolbar">
+            <span>First confirmation: this cannot be undone from this screen.</span>
+            <a class="btn danger" href="scene-setup.php?scene_id=<?= $selectedSceneId ?>&final_confirm_delete_scene=1">Continue to final confirm</a>
+            <a class="btn" href="scene-setup.php?scene_id=<?= $selectedSceneId ?>">Cancel</a>
+          </div>
+        <?php else: ?>
+          <div class="toolbar">
+            <a class="btn danger" href="scene-setup.php?scene_id=<?= $selectedSceneId ?>&confirm_delete_scene=1">Delete scene</a>
+          </div>
+        <?php endif; ?>
+      </section>
+    <?php endif; ?>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="../assets/js/app.js"></script>
-  <script src="assets/js/sister-site.js"></script>
+  <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
 <?php sister_site_page_end(); ?>

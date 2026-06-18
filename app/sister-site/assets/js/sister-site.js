@@ -8,18 +8,25 @@
   }
 
   function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      return navigator.clipboard.writeText(text);
+    function fallbackCopy() {
+      const fallback = document.createElement('textarea');
+      fallback.value = text;
+      fallback.setAttribute('readonly', '');
+      fallback.style.position = 'fixed';
+      fallback.style.top = '-1000px';
+      document.body.append(fallback);
+      fallback.select();
+      document.execCommand('copy');
+      fallback.remove();
     }
-    const fallback = document.createElement('textarea');
-    fallback.value = text;
-    fallback.setAttribute('readonly', '');
-    fallback.style.position = 'fixed';
-    fallback.style.top = '-1000px';
-    document.body.append(fallback);
-    fallback.select();
-    document.execCommand('copy');
-    fallback.remove();
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(() => {
+        fallbackCopy();
+      });
+    }
+
+    fallbackCopy();
     return Promise.resolve();
   }
 
@@ -32,6 +39,42 @@
         showToast('Copied.');
       });
     });
+  });
+
+  document.querySelectorAll('[data-decisions-text]').forEach((textarea) => {
+    const selector = textarea.getAttribute('data-decisions-json-target');
+    const jsonField = selector ? document.querySelector(selector) : null;
+    const form = textarea.closest('form');
+    if (!jsonField || !form) return;
+
+    function lineToDecision(line) {
+      return line.replace(/^\s*(?:[-*]|\d+[.)])\s*/, '').trim();
+    }
+
+    function decisionsToJson() {
+      const text = textarea.value.trim();
+      if (!text) {
+        jsonField.value = '';
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(text);
+        jsonField.value = JSON.stringify(parsed, null, 2);
+        return;
+      } catch (error) {
+        // Plain-language decisions are converted below.
+      }
+
+      const decisions = text
+        .split(/\r?\n+/)
+        .map(lineToDecision)
+        .filter(Boolean)
+        .map((decision) => ({ decision }));
+      jsonField.value = decisions.length ? JSON.stringify(decisions, null, 2) : '';
+    }
+
+    form.addEventListener('submit', decisionsToJson);
   });
 
   document.querySelectorAll('[data-lock-exchange-lines]').forEach((button) => {

@@ -59,7 +59,7 @@ final class PlannerService
             } elseif ($selected['intent_key'] === 'dialogue.rules.read') {
                 $notes = 'Fetch the context pack and summarize the returned dialogue writing rules. No scene selector is required for this rules-only request.';
             } elseif ($selected['intent_key'] === 'exchange.dialogue.preview_recipes') {
-                $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange and available exchange recipes. Generate previews in chat only; do not save.';
+                $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange. Use exchanges[].saved_exchange_recipes as the saved exchange recipe list and current_exchange_recipe as the current micro-recipe. If no saved exchange recipes exist, call exchange.recipe_templates.list or use exchange_recipe_templates from the packet for the actual exchange recipe database. Do not use recipe.list for exchange recipes. Generate previews in chat only; do not save.';
             } elseif ($selected['intent_key'] === 'brainstorming.session.manage') {
                 $notes = 'Fetch the brainstorming guidance. Use brainstorming.sessions.list or brainstorming.session.get only when continuing an existing session; use story.outline.get only if the user asks to brainstorm against story structure. Save only approved snapshots with brainstorming.session.save. Do not create cards, characters, canon, dialogue, songs, or scenes from this prompt.';
             } elseif ($selected['intent_key'] === 'context.notes.manage') {
@@ -244,6 +244,11 @@ final class PlannerService
                     $score += 90;
                 }
             }
+            $negatedSceneRecipes = preg_match('/\b(?:not|no|without)\s+(?:the\s+)?scene recipes?\b/', $text) === 1
+                || preg_match('/\b(?:rather than|instead of)\s+(?:the\s+)?scene recipes?\b/', $text) === 1;
+            $negatedExchangeRecipes = preg_match('/\b(?:not|no|without)\s+(?:the\s+)?exchange recipes?\b/', $text) === 1
+                || preg_match('/\b(?:rather than|instead of)\s+(?:the\s+)?exchange recipes?\b/', $text) === 1;
+
             if ($rule['intent_key'] === 'recipe.lens') {
                 if (preg_match('/\b(recipe|recipes|lens|preview|previews|compare)\b/', $text)) {
                     $score += 35;
@@ -251,36 +256,47 @@ final class PlannerService
                 if (preg_match('/\b(every|all|each|plays?|fit|tailor)\b/', $text)) {
                     $score += 25;
                 }
+                if (!$negatedSceneRecipes && preg_match('/\bscene recipes?\b|\bscene recipe list\b/', $text)) {
+                    $score += 80;
+                }
             }
             if ($rule['intent_key'] === 'exchange.dialogue.preview_recipes') {
-                if (preg_match('/\b(preview|previews|variant|variants|option|options)\b.*\b(dialogue|dialog|lines)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
-                    $score += 90;
-                }
-                if (preg_match('/\b(generate|write|draft|create)\b.*\b(dialogue|dialog|lines)\b.*\b(each|every|all)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
-                    $score += 90;
-                }
-                if (preg_match('/\bnext exchang(?:e)?\b.*\b(generate|write|draft|create)?\b.*\b(dialogue|dialog|lines)\b.*\b(recipe|recipes)\b/', $text)) {
-                    $score += 85;
-                }
-                if (preg_match('/\bnext exchang(?:e)?\b.*\b(recipe|recipes)\b.*\b(dialogue|dialog|lines)\b/', $text)) {
-                    $score += 85;
-                }
-                if (preg_match('/\b(dialogue|dialog|lines)\b.*\b(each|every|all)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
-                    $score += 75;
-                }
-                if (preg_match('/\bexchange\b.*\b(dialogue|dialog|lines)\b.*\b(recipe|recipes)\b.*\bpreview/', $text)) {
-                    $score += 75;
+                if ($negatedExchangeRecipes) {
+                    $score -= 120;
+                } else {
+                    if (preg_match('/\b(preview|previews|variant|variants|option|options)\b.*\b(dialogue|dialog|lines)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
+                        $score += 90;
+                    }
+                    if (preg_match('/\b(generate|write|draft|create)\b.*\b(dialogue|dialog|lines)\b.*\b(each|every|all)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
+                        $score += 90;
+                    }
+                    if (preg_match('/\bnext exchang(?:e)?\b.*\b(generate|write|draft|create)?\b.*\b(dialogue|dialog|lines)\b.*\b(recipe|recipes)\b/', $text)) {
+                        $score += 85;
+                    }
+                    if (preg_match('/\bnext exchang(?:e)?\b.*\b(recipe|recipes)\b.*\b(dialogue|dialog|lines)\b/', $text)) {
+                        $score += 85;
+                    }
+                    if (preg_match('/\b(dialogue|dialog|lines)\b.*\b(each|every|all)\b.*\b(exchange recipes?|recipes?)\b/', $text)) {
+                        $score += 75;
+                    }
+                    if (preg_match('/\bexchange\b.*\b(dialogue|dialog|lines)\b.*\b(recipe|recipes)\b.*\bpreview/', $text)) {
+                        $score += 75;
+                    }
                 }
             }
             if ($rule['intent_key'] === 'exchange.recipes') {
-                if (preg_match('/\b(exchange recipes?|tailored exchange recipes?|micro[- ]recipes?)\b/', $text)) {
-                    $score += 85;
-                }
-                if (preg_match('/\b(generate|create|draft|show|make|tailor|revise)\b.*\bexchanges?\b.*\brecipes?\b/', $text)) {
-                    $score += 70;
-                }
-                if (preg_match('/\brecipes?\b.*\b(each|all|every|current)\b.*\bexchanges?\b/', $text)) {
-                    $score += 65;
+                if ($negatedExchangeRecipes) {
+                    $score -= 120;
+                } else {
+                    if (preg_match('/\b(exchange recipes?|tailored exchange recipes?|micro[- ]recipes?)\b/', $text)) {
+                        $score += 85;
+                    }
+                    if (preg_match('/\b(generate|create|draft|show|make|tailor|revise)\b.*\bexchanges?\b.*\brecipes?\b/', $text)) {
+                        $score += 70;
+                    }
+                    if (preg_match('/\brecipes?\b.*\b(each|all|every|current)\b.*\bexchanges?\b/', $text)) {
+                        $score += 65;
+                    }
                 }
             }
             if ($rule['intent_key'] === 'exchange.plan') {

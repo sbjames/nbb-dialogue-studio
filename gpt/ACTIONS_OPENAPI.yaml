@@ -122,6 +122,7 @@ components:
           type: string
     ExchangeRecipe:
       type: object
+      description: Exchange-scoped micro-recipe saved to scene_exchange_recipes. Use this for focused exchange dialogue, not for scene-level recipe previews.
       additionalProperties: true
       properties:
         exchange_id:
@@ -313,7 +314,7 @@ paths:
     get:
       operationId: getExchangeWritingPacket
       summary: Get a focused writing packet for one exchange inside a scene.
-      description: Use when the user asks to work on exchange 1, exchange 2, or another specific exchange. The parent scene recipe remains the macro pressure engine.
+      description: Use when the user asks to work on exchange 1, exchange 2, or another specific exchange. Read saved exchange micro-recipes from saved_exchange_recipes and the current one from focused_exchange_recipe. The parent scene recipe remains macro pressure context and is not the exchange recipe list.
       parameters:
         - in: query
           name: exchange_id
@@ -501,7 +502,7 @@ paths:
     post:
       operationId: saveExchangeRecipes
       summary: Save approved tailored exchange recipes.
-      description: Use after showing exchange recipes and receiving user permission to save them.
+      description: Use after showing exchange micro-recipes and receiving user permission to save them. This appends rows to scene_exchange_recipes for the target exchange; those rows later appear in getExchangeWritingPacket as saved_exchange_recipes.
       requestBody:
         required: true
         content:

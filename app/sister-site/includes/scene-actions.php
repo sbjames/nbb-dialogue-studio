@@ -7,6 +7,24 @@ function sister_scene_status(string $status): string
     return in_array($status, $allowed, true) ? $status : 'active';
 }
 
+function sister_scene_update_status(int $sceneId, string $status, string $sourceLabel = 'sister-scene-setup'): array
+{
+    Repository::ensureRevisionTables();
+
+    $scene = Repository::findScene($sceneId);
+    if (!$scene) {
+        throw new RuntimeException('Scene not found.');
+    }
+
+    $normalizedStatus = sister_scene_status($status);
+    $before = Repository::snapshotRecord('scenes', $sceneId);
+    $stmt = db()->prepare('UPDATE scenes SET status = ? WHERE id = ?');
+    $stmt->execute([$normalizedStatus, $sceneId]);
+    Repository::logRevision('scenes', $sceneId, 'update', $before, Repository::snapshotRecord('scenes', $sceneId), 'web-ui', $sourceLabel);
+
+    return Repository::findScene($sceneId) ?: $scene;
+}
+
 function sister_scene_unique_slug(string $slug, ?int $sceneId = null): string
 {
     $base = $slug !== '' ? $slug : slugify('scene');
@@ -135,6 +153,106 @@ function sister_scene_remove_character(int $sceneId, int $characterId): void
     $before = Repository::snapshotRecord('scene_characters', $sceneCharacterId);
     execute_sql('DELETE FROM scene_characters WHERE id = ?', [$sceneCharacterId]);
     Repository::logRevision('scene_characters', $sceneCharacterId, 'delete', $before, null, 'web-ui', 'sister-scene-setup');
+}
+
+function sister_scene_table_exists(string $table): bool
+{
+    static $cache = [];
+    if (array_key_exists($table, $cache)) {
+        return $cache[$table];
+    }
+
+    $stmt = db()->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?');
+    $stmt->execute([$table]);
+    $cache[$table] = (int)$stmt->fetchColumn() > 0;
+    return $cache[$table];
+}
+
+function sister_scene_execute_if_table_exists(string $table, string $sql, array $params): void
+{
+    if (!sister_scene_table_exists($table)) {
+        return;
+    }
+
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+}
+
+function sister_scene_execute_if_tables_exist(array $tables, string $sql, array $params): void
+{
+    foreach ($tables as $table) {
+        if (!sister_scene_table_exists((string)$table)) {
+            return;
+        }
+    }
+
+    $stmt = db()->prepare($sql);
+    $stmt->execute($params);
+}
+
+function sister_scene_delete(int $sceneId): array
+{
+    Repository::ensureRevisionTables();
+    Repository::ensureExchangeTables();
+
+    $scene = Repository::findScene($sceneId);
+    if (!$scene) {
+        throw new RuntimeException('Scene not found.');
+    }
+
+    $before = Repository::snapshotRecord('scenes', $sceneId);
+    $fallback = row('SELECT id FROM scenes WHERE id <> ? ORDER BY sort_order ASC, id ASC LIMIT 1', [$sceneId]);
+    $fallbackSceneId = $fallback ? (int)$fallback['id'] : 0;
+    $wasActiveScene = Repository::getCurrentSceneId() === $sceneId;
+
+    $pdo = db();
+    $batchId = Repository::createChangeBatch('Sister-site scene deletion', 'web-ui', 'sister-scene-setup', 'Deleted a scene from the sister-site scene setup page.');
+    try {
+        $pdo->beginTransaction();
+
+        sister_scene_execute_if_table_exists('story_generations', 'UPDATE story_generations SET scene_id = NULL WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('story_brainstorm_sessions', 'UPDATE story_brainstorm_sessions SET scene_id = NULL WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('canon_items', 'UPDATE canon_items SET scene_id = NULL WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('context_items', 'UPDATE context_items SET scene_id = NULL WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_story_cards', 'UPDATE scene_story_cards SET reprise_of_scene_id = NULL WHERE reprise_of_scene_id = ?', [$sceneId]);
+
+        sister_scene_execute_if_tables_exist(['scene_exchanges', 'exchange_dialogue_line_alternates'], 'DELETE FROM exchange_dialogue_line_alternates WHERE exchange_id IN (SELECT id FROM scene_exchanges WHERE scene_id = ?)', [$sceneId]);
+        sister_scene_execute_if_tables_exist(['scene_exchanges', 'exchange_variables'], 'DELETE FROM exchange_variables WHERE exchange_id IN (SELECT id FROM scene_exchanges WHERE scene_id = ?)', [$sceneId]);
+        sister_scene_execute_if_table_exists('exchange_dialogue_line_keys', 'DELETE FROM exchange_dialogue_line_keys WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('exchange_dialogue_lines', 'DELETE FROM exchange_dialogue_lines WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('exchange_dialogue_versions', 'DELETE FROM exchange_dialogue_versions WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_tables_exist(['scene_exchanges', 'scene_exchange_recipes'], 'DELETE FROM scene_exchange_recipes WHERE exchange_id IN (SELECT id FROM scene_exchanges WHERE scene_id = ?)', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_exchanges', 'DELETE FROM scene_exchanges WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_exchange_plans', 'DELETE FROM scene_exchange_plans WHERE scene_id = ?', [$sceneId]);
+
+        sister_scene_execute_if_table_exists('dialogue_lines', 'DELETE FROM dialogue_lines WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('dialogue_versions', 'DELETE FROM dialogue_versions WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('recipe_previews', 'DELETE FROM recipe_previews WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_characters', 'DELETE FROM scene_characters WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_story_cards', 'DELETE FROM scene_story_cards WHERE scene_id = ?', [$sceneId]);
+        sister_scene_execute_if_table_exists('scene_order_items', 'DELETE FROM scene_order_items WHERE scene_id = ?', [$sceneId]);
+
+        if ($wasActiveScene) {
+            set_setting('active_scene_id', $fallbackSceneId > 0 ? (string)$fallbackSceneId : null);
+        }
+
+        $stmt = $pdo->prepare('DELETE FROM scenes WHERE id = ?');
+        $stmt->execute([$sceneId]);
+        Repository::logRevision('scenes', $sceneId, 'delete', $before, null, 'web-ui', 'sister-scene-setup', $batchId, 'Deleted scene and dependent scene records.');
+
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+
+    return [
+        'scene' => $scene,
+        'fallback_scene_id' => $fallbackSceneId,
+        'was_active_scene' => $wasActiveScene,
+    ];
 }
 
 function sister_scene_save_characters(int $sceneId, array $rows): void

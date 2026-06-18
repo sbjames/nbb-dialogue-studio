@@ -10,6 +10,27 @@ if (!is_installed() || empty($config['debug']) || !$isLocalRequest) {
     exit('Not found');
 }
 
+function dev_login_redirect_target(): string
+{
+    $redirect = trim((string)($_GET['redirect'] ?? 'index.php'));
+    if ($redirect === '') {
+        return 'index.php';
+    }
+    if (str_starts_with($redirect, '/') || str_contains($redirect, '\\') || str_contains($redirect, "\0")) {
+        return 'index.php';
+    }
+    if (preg_match('/^[a-z][a-z0-9+.-]*:/i', $redirect)) {
+        return 'index.php';
+    }
+
+    $path = parse_url($redirect, PHP_URL_PATH);
+    if (!is_string($path) || $path === '' || str_contains($path, '..')) {
+        return 'index.php';
+    }
+
+    return $redirect;
+}
+
 $user = row('SELECT * FROM users ORDER BY id ASC LIMIT 1');
 if (!$user) {
     http_response_code(500);
@@ -18,5 +39,5 @@ if (!$user) {
 
 $_SESSION['user_id'] = (int)$user['id'];
 $_SESSION['user_email'] = (string)$user['email'];
-header('Location: index.php');
+header('Location: ' . dev_login_redirect_target());
 exit;
