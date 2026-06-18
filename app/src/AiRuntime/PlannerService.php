@@ -60,6 +60,8 @@ final class PlannerService
                 $notes = 'Fetch the context pack and summarize the returned dialogue writing rules. No scene selector is required for this rules-only request.';
             } elseif ($selected['intent_key'] === 'exchange.dialogue.preview_recipes') {
                 $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange and available exchange recipes. Generate previews in chat only; do not save.';
+            } elseif ($selected['intent_key'] === 'brainstorming.session.manage') {
+                $notes = 'Fetch the brainstorming guidance. Use brainstorming.sessions.list or brainstorming.session.get only when continuing an existing session; use story.outline.get only if the user asks to brainstorm against story structure. Save only approved snapshots with brainstorming.session.save. Do not create cards, characters, canon, dialogue, songs, or scenes from this prompt.';
             } elseif ($selected['intent_key'] === 'context.notes.manage') {
                 $notes = 'Fetch the continuity/context guidance and answer from operation_map. Use context.text_blob.save for approved living-bible notes, ramble captures, draft plans, motifs, callbacks, and development notes; no scene selector is required unless the user wants the note tied to one scene.';
             } elseif (str_starts_with((string)$selected['intent_key'], 'story.')) {
@@ -155,6 +157,12 @@ final class PlannerService
                 if ($isMetaToolQuestion && preg_match('/\b(one[- ]scene|single scene|scene card|story card|scene engine|story engine|scene packet|story packet)\b/', $contextText)) {
                     $score += 65;
                 }
+                if (preg_match('/\b(brainstorm|brainstorming|creative blast|ramble|rambling|save-ready brainstorming)\b/', $contextText)) {
+                    $score -= 150;
+                }
+                if (preg_match('/\b(not|isn.t|aren.t|without|instead of)\b.*\b(story card|scene card|story[- ]?card|scene[- ]?card|story engine|scene engine)\b/', $contextText)) {
+                    $score -= 90;
+                }
             }
             if ($rule['intent_key'] === 'story.scene.move') {
                 if (preg_match('/\b(move|reorder|place|put|shift|cut|restore)\b.*\bscene\b/', $text)) {
@@ -170,6 +178,26 @@ final class PlannerService
                 }
                 if (preg_match('/\b(across|between|whole story|outline)\b.*\b(continuity|arc|motif|callback|payoff|song)\b/', $text)) {
                     $score += 75;
+                }
+            }
+            if ($rule['intent_key'] === 'brainstorming.session.manage') {
+                if (preg_match('/\b(brainstorm|brainstorming|creative blast|ramble|rambling|freewrite|free write|scratch ideas?|organize my thoughts|organise my thoughts|save my ramble)\b/', $contextText)) {
+                    $score += 105;
+                }
+                if (preg_match('/\b(pull|fetch|get|list|show|continue|resume|open)\b.*\b(brainstorm|brainstorming session|creative blast|ramble)\b/', $text)) {
+                    $score += 95;
+                }
+                if (preg_match('/\b(character traits?|plot|flow|song|lyrics|theme|scene ideas?|structure|worldbuilding)\b.*\b(brainstorm|brainstorming|session|ramble|ideas?)\b/', $contextText)) {
+                    $score += 95;
+                }
+                if (preg_match('/\b(brainstorm|brainstorming|ramble|ideas?)\b.*\b(character traits?|plot|flow|song|lyrics|theme|scene ideas?|structure|worldbuilding|outline)\b/', $contextText)) {
+                    $score += 95;
+                }
+                if ($saveVerb && preg_match('/\b(brainstorm|brainstorming|creative blast|ramble|organized thoughts|organised thoughts|save-ready brainstorming|brainstorming\.session\.save)\b/', $contextText)) {
+                    $score += 115;
+                }
+                if (preg_match('/\b(story outline|story structure|whole play|act structure|outline)\b.*\b(brainstorm|brainstorming|ideas?|ramble)\b/', $contextText)) {
+                    $score += 85;
                 }
             }
             if ($rule['intent_key'] === 'context.notes.manage') {

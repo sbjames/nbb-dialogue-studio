@@ -62,6 +62,12 @@ function ai_runtime_attachment_targets(): array {
             'bundle_keys' => ['story.planning.context'],
             'intent_keys' => ['story.outline', 'story.scene.plan', 'story.scene.move', 'story.continuity.review', 'story.generation.manage'],
         ],
+        'brainstorming_sessions' => [
+            'label' => 'Brainstorming',
+            'description' => 'Use this rule when formatting, organizing, continuing, or saving sandbox brainstorming sessions.',
+            'bundle_keys' => ['brainstorming.session.context'],
+            'intent_keys' => ['brainstorming.session.manage'],
+        ],
         'runtime_workflow' => [
             'label' => 'Tool workflow',
             'description' => 'Use this only for tool-routing, save-policy, or operation-map instructions.',
@@ -346,6 +352,7 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
               <option value="dialogue_format">Dialogue format rule</option>
               <option value="character_default">Character default rule</option>
               <option value="story_workflow">Story planning workflow rule</option>
+              <option value="brainstorming_format">Brainstorming format rule</option>
               <option value="tool_policy">Save/tool policy rule</option>
             </select>
           </label>
@@ -383,6 +390,7 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
           <div class="quick-actions">
             <button type="button" class="btn" data-attach-preset="dialogue">Select dialogue defaults</button>
             <button type="button" class="btn" data-attach-preset="story">Select story planning</button>
+            <button type="button" class="btn" data-attach-preset="brainstorming">Select brainstorming</button>
             <button type="button" class="btn" data-attach-preset="clear">Clear attachments</button>
           </div>
         </details>
@@ -495,6 +503,14 @@ const instructionTemplates = {
     tags: 'workflow, story, planning',
     body: 'Describe the story-planning behavior the GPT must follow. Include when to pull outline context, when to pull one-scene packets, output order, and what must wait for save approval.'
   },
+  brainstorming_format: {
+    key: 'format.brainstorming.',
+    title: 'Brainstorming Format Rule',
+    type: 'format',
+    priority: '42',
+    tags: 'format, brainstorming, ramble',
+    body: 'Describe exactly how the GPT should organize the user\\'s ramble into a brainstorming snapshot. Include required sections, naming/tagging conventions, how to preserve raw thoughts, how to separate decisions from open questions, and what must stay sandboxed.'
+  },
   tool_policy: {
     key: 'policy.',
     title: 'Tool Policy Rule',
@@ -535,6 +551,11 @@ document.getElementById('apply-instruction-template')?.addEventListener('click',
       input.checked = input.value === 'story_planning';
     });
   }
+  if (selected === 'brainstorming_format') {
+    document.querySelectorAll('input[name="attach_targets[]"]').forEach((input) => {
+      input.checked = input.value === 'brainstorming_sessions';
+    });
+  }
 });
 
 document.querySelectorAll('[data-attach-preset]').forEach((button) => {
@@ -547,6 +568,10 @@ document.querySelectorAll('[data-attach-preset]').forEach((button) => {
       }
       if (preset === 'story') {
         input.checked = input.value === 'story_planning';
+        return;
+      }
+      if (preset === 'brainstorming') {
+        input.checked = input.value === 'brainstorming_sessions';
         return;
       }
       input.checked = false;

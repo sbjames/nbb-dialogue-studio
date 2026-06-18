@@ -23,6 +23,10 @@ final class RepositoryOperation implements OperationHandlerInterface
             'story.scene_card.save' => $this->saveStorySceneCard($payload),
             'story.scene.move' => $this->moveStoryScene($payload),
             'story.generation.save' => $this->saveStoryGeneration($payload),
+            'brainstorming.sessions.list' => $this->brainstormSessionsList($payload),
+            'brainstorming.session.get' => $this->brainstormSessionGet($payload),
+            'brainstorming.session.save' => $this->saveBrainstormSession($payload),
+            'brainstorming.session.archive' => $this->archiveBrainstormSession($payload),
             'exchange.packet.get' => $this->exchangeWritingPacket($payload),
             'exchange.dialogue.current_scene' => $this->currentSceneExchangeDialogue($payload),
             'recipe.list' => $this->listRecipes(),
@@ -186,6 +190,75 @@ final class RepositoryOperation implements OperationHandlerInterface
         return [
             'story_generation_id' => $generationId,
             'story_generation' => \Repository::findStoryGeneration($generationId),
+        ];
+    }
+
+    private function brainstormSessionsList(array $payload): array
+    {
+        \Repository::ensureStoryEngineTables();
+        $filters = [
+            'intent_type' => (string)($payload['intent_type'] ?? ''),
+            'status' => (string)($payload['status'] ?? ''),
+            'tags' => (string)($payload['tags'] ?? ''),
+            'search' => (string)($payload['search'] ?? $payload['title'] ?? ''),
+            'include_archived' => !empty($payload['include_archived']),
+        ];
+        return [
+            'packet_type' => 'brainstorming_sessions',
+            'sessions' => \Repository::storyBrainstormSessions($filters, (int)($payload['limit'] ?? 30)),
+            'intent_type_options' => \Repository::brainstormIntentTypeLabels(),
+            'action_policy_hint' => 'Use brainstorming.session.get to continue a specific session. Do not create story cards, characters, canon, scenes, songs, or dialogue from brainstorming unless the user switches workflows explicitly.',
+        ];
+    }
+
+    private function brainstormSessionGet(array $payload): array
+    {
+        \Repository::ensureStoryEngineTables();
+        $sessionId = (int)($payload['session_id'] ?? $payload['id'] ?? 0);
+        if ($sessionId <= 0) {
+            $search = trim((string)($payload['search'] ?? $payload['title'] ?? ''));
+            if ($search !== '') {
+                return [
+                    'packet_type' => 'brainstorming_session_candidates',
+                    'sessions' => \Repository::storyBrainstormSessions([
+                        'search' => $search,
+                        'include_archived' => !empty($payload['include_archived']),
+                    ], (int)($payload['limit'] ?? 10)),
+                    'action_policy_hint' => 'Choose the matching session_id, then call brainstorming.session.get for full version history.',
+                ];
+            }
+            throw new RuntimeError('MISSING_SESSION_ID', 'session_id or a search/title selector is required.', true, 422);
+        }
+        $session = \Repository::findStoryBrainstormSession($sessionId, (bool)($payload['include_versions'] ?? true));
+        if (!$session) {
+            throw new RuntimeError('BRAINSTORM_SESSION_NOT_FOUND', 'No brainstorming session exists for the selected session_id.', true, 404);
+        }
+        return [
+            'packet_type' => 'brainstorming_session',
+            'session' => $session,
+            'action_policy_hint' => 'Continue brainstorming in chat. Save only a new brainstorming snapshot after explicit approval.',
+        ];
+    }
+
+    private function saveBrainstormSession(array $payload): array
+    {
+        $sessionId = \Repository::saveStoryBrainstormSession($payload, 'gpt-v2');
+        return [
+            'brainstorming_session_id' => $sessionId,
+            'session' => \Repository::findStoryBrainstormSession($sessionId, true),
+        ];
+    }
+
+    private function archiveBrainstormSession(array $payload): array
+    {
+        $sessionId = (int)($payload['session_id'] ?? $payload['id'] ?? 0);
+        if ($sessionId <= 0) {
+            throw new RuntimeError('MISSING_SESSION_ID', 'session_id is required.', true, 422);
+        }
+        \Repository::archiveStoryBrainstormSession($sessionId, (string)($payload['status'] ?? 'archived'), 'gpt-v2');
+        return [
+            'brainstorming_session_id' => $sessionId,
+            'session' => \Repository::findStoryBrainstormSession($sessionId, true),
         ];
     }
 

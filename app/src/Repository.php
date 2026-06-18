@@ -17,6 +17,21 @@ final class Repository
         'world_rule',
     ];
 
+    private const BRAINSTORM_INTENT_TYPES = [
+        'general' => 'General',
+        'character_traits' => 'Character traits',
+        'plot' => 'Plot',
+        'flow' => 'Flow',
+        'song' => 'Song',
+        'theme' => 'Theme',
+        'scene_idea' => 'Scene idea',
+        'structure' => 'Structure',
+        'lyrics' => 'Lyrics',
+        'worldbuilding' => 'Worldbuilding',
+    ];
+
+    private const BRAINSTORM_STATUSES = ['active', 'paused', 'archived', 'locked'];
+
     private const REVISION_COLUMNS = [
         'characters' => ['slug', 'name', 'archetype', 'core_identity', 'current_want', 'current_fear', 'current_state', 'arc_notes', 'voice_notes', 'do_not_write', 'status'],
         'scenes' => ['slug', 'title', 'sort_order', 'act_number', 'scene_number', 'location', 'summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger', 'active_rule_set_id', 'status'],
@@ -34,6 +49,8 @@ final class Repository
         'scene_order_items' => ['project_id', 'draft_id', 'scene_id', 'act_number', 'section_label', 'order_key', 'display_scene_number', 'is_active', 'status'],
         'scene_story_cards' => ['project_id', 'draft_id', 'scene_id', 'card_version', 'is_current', 'scene_type', 'structural_beat', 'scene_purpose', 'pov_character_id', 'focus_character_id', 'opposing_force', 'dramatic_question', 'thematic_question', 'entry_state', 'exit_state', 'value_start', 'value_end', 'value_shift', 'inciting_incident', 'progressive_complication', 'crisis_question', 'climax_choice', 'resolution', 'objective', 'obstacle', 'stakes', 'urgency', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'song_trigger', 'song_type', 'song_function', 'reprise_of_scene_id', 'motifs_json', 'setup_payoff_json', 'gpt_brief', 'notes', 'status'],
         'story_generations' => ['project_id', 'draft_id', 'scene_id', 'generation_type', 'title', 'brief', 'context_md', 'output_text', 'acceptance_notes', 'status', 'created_by'],
+        'story_brainstorm_sessions' => ['project_id', 'draft_id', 'scene_id', 'character_id', 'title', 'intent_type', 'tags', 'status', 'created_by', 'source_label'],
+        'story_brainstorm_versions' => ['session_id', 'version_number', 'raw_capture', 'organized_notes', 'summary', 'open_questions', 'decisions_json', 'source_prompt', 'created_by'],
     ];
 
     public static function ensureRevisionTables(): void
@@ -582,6 +599,49 @@ final class Repository
                 CONSTRAINT fk_story_generations_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS story_brainstorm_sessions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                project_id INT NOT NULL,
+                draft_id INT NOT NULL,
+                scene_id INT NULL,
+                character_id INT NULL,
+                title VARCHAR(190) NOT NULL,
+                intent_type VARCHAR(80) NOT NULL DEFAULT "general",
+                tags VARCHAR(255) NULL,
+                status ENUM("active","paused","archived","locked") NOT NULL DEFAULT "active",
+                created_by VARCHAR(80) DEFAULT "web-ui",
+                source_label VARCHAR(190) NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_story_brainstorm_draft_status (draft_id, status, updated_at),
+                INDEX idx_story_brainstorm_intent_status (intent_type, status, updated_at),
+                INDEX idx_story_brainstorm_scene (scene_id),
+                INDEX idx_story_brainstorm_character (character_id),
+                CONSTRAINT fk_story_brainstorm_sessions_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+                CONSTRAINT fk_story_brainstorm_sessions_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+                CONSTRAINT fk_story_brainstorm_sessions_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL,
+                CONSTRAINT fk_story_brainstorm_sessions_character FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS story_brainstorm_versions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                session_id INT NOT NULL,
+                version_number INT NOT NULL,
+                raw_capture LONGTEXT NULL,
+                organized_notes LONGTEXT NOT NULL,
+                summary LONGTEXT NULL,
+                open_questions LONGTEXT NULL,
+                decisions_json LONGTEXT NULL,
+                source_prompt LONGTEXT NULL,
+                created_by VARCHAR(80) DEFAULT "web-ui",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_story_brainstorm_versions_session_number (session_id, version_number),
+                INDEX idx_story_brainstorm_versions_session (session_id, created_at),
+                CONSTRAINT fk_story_brainstorm_versions_session FOREIGN KEY (session_id) REFERENCES story_brainstorm_sessions(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
         self::ensureDefaultStoryEngineRows();
         $ensured = true;
     }
@@ -846,6 +906,245 @@ final class Repository
              WHERE sg.id = ?',
             [$generationId]
         );
+    }
+
+    public static function brainstormIntentTypeLabels(): array
+    {
+        $labels = self::BRAINSTORM_INTENT_TYPES;
+        self::ensureStoryEngineTables();
+        foreach (rows('SELECT DISTINCT intent_type FROM story_brainstorm_sessions WHERE intent_type IS NOT NULL AND intent_type <> "" ORDER BY intent_type') as $row) {
+            $type = self::normalizeBrainstormIntentType((string)$row['intent_type']);
+            if (!isset($labels[$type])) {
+                $labels[$type] = ucwords(str_replace('_', ' ', $type));
+            }
+        }
+        return $labels;
+    }
+
+    public static function storyBrainstormSessions(array $filters = [], int $limit = 30): array
+    {
+        $context = self::storyEngineContext();
+        $draft = $context['draft'];
+        if (!$draft) {
+            return [];
+        }
+        $limit = max(1, min(100, $limit));
+        $where = ['sbs.draft_id = ?'];
+        $params = [(int)$draft['id']];
+
+        $status = trim((string)($filters['status'] ?? ''));
+        if ($status !== '') {
+            $where[] = 'sbs.status = ?';
+            $params[] = self::brainstormStatus($status);
+        } elseif (empty($filters['include_archived'])) {
+            $where[] = 'sbs.status <> "archived"';
+        }
+
+        $intentType = trim((string)($filters['intent_type'] ?? ''));
+        if ($intentType !== '') {
+            $where[] = 'sbs.intent_type = ?';
+            $params[] = self::normalizeBrainstormIntentType($intentType);
+        }
+
+        $tags = trim((string)($filters['tags'] ?? ''));
+        if ($tags !== '') {
+            $where[] = 'sbs.tags LIKE ?';
+            $params[] = '%' . $tags . '%';
+        }
+
+        $search = trim((string)($filters['search'] ?? $filters['title'] ?? ''));
+        if ($search !== '') {
+            $where[] = '(sbs.title LIKE ? OR sbs.tags LIKE ? OR current_version.summary LIKE ? OR current_version.organized_notes LIKE ?)';
+            $like = '%' . $search . '%';
+            array_push($params, $like, $like, $like, $like);
+        }
+
+        return rows(
+            'SELECT sbs.*, s.title AS scene_title, c.name AS character_name,
+                    current_version.id AS current_version_id,
+                    current_version.version_number AS current_version_number,
+                    current_version.summary AS current_summary,
+                    current_version.created_at AS current_version_created_at,
+                    version_counts.version_count
+             FROM story_brainstorm_sessions sbs
+             LEFT JOIN scenes s ON s.id = sbs.scene_id
+             LEFT JOIN characters c ON c.id = sbs.character_id
+             LEFT JOIN (
+                SELECT session_id, MAX(version_number) AS current_version_number, COUNT(*) AS version_count
+                FROM story_brainstorm_versions
+                GROUP BY session_id
+             ) version_counts ON version_counts.session_id = sbs.id
+             LEFT JOIN story_brainstorm_versions current_version
+                ON current_version.session_id = sbs.id AND current_version.version_number = version_counts.current_version_number
+             WHERE ' . implode(' AND ', $where) . '
+             ORDER BY FIELD(sbs.status, "active", "paused", "locked", "archived"), sbs.updated_at DESC, sbs.id DESC
+             LIMIT ' . $limit,
+            $params
+        );
+    }
+
+    public static function findStoryBrainstormSession(int $sessionId, bool $includeVersions = false): ?array
+    {
+        self::ensureStoryEngineTables();
+        if ($sessionId <= 0) {
+            return null;
+        }
+        $session = row(
+            'SELECT sbs.*, s.title AS scene_title, c.name AS character_name
+             FROM story_brainstorm_sessions sbs
+             LEFT JOIN scenes s ON s.id = sbs.scene_id
+             LEFT JOIN characters c ON c.id = sbs.character_id
+             WHERE sbs.id = ?',
+            [$sessionId]
+        );
+        if (!$session) {
+            return null;
+        }
+        $versions = self::storyBrainstormVersions($sessionId);
+        $session['current_version'] = $versions[0] ?? null;
+        $session['version_count'] = count($versions);
+        if ($includeVersions) {
+            $session['versions'] = $versions;
+        }
+        return $session;
+    }
+
+    public static function storyBrainstormVersions(int $sessionId): array
+    {
+        self::ensureStoryEngineTables();
+        if ($sessionId <= 0) {
+            return [];
+        }
+        return rows(
+            'SELECT * FROM story_brainstorm_versions WHERE session_id = ? ORDER BY version_number DESC, id DESC',
+            [$sessionId]
+        );
+    }
+
+    public static function saveStoryBrainstormSession(array $data, string $createdBy = 'web-ui'): int
+    {
+        $context = self::storyEngineContext();
+        $project = $context['project'];
+        $draft = $context['draft'];
+        if (!$project || !$draft) {
+            throw new RuntimeException('Story project and current draft are required.');
+        }
+
+        $sessionId = self::optionalPositiveInt($data['session_id'] ?? $data['id'] ?? null) ?? 0;
+        $existing = $sessionId > 0 ? self::findStoryBrainstormSession($sessionId, false) : null;
+        if ($sessionId > 0 && !$existing) {
+            throw new RuntimeException('Brainstorming session was not found.');
+        }
+        if ($existing && (int)$existing['draft_id'] !== (int)$draft['id']) {
+            throw new RuntimeException('Brainstorming session belongs to a different story draft.');
+        }
+
+        $title = trim((string)($data['title'] ?? $existing['title'] ?? ''));
+        if ($title === '') {
+            throw new RuntimeException('Brainstorming title is required.');
+        }
+        $organizedNotes = trim((string)($data['organized_notes'] ?? $data['organizedNotes'] ?? ''));
+        if ($organizedNotes === '') {
+            throw new RuntimeException('Organized brainstorming notes are required.');
+        }
+
+        $sceneId = array_key_exists('scene_id', $data)
+            ? self::optionalPositiveInt($data['scene_id'])
+            : self::optionalPositiveInt($existing['scene_id'] ?? null);
+        if ($sceneId !== null && !self::findScene($sceneId)) {
+            throw new RuntimeException('Selected scene was not found.');
+        }
+        $characterId = array_key_exists('character_id', $data)
+            ? self::optionalPositiveInt($data['character_id'])
+            : self::optionalPositiveInt($existing['character_id'] ?? null);
+        if ($characterId !== null && !row('SELECT id FROM characters WHERE id = ?', [$characterId])) {
+            throw new RuntimeException('Selected character was not found.');
+        }
+
+        $values = [
+            'project_id' => (int)$project['id'],
+            'draft_id' => (int)$draft['id'],
+            'scene_id' => $sceneId,
+            'character_id' => $characterId,
+            'title' => $title,
+            'intent_type' => self::normalizeBrainstormIntentType((string)($data['intent_type'] ?? $existing['intent_type'] ?? 'general')),
+            'tags' => self::nullableTrim($data['tags'] ?? $existing['tags'] ?? null),
+            'status' => self::brainstormStatus((string)($data['status'] ?? $existing['status'] ?? 'active')),
+            'created_by' => $createdBy,
+            'source_label' => self::nullableTrim($data['source_label'] ?? 'brainstorming-session'),
+        ];
+        $versionValues = [
+            'raw_capture' => self::nullableTrim($data['raw_capture'] ?? $data['rawCapture'] ?? null),
+            'organized_notes' => $organizedNotes,
+            'summary' => self::nullableTrim($data['summary'] ?? null),
+            'open_questions' => self::nullableTrim($data['open_questions'] ?? $data['openQuestions'] ?? null),
+            'decisions_json' => self::normalizeBrainstormDecisions($data['decisions_json'] ?? $data['decisions'] ?? null),
+            'source_prompt' => self::nullableTrim($data['source_prompt'] ?? $data['sourcePrompt'] ?? null),
+            'created_by' => $createdBy,
+        ];
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $batchId = self::createChangeBatch('Brainstorming session save', $createdBy, 'brainstorming-session', 'Saved a complete brainstorming snapshot version.');
+            $before = $sessionId > 0 ? self::snapshotRecord('story_brainstorm_sessions', $sessionId) : null;
+            if ($sessionId > 0) {
+                execute_sql(
+                    'UPDATE story_brainstorm_sessions
+                     SET scene_id = ?, character_id = ?, title = ?, intent_type = ?, tags = ?, status = ?, source_label = ?
+                     WHERE id = ?',
+                    [$values['scene_id'], $values['character_id'], $values['title'], $values['intent_type'], $values['tags'], $values['status'], $values['source_label'], $sessionId]
+                );
+            } else {
+                execute_sql(
+                    'INSERT INTO story_brainstorm_sessions (project_id, draft_id, scene_id, character_id, title, intent_type, tags, status, created_by, source_label)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    array_values($values)
+                );
+                $sessionId = (int)$pdo->lastInsertId();
+            }
+
+            $nextVersion = (int)(row('SELECT COALESCE(MAX(version_number), 0) + 1 AS next_version FROM story_brainstorm_versions WHERE session_id = ?', [$sessionId])['next_version'] ?? 1);
+            execute_sql(
+                'INSERT INTO story_brainstorm_versions (session_id, version_number, raw_capture, organized_notes, summary, open_questions, decisions_json, source_prompt, created_by)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                [
+                    $sessionId,
+                    $nextVersion,
+                    $versionValues['raw_capture'],
+                    $versionValues['organized_notes'],
+                    $versionValues['summary'],
+                    $versionValues['open_questions'],
+                    $versionValues['decisions_json'],
+                    $versionValues['source_prompt'],
+                    $versionValues['created_by'],
+                ]
+            );
+            $versionId = (int)$pdo->lastInsertId();
+            self::logRevision('story_brainstorm_sessions', $sessionId, $before ? 'update' : 'create', $before, self::snapshotRecord('story_brainstorm_sessions', $sessionId), $createdBy, 'brainstorming-session', $batchId);
+            self::logRevision('story_brainstorm_versions', $versionId, 'create', null, self::snapshotRecord('story_brainstorm_versions', $versionId), $createdBy, 'brainstorming-session', $batchId);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $sessionId;
+    }
+
+    public static function archiveStoryBrainstormSession(int $sessionId, string $status = 'archived', string $createdBy = 'web-ui'): void
+    {
+        self::ensureStoryEngineTables();
+        $session = self::findStoryBrainstormSession($sessionId, false);
+        if (!$session) {
+            throw new RuntimeException('Brainstorming session was not found.');
+        }
+        $status = self::brainstormStatus($status);
+        $before = self::snapshotRecord('story_brainstorm_sessions', $sessionId);
+        execute_sql('UPDATE story_brainstorm_sessions SET status = ? WHERE id = ?', [$status, $sessionId]);
+        self::logRevision('story_brainstorm_sessions', $sessionId, 'update', $before, self::snapshotRecord('story_brainstorm_sessions', $sessionId), $createdBy, 'brainstorming-session');
     }
 
     public static function storyScenePacket(int $sceneId, string $mode = 'normal'): array
@@ -1558,6 +1857,42 @@ final class Repository
     {
         $allowed = ['brief', 'ready_for_gpt', 'draft_received', 'accepted', 'rejected', 'archived'];
         return in_array($status, $allowed, true) ? $status : 'ready_for_gpt';
+    }
+
+    private static function normalizeBrainstormIntentType(string $value): string
+    {
+        $value = strtolower(trim($value));
+        $value = preg_replace('/[^a-z0-9]+/', '_', $value) ?? '';
+        $value = trim($value, '_');
+        if ($value === '') {
+            return 'general';
+        }
+        return substr($value, 0, 80);
+    }
+
+    private static function brainstormStatus(string $status): string
+    {
+        $status = strtolower(trim($status));
+        return in_array($status, self::BRAINSTORM_STATUSES, true) ? $status : 'active';
+    }
+
+    private static function normalizeBrainstormDecisions(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        if (is_array($value)) {
+            return self::canonicalJson($value);
+        }
+        $text = trim((string)$value);
+        if ($text === '') {
+            return null;
+        }
+        $decoded = json_decode($text, true);
+        if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+            return self::canonicalJson($decoded);
+        }
+        return self::canonicalJson([$text]);
     }
 
     private static function nullableTrim(mixed $value): ?string

@@ -200,6 +200,47 @@ CREATE TABLE IF NOT EXISTS story_generations (
   CONSTRAINT fk_story_generations_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS story_brainstorm_sessions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  project_id INT NOT NULL,
+  draft_id INT NOT NULL,
+  scene_id INT NULL,
+  character_id INT NULL,
+  title VARCHAR(190) NOT NULL,
+  intent_type VARCHAR(80) NOT NULL DEFAULT 'general',
+  tags VARCHAR(255) NULL,
+  status ENUM('active','paused','archived','locked') NOT NULL DEFAULT 'active',
+  created_by VARCHAR(80) DEFAULT 'web-ui',
+  source_label VARCHAR(190) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_story_brainstorm_draft_status (draft_id, status, updated_at),
+  INDEX idx_story_brainstorm_intent_status (intent_type, status, updated_at),
+  INDEX idx_story_brainstorm_scene (scene_id),
+  INDEX idx_story_brainstorm_character (character_id),
+  CONSTRAINT fk_story_brainstorm_sessions_project FOREIGN KEY (project_id) REFERENCES story_projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_brainstorm_sessions_draft FOREIGN KEY (draft_id) REFERENCES story_drafts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_story_brainstorm_sessions_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL,
+  CONSTRAINT fk_story_brainstorm_sessions_character FOREIGN KEY (character_id) REFERENCES characters(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS story_brainstorm_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  session_id INT NOT NULL,
+  version_number INT NOT NULL,
+  raw_capture LONGTEXT NULL,
+  organized_notes LONGTEXT NOT NULL,
+  summary LONGTEXT NULL,
+  open_questions LONGTEXT NULL,
+  decisions_json LONGTEXT NULL,
+  source_prompt LONGTEXT NULL,
+  created_by VARCHAR(80) DEFAULT 'web-ui',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_story_brainstorm_versions_session_number (session_id, version_number),
+  INDEX idx_story_brainstorm_versions_session (session_id, created_at),
+  CONSTRAINT fk_story_brainstorm_versions_session FOREIGN KEY (session_id) REFERENCES story_brainstorm_sessions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS scene_characters (
   id INT AUTO_INCREMENT PRIMARY KEY,
   scene_id INT NOT NULL,

@@ -18,6 +18,11 @@ assert_contains($admin, 'detachInstructionFromBundles', 'Admin page removes old 
 assert_contains($admin, 'Rule starter', 'Admin page includes beginner starter templates');
 assert_contains($admin, 'data-attach-preset="dialogue"', 'Admin page includes a dialogue defaults shortcut');
 assert_contains($admin, 'data-attach-preset="story"', 'Admin page includes a story planning shortcut');
+assert_contains($admin, 'brainstorming_sessions', 'Admin page exposes Brainstorming attachment');
+assert_contains($admin, 'brainstorming.session.context', 'Brainstorming attachment targets brainstorming context');
+assert_contains($admin, 'brainstorming.session.manage', 'Brainstorming attachment targets brainstorming intent');
+assert_contains($admin, 'brainstorming_format', 'Admin page includes a brainstorming format starter template');
+assert_contains($admin, 'data-attach-preset="brainstorming"', 'Admin page includes a brainstorming attachment shortcut');
 assert_contains($admin, 'instruction-filter', 'Admin page includes searchable instruction list');
 assert_contains($admin, 'info-dot', 'Admin page includes explanatory info icons');
 assert_contains($admin, 'runtime-disclosure', 'Admin page uses collapsible sections');

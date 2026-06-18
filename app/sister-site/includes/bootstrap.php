@@ -22,6 +22,7 @@ function sister_site_pages(): array
         ['key' => 'scenes', 'label' => 'Scenes', 'href' => 'scenes.php'],
         ['key' => 'scene-setup', 'label' => 'Scene Setup', 'href' => 'scene-setup.php'],
         ['key' => 'story-generations', 'label' => 'Story Generations', 'href' => 'story-generations.php'],
+        ['key' => 'brainstorming', 'label' => 'Brainstorming', 'href' => 'brainstorming.php'],
         ['key' => 'script', 'label' => 'Script', 'href' => 'script.php'],
         ['key' => 'exchange-recipe', 'label' => 'Exchange Recipes', 'href' => 'exchange_recipe.php'],
         ['key' => 'prompt-builder', 'label' => 'Prompt Builder', 'href' => 'prompt-builder.php'],

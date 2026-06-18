@@ -249,7 +249,52 @@ components:
           description: Compatibility fallback for character.upsert. Prefer payload.do_not_write.
         title:
           type: string
-          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, and dialogue.save. Prefer payload.title.
+          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, brainstorming.session.save, and dialogue.save. Prefer payload.title.
+        session_id:
+          type: integer
+          description: Compatibility fallback for brainstorming.session.get, brainstorming.session.save, and brainstorming.session.archive. Prefer payload.session_id.
+        id:
+          type: integer
+          description: Compatibility fallback for operations that accept a generic id selector. Prefer payload.id.
+        search:
+          type: string
+          description: Compatibility fallback for list/get operations such as brainstorming sessions. Prefer payload.search.
+        include_versions:
+          type: boolean
+          description: Compatibility fallback for brainstorming.session.get. Prefer payload.include_versions.
+        include_archived:
+          type: boolean
+          description: Compatibility fallback for list/get operations that can include archived records. Prefer payload.include_archived.
+        limit:
+          type: integer
+          description: Compatibility fallback for list operations. Prefer payload.limit.
+        intent_type:
+          type: string
+          description: Compatibility fallback for brainstorming session operations. Prefer payload.intent_type.
+        tags:
+          type: string
+          description: Compatibility fallback for brainstorming.session.save and brainstorming.sessions.list. Prefer payload.tags.
+        raw_capture:
+          type: string
+          description: Compatibility fallback for brainstorming.session.save. Prefer payload.raw_capture.
+        organized_notes:
+          type: string
+          description: Compatibility fallback for brainstorming.session.save. Prefer payload.organized_notes.
+        open_questions:
+          type: string
+          description: Compatibility fallback for brainstorming.session.save. Prefer payload.open_questions.
+        decisions:
+          type: array
+          description: Compatibility fallback for brainstorming.session.save. Prefer payload.decisions.
+          items:
+            type: object
+            additionalProperties: true
+        decisions_json:
+          type: string
+          description: String fallback for brainstorming.session.save when the tool UI cannot send an array. Must be a JSON array or object.
+        character_id:
+          type: integer
+          description: Compatibility fallback for brainstorming.session.save and context notes. Prefer payload.character_id.
         scene_id:
           type: integer
           description: Compatibility fallback for scene-scoped operations if the tool UI cannot send payload. Prefer payload.scene_id.
@@ -417,7 +462,7 @@ components:
           description: Compatibility fallback for exchange.plan.save, exchange.recipes.save, and exchange.dialogue.save. Prefer payload.make_current.
         source_prompt:
           type: string
-          description: Compatibility fallback for exchange.plan.save and exchange.dialogue.save. Prefer payload.source_prompt.
+          description: Compatibility fallback for brainstorming.session.save, exchange.plan.save, and exchange.dialogue.save. Prefer payload.source_prompt.
       required:
         - operation_key
     FeedbackRequest:
