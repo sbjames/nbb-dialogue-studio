@@ -38,6 +38,24 @@ function ai_runtime_attachment_targets(): array {
             'bundle_keys' => ['dialogue.rules.context'],
             'intent_keys' => ['dialogue.rules.read'],
         ],
+        'song_writing' => [
+            'label' => 'Song writing',
+            'description' => 'Use this rule whenever GPT writes, revises, plans, or saves song lyrics.',
+            'bundle_keys' => ['song.writing.context', 'song.brainstorm.context'],
+            'intent_keys' => ['song.write', 'song.plan'],
+        ],
+        'song_rules_view' => [
+            'label' => 'Song rules',
+            'description' => 'Use this rule when you ask GPT what song writing instructions it follows.',
+            'bundle_keys' => ['song.rules.context'],
+            'intent_keys' => ['song.rules.read'],
+        ],
+        'song_recipes' => [
+            'label' => 'Song recipes',
+            'description' => 'Use this rule for song lyric recipe templates and tailored song recipes.',
+            'bundle_keys' => ['song.recipe.context'],
+            'intent_keys' => ['song.recipes'],
+        ],
         'exchange_workflow' => [
             'label' => 'Exchange work',
             'description' => 'Use this rule for exchange plans, exchange recipes, and focused exchange writing.',

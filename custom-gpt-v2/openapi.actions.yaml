@@ -204,88 +204,125 @@ components:
           type: string
         operation_key:
           type: string
-          description: Operation key from the runtime manifest or planner, such as story.scene_card.save. For exchange recipe work, use exchange.dialogue.current_scene to read saved_exchange_recipes and exchange_recipe_templates, use exchange.recipe_templates.list for the actual exchange recipe database when saved_exchange_recipes are empty, and use exchange.recipes.save to save approved exchange micro-recipes. Do not use recipe.list for exchange recipes.
+          description: >-
+            Operation key from the runtime manifest or planner, such as story.scene_card.save.
+            Recipe scopes are separate: use recipe.list for scene recipes,
+            exchange.recipe_templates.list for dialogue exchange recipe templates, and
+            song.recipe_templates.list for song lyric recipe templates. Song operations include
+            song.lookup, song.packet.get, song.scene_packet.get, song.plan.save,
+            song.lyrics.save, song.line_lock.save, song.line_alternate.save,
+            song.version.set_current, song.scene.assign, song.block.move,
+            song.recipe_template.save, song.recipe.save, and song.audio.list. For exchange
+            recipe work, use exchange.dialogue.current_scene to read saved_exchange_recipes
+            and exchange_recipe_templates, use exchange.recipe_templates.list for the actual
+            exchange recipe database when saved_exchange_recipes are empty, and use
+            exchange.recipes.save to save approved exchange micro-recipes. Do not use
+            recipe.list for exchange recipes or song recipes.
+        song_id:
+          type: integer
+          description: Optional song id fallback for GPT v2 song operations. Prefer the named top-level field when available.song_id when possible.
+        song_title:
+          type: string
+          description: Optional natural-language song title fallback for GPT v2 song lookup and packet operations. Prefer the named top-level field when available.song_title when possible.
+        version_id:
+          type: integer
+          description: Optional song lyric version id fallback. Prefer the named top-level field when available.version_id when possible.
+        line_key:
+          type: string
+          description: Optional stable song line key fallback for lock and alternate operations. Prefer the named top-level field when available.line_key when possible.
+        song_scene_block_id:
+          type: integer
+          description: Optional song scene block id fallback for moving songs between exchanges. Prefer the named top-level field when available.song_scene_block_id when possible.
+        after_exchange_id:
+          type: integer
+          description: Compatibility fallback for song.scene.assign. Use when inserting a song after a specific dialogue exchange. Prefer the named top-level field when available.after_exchange_id.
+        block_order:
+          type: integer
+          description: Compatibility fallback for song.scene.assign. Use to set song script-block ordering when exact placement is needed. Prefer the named top-level field when available.block_order.
+        placement_note:
+          type: string
+          description: Compatibility fallback for song.scene.assign. Brief note explaining where and why the song is placed in the scene. Prefer the named top-level field when available.placement_note.
         confirmed:
           type: boolean
           description: Set true only after explicit user approval when the operation writes to the site.
           default: false
         payload:
           type: object
-          description: Preferred carrier for operation-specific arguments. For story.scene_card.save, put scene_id and story-card fields here, not as top-level fields.
+          description: Preferred carrier for operation-specific arguments when the Actions UI exposes it. The named top-level fields are also supported for GPT compatibility.
           additionalProperties: true
         arguments:
           type: object
-          description: Alias for payload if the tool UI labels operation arguments this way.
+          description: Compatibility alias for operation-specific arguments if the Actions UI exposes it. If the tool rejects this field, use the named top-level fields such as song_id, scene_id, lyrics_text, and line data.
           additionalProperties: true
         name:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.name.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.name.
         slug:
           type: string
-          description: Compatibility fallback for character.upsert, scene.upsert, and recipe.upsert. Prefer payload.slug.
+          description: Compatibility fallback for character.upsert, scene.upsert, and recipe.upsert. Prefer the named top-level field when available.slug.
         archetype:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.archetype.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.archetype.
         core_identity:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.core_identity.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.core_identity.
         current_want:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.current_want.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.current_want.
         current_fear:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.current_fear.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.current_fear.
         current_state:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.current_state.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.current_state.
         arc_notes:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.arc_notes.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.arc_notes.
         voice_notes:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.voice_notes.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.voice_notes.
         do_not_write:
           type: string
-          description: Compatibility fallback for character.upsert. Prefer payload.do_not_write.
+          description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.do_not_write.
         title:
           type: string
-          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, brainstorming.session.save, and dialogue.save. Prefer payload.title.
+          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, brainstorming.session.save, and dialogue.save. Prefer the named top-level field when available.title.
         session_id:
           type: integer
-          description: Compatibility fallback for brainstorming.session.get, brainstorming.session.save, and brainstorming.session.archive. Prefer payload.session_id.
+          description: Compatibility fallback for brainstorming.session.get, brainstorming.session.save, and brainstorming.session.archive. Prefer the named top-level field when available.session_id.
         id:
           type: integer
-          description: Compatibility fallback for operations that accept a generic id selector. Prefer payload.id.
+          description: Compatibility fallback for operations that accept a generic id selector. Prefer the named top-level field when available.id.
         search:
           type: string
-          description: Compatibility fallback for list/get operations such as brainstorming sessions. Prefer payload.search.
+          description: Compatibility fallback for list/get operations such as brainstorming sessions. Prefer the named top-level field when available.search.
         include_versions:
           type: boolean
-          description: Compatibility fallback for brainstorming.session.get. Prefer payload.include_versions.
+          description: Compatibility fallback for brainstorming.session.get. Prefer the named top-level field when available.include_versions.
         include_archived:
           type: boolean
-          description: Compatibility fallback for list/get operations that can include archived records. Prefer payload.include_archived.
+          description: Compatibility fallback for list/get operations that can include archived records. Prefer the named top-level field when available.include_archived.
         limit:
           type: integer
-          description: Compatibility fallback for list operations. Prefer payload.limit.
+          description: Compatibility fallback for list operations. Prefer the named top-level field when available.limit.
         intent_type:
           type: string
-          description: Compatibility fallback for brainstorming session operations. Prefer payload.intent_type.
+          description: Compatibility fallback for brainstorming session operations. Prefer the named top-level field when available.intent_type.
         tags:
           type: string
-          description: Compatibility fallback for brainstorming.session.save and brainstorming.sessions.list. Prefer payload.tags.
+          description: Compatibility fallback for brainstorming.session.save and brainstorming.sessions.list. Prefer the named top-level field when available.tags.
         raw_capture:
           type: string
-          description: Compatibility fallback for brainstorming.session.save. Prefer payload.raw_capture.
+          description: Compatibility fallback for brainstorming.session.save. Prefer the named top-level field when available.raw_capture.
         organized_notes:
           type: string
-          description: Compatibility fallback for brainstorming.session.save. Prefer payload.organized_notes.
+          description: Compatibility fallback for brainstorming.session.save. Prefer the named top-level field when available.organized_notes.
         open_questions:
           type: string
-          description: Compatibility fallback for brainstorming.session.save. Prefer payload.open_questions.
+          description: Compatibility fallback for brainstorming.session.save. Prefer the named top-level field when available.open_questions.
         decisions:
           type: array
-          description: Compatibility fallback for brainstorming.session.save. Prefer payload.decisions.
+          description: Compatibility fallback for brainstorming.session.save. Prefer the named top-level field when available.decisions.
           items:
             type: object
             additionalProperties: true
@@ -294,151 +331,151 @@ components:
           description: String fallback for brainstorming.session.save when the tool UI cannot send an array. Must be a JSON array or object.
         character_id:
           type: integer
-          description: Compatibility fallback for brainstorming.session.save and context notes. Prefer payload.character_id.
+          description: Compatibility fallback for brainstorming.session.save and context notes. Prefer the named top-level field when available.character_id.
         scene_id:
           type: integer
-          description: Compatibility fallback for scene-scoped operations if the tool UI cannot send payload. Prefer payload.scene_id.
+          description: Compatibility fallback for scene-scoped operations if the tool UI cannot send payload. Prefer the named top-level field when available.scene_id.
         act_number:
           type: integer
-          description: Compatibility fallback for scene.upsert and story.scene.move. Prefer payload.act_number.
+          description: Compatibility fallback for scene.upsert and story.scene.move. Prefer the named top-level field when available.act_number.
         scene_number:
           type: number
-          description: Compatibility fallback for scene.upsert. Prefer payload.scene_number.
+          description: Compatibility fallback for scene.upsert. Prefer the named top-level field when available.scene_number.
         location:
           type: string
-          description: Compatibility fallback for scene.upsert. Prefer payload.location.
+          description: Compatibility fallback for scene.upsert. Prefer the named top-level field when available.location.
         summary:
           type: string
-          description: Compatibility fallback for scene.upsert and exchange plan items. Prefer payload.summary.
+          description: Compatibility fallback for scene.upsert and exchange plan items. Prefer the named top-level field when available.summary.
         make_active:
           type: boolean
-          description: Compatibility fallback for scene.upsert. Prefer payload.make_active.
+          description: Compatibility fallback for scene.upsert. Prefer the named top-level field when available.make_active.
         scene_type:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.scene_type.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.scene_type.
         structural_beat:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.structural_beat.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.structural_beat.
         scene_purpose:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.scene_purpose.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.scene_purpose.
         opposing_force:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.opposing_force.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.opposing_force.
         dramatic_question:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.dramatic_question.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.dramatic_question.
         thematic_question:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.thematic_question.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.thematic_question.
         entry_state:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.entry_state.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.entry_state.
         exit_state:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.exit_state.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.exit_state.
         value_start:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_start.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.value_start.
         value_end:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_end.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.value_end.
         value_shift:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.value_shift.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.value_shift.
         objective:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.objective.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.objective.
         obstacle:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.obstacle.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.obstacle.
         stakes:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.stakes.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.stakes.
         pressure:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.pressure.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.pressure.
         emotional_core:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.emotional_core.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.emotional_core.
         inciting_incident:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.inciting_incident.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.inciting_incident.
         progressive_complication:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.progressive_complication.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.progressive_complication.
         crisis_question:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.crisis_question.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.crisis_question.
         climax_choice:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.climax_choice.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.climax_choice.
         resolution:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.resolution.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.resolution.
         urgency:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.urgency.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.urgency.
         public_witnesses:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.public_witnesses.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.public_witnesses.
         evidence_object:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.evidence_object.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.evidence_object.
         deadline:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.deadline.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.deadline.
         song_trigger:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_trigger.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_trigger.
         song_type:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_type.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_type.
         song_function:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.song_function.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_function.
         motifs_json:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.motifs_json.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.motifs_json.
         setup_payoff_json:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.setup_payoff_json.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.setup_payoff_json.
         gpt_brief:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.gpt_brief.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.gpt_brief.
         notes:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer payload.notes.
+          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.notes.
         status:
           type: string
-          description: Compatibility fallback for write operations. Prefer payload.status. For story cards, allowed statuses are seed, planned, drafting, review, locked, and cut; active is normalized to drafting.
+          description: Compatibility fallback for write operations. Prefer the named top-level field when available.status. For story cards, allowed statuses are seed, planned, drafting, review, locked, and cut; active is normalized to drafting.
         order_key:
           type: string
-          description: Compatibility fallback for story scene operations. Prefer payload.order_key.
+          description: Compatibility fallback for story scene operations. Prefer the named top-level field when available.order_key.
         exchange_id:
           type: integer
-          description: Compatibility fallback for exchange-scoped operations. Prefer payload.exchange_id.
+          description: Compatibility fallback for exchange-scoped operations. Prefer the named top-level field when available.exchange_id.
         exchange_order:
           type: integer
-          description: Compatibility fallback for exchange-scoped operations. Prefer payload.exchange_order.
+          description: Compatibility fallback for exchange-scoped operations. Prefer the named top-level field when available.exchange_order.
         order:
           type: integer
-          description: Compatibility fallback for exchange-scoped operations. Prefer payload.order.
+          description: Compatibility fallback for exchange-scoped operations. Prefer the named top-level field when available.order.
         parent_scene_recipe_id:
           type: integer
-          description: Compatibility fallback for exchange.plan.save. Prefer payload.parent_scene_recipe_id.
+          description: Compatibility fallback for exchange.plan.save. Prefer the named top-level field when available.parent_scene_recipe_id.
         parent_scene_recipe_slug:
           type: string
-          description: Compatibility fallback for exchange.plan.save. Prefer payload.parent_scene_recipe_slug.
+          description: Compatibility fallback for exchange.plan.save. Prefer the named top-level field when available.parent_scene_recipe_slug.
         label:
           type: string
-          description: Compatibility fallback for exchange.plan.save, exchange.dialogue.save, and exchange.sequence.compile. Prefer payload.label.
+          description: Compatibility fallback for exchange.plan.save, exchange.dialogue.save, and exchange.sequence.compile. Prefer the named top-level field when available.label.
         version_label:
           type: string
-          description: Compatibility fallback for exchange.dialogue.save and dialogue saves. Prefer payload.version_label.
+          description: Compatibility fallback for exchange.dialogue.save and dialogue saves. Prefer the named top-level field when available.version_label.
         exchanges:
           type: array
-          description: Compatibility fallback for exchange.plan.save. Prefer payload.exchanges.
+          description: Compatibility fallback for exchange.plan.save. Prefer the named top-level field when available.exchanges.
           items:
             type: object
             additionalProperties: true
@@ -447,22 +484,34 @@ components:
           description: String fallback for exchange.plan.save when the tool UI cannot send an array. Must be a JSON array of exchange objects.
         lines:
           type: array
-          description: Compatibility fallback for exchange.dialogue.save. Prefer payload.lines.
+          description: Compatibility fallback for exchange.dialogue.save and song.lyrics.save. Prefer the named top-level field when available.lines.
           items:
             type: object
             additionalProperties: true
         lines_json:
           type: string
-          description: String fallback for exchange.dialogue.save when the tool UI cannot send an array. Must be a JSON array of dialogue line objects.
+          description: String fallback for exchange.dialogue.save and song.lyrics.save when the tool UI cannot send an array. Must be a JSON array of dialogue or song line objects.
         dialogue_text:
           type: string
-          description: Compatibility fallback for exchange.dialogue.save and dialogue.save. Prefer payload.dialogue_text.
+          description: Compatibility fallback for exchange.dialogue.save and dialogue.save. Prefer the named top-level field when available.dialogue_text.
+        lyrics:
+          type: array
+          description: Compatibility fallback for song.lyrics.save. Prefer the named top-level field when available.lyrics when sending structured song line objects.
+          items:
+            type: object
+            additionalProperties: true
+        lyrics_text:
+          type: string
+          description: Compatibility fallback for song.lyrics.save. Send full readable lyric text with markers like [VERSE 1], [RHEA], and [CHORUS].
+        song_text:
+          type: string
+          description: Compatibility fallback for song.lyrics.save. Alias for full readable lyric text when lyrics_text is unavailable.
         make_current:
           type: boolean
-          description: Compatibility fallback for exchange.plan.save, exchange.recipes.save, and exchange.dialogue.save. Prefer payload.make_current.
+          description: Compatibility fallback for exchange.plan.save, exchange.recipes.save, exchange.dialogue.save, song.plan.save, and song.lyrics.save. Prefer the named top-level field when available.make_current.
         source_prompt:
           type: string
-          description: Compatibility fallback for brainstorming.session.save, exchange.plan.save, and exchange.dialogue.save. Prefer payload.source_prompt.
+          description: Compatibility fallback for brainstorming.session.save, exchange.plan.save, and exchange.dialogue.save. Prefer the named top-level field when available.source_prompt.
       required:
         - operation_key
     FeedbackRequest:

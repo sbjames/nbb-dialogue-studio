@@ -122,6 +122,48 @@ final class PlannerService
                     $score += 60;
                 }
             }
+            if ($rule['intent_key'] === 'song.read') {
+                if (preg_match('/\b(song|lyrics?|audio attachment|audio files?)\b/i', $contextText)) {
+                    $score += 28;
+                }
+                if (preg_match('/\b(get|pull|show|lookup|find|read|packet|metadata)\b/i', $contextText)) {
+                    $score += 20;
+                }
+                if (preg_match('/\btitle|titled|called\b/i', $contextText)) {
+                    $score += 8;
+                }
+            }
+
+            if ($rule['intent_key'] === 'song.write') {
+                if (preg_match('/\b(song|lyrics?|chorus|verse|bridge|pre-chorus|audio metadata)\b/i', $contextText)) {
+                    $score += 28;
+                }
+                if (preg_match('/\b(create|write|generate|revise|regenerate|save|lock|unlock|alternate|assign|insert|move)\b/i', $contextText)) {
+                    $score += 24;
+                }
+                if (preg_match('/\blocked\b/i', $contextText)) {
+                    $score += 12;
+                }
+            }
+
+            if ($rule['intent_key'] === 'song.plan') {
+                if (preg_match('/\b(song|lyrics?)\b/i', $contextText) && preg_match('/\b(brainstorm|plan|outline|convert|premise|hook|title ideas?)\b/i', $contextText)) {
+                    $score += 36;
+                }
+            }
+
+            if ($rule['intent_key'] === 'song.recipes') {
+                if (preg_match('/\b(song|lyric)\b.*\b(recipes?|templates?)\b/i', $contextText) || preg_match('/\b(create|edit|save|update|list|show)\b.*\b(song|lyric)\b.*\b(recipes?|templates?)\b/i', $contextText)) {
+                    $score += 42;
+                }
+            }
+
+            if ($rule['intent_key'] === 'song.rules.read') {
+                if (preg_match('/\b(song|lyric)\b.*\b(rules?|instructions?|guidance)\b/i', $contextText)) {
+                    $score += 34;
+                }
+            }
+
             if ($rule['intent_key'] === 'dialogue.generate') {
                 if (preg_match('/\b(write|draft|rewrite|revise|generate|create|improve|punch up)\b/', $text)) {
                     $score += 35;

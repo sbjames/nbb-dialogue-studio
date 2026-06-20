@@ -30,6 +30,20 @@ final class RepositoryOperation implements OperationHandlerInterface
             'exchange.packet.get' => $this->exchangeWritingPacket($payload),
             'exchange.dialogue.current_scene' => $this->currentSceneExchangeDialogue($payload),
             'exchange.recipe_templates.list' => $this->listExchangeRecipeTemplates(),
+            'song.lookup' => $this->lookupSong($payload),
+            'song.packet.get' => $this->getSongPacket($payload),
+            'song.scene_packet.get' => $this->getSongScenePacket($payload),
+            'song.plan.save' => $this->saveSongPlan($payload, $context),
+            'song.lyrics.save' => $this->saveSongLyrics($payload, $context),
+            'song.line_lock.save' => $this->saveSongLineLock($payload),
+            'song.line_alternate.save' => $this->saveSongLineAlternate($payload),
+            'song.version.set_current' => $this->setCurrentSongVersion($payload),
+            'song.scene.assign' => $this->assignSongToScene($payload),
+            'song.block.move' => $this->moveSongBlock($payload),
+            'song.recipe_templates.list' => $this->listSongRecipeTemplates(),
+            'song.recipe_template.save' => $this->saveSongRecipeTemplate($payload),
+            'song.recipe.save' => $this->saveSongRecipe($payload),
+            'song.audio.list' => $this->listSongAudio($payload),
             'recipe.list' => $this->listRecipes(),
             'recipe.get' => $this->getRecipe($payload),
             'recipe.previews.get' => $this->getRecipePreviews($payload),
@@ -393,6 +407,254 @@ final class RepositoryOperation implements OperationHandlerInterface
         ];
     }
 
+    private function lookupSong(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $selector = $payload['song_id'] ?? $payload['id'] ?? $payload['song_title'] ?? $payload['title'] ?? $payload['slug'] ?? $payload['search'] ?? null;
+        $song = \Repository::findSongBySlugTitleOrId($selector);
+        if ($song) {
+            return [
+                'packet_type' => 'song_lookup',
+                'song' => $this->songSummary($song),
+                'action_policy_hint' => 'Use song.packet.get with song_id for the full writing packet.',
+            ];
+        }
+        $search = strtolower(trim((string)$selector));
+        $songs = array_values(array_filter(\Repository::getAllSongs(true), function (array $candidate) use ($search): bool {
+            if ($search === '') {
+                return true;
+            }
+            return str_contains(strtolower((string)$candidate['title']), $search) || str_contains(strtolower((string)$candidate['slug']), $search);
+        }));
+        return [
+            'packet_type' => 'song_lookup_candidates',
+            'songs' => array_map(fn(array $candidate) => $this->songSummary($candidate), array_slice($songs, 0, 20)),
+            'action_policy_hint' => 'Choose the matching song_id, then call song.packet.get. If no song exists and the user wants a new song, save metadata with song.plan.save or song.lyrics.save after approval.',
+        ];
+    }
+
+    private function getSongPacket(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        if ($songId <= 0) {
+            throw new RuntimeError('SONG_NOT_FOUND', 'Provide song_id, song_title, title, slug, or search.', true, 404);
+        }
+        $sceneId = isset($payload['scene_id']) && (int)$payload['scene_id'] > 0 ? (int)$payload['scene_id'] : null;
+        return \Repository::buildSongPacket($songId, $this->mode($payload), $sceneId);
+    }
+
+    private function getSongScenePacket(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $sceneId = (int)($payload['scene_id'] ?? \Repository::getCurrentSceneId());
+        if ($sceneId <= 0) {
+            throw new RuntimeError('MISSING_SCENE_ID', 'scene_id is required or an active scene must be set.', true, 422);
+        }
+        return \Repository::buildSongScenePacket($sceneId, $this->mode($payload));
+    }
+
+    private function saveSongPlan(array $payload, array $context): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        if ($songId <= 0) {
+            $songId = \Repository::saveSong($payload + ['title' => (string)($payload['title'] ?? $payload['song_title'] ?? 'Untitled song')], 'gpt-v2');
+        }
+        $planId = \Repository::saveSongPlan($songId, $payload, 'gpt-v2', (bool)($payload['make_current'] ?? true));
+        if (!empty($payload['scene_id'])) {
+            \Repository::assignSongToScene($songId, (int)$payload['scene_id'], $payload, 'gpt-v2');
+        }
+        return [
+            'song_id' => $songId,
+            'song_plan_id' => $planId,
+            'song_packet' => \Repository::buildSongPacket($songId, 'thin', isset($payload['scene_id']) ? (int)$payload['scene_id'] : null),
+        ];
+    }
+
+    private function saveSongLyrics(array $payload, array $context): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        if ($songId <= 0) {
+            $songId = \Repository::saveSong($payload + ['title' => (string)($payload['title'] ?? $payload['song_title'] ?? 'Untitled song')], 'gpt-v2');
+        }
+        $lines = $payload['lines'] ?? $payload['lyrics'] ?? $payload['song_text'] ?? $payload['lyrics_text'] ?? '';
+        $parsedLines = is_string($lines) ? \Repository::parseSongText($lines) : (is_array($lines) ? $lines : []);
+        if (!$parsedLines) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'lines, lyrics, song_text, or lyrics_text is required.', true, 422);
+        }
+        $this->assertLockedSongLinesPreserved($songId, $parsedLines);
+        $sceneId = isset($payload['scene_id']) && (int)$payload['scene_id'] > 0 ? (int)$payload['scene_id'] : null;
+        $versionId = \Repository::saveSongLyrics(
+            $songId,
+            $parsedLines,
+            trim((string)($payload['label'] ?? $payload['version_label'] ?? 'GPT v2 song lyrics ' . gmdate('Y-m-d H:i'))),
+            'gpt-v2',
+            $sceneId,
+            isset($payload['notes']) ? (string)$payload['notes'] : null,
+            (bool)($payload['make_current'] ?? true),
+            (string)($payload['source_prompt'] ?? 'Saved through Custom GPT v2 request ' . (string)($context['request_id'] ?? ''))
+        );
+        if ($sceneId !== null) {
+            \Repository::assignSongToScene($songId, $sceneId, $payload, 'gpt-v2');
+        }
+        return [
+            'song_id' => $songId,
+            'song_version_id' => $versionId,
+            'line_count' => count($parsedLines),
+        ];
+    }
+
+    private function saveSongLineLock(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $locked = !empty($payload['locked']);
+        if (!empty($payload['line_id'])) {
+            $line = \Repository::setSongLineLock((int)$payload['line_id'], $locked, 'gpt-v2');
+        } else {
+            $songId = $this->resolveSongId($payload);
+            $lineKey = trim((string)($payload['line_key'] ?? ''));
+            if ($songId <= 0 || $lineKey === '') {
+                throw new RuntimeError('INVALID_ARGUMENTS', 'line_id or song selector plus line_key is required.', true, 422);
+            }
+            $line = \Repository::setSongLineLockByKey($songId, $lineKey, $locked, 'gpt-v2');
+        }
+        return [
+            'line' => $this->songLineSummary($line),
+            'locked' => $locked,
+        ];
+    }
+
+    private function saveSongLineAlternate(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        $lineKey = trim((string)($payload['line_key'] ?? ''));
+        if ($songId <= 0 || $lineKey === '') {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'song selector and line_key are required.', true, 422);
+        }
+        $alternateId = \Repository::saveSongLineAlternate($songId, $lineKey, $payload, 'gpt-v2');
+        return [
+            'song_id' => $songId,
+            'line_key' => $lineKey,
+            'alternate_id' => $alternateId,
+        ];
+    }
+
+    private function setCurrentSongVersion(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        $versionId = (int)($payload['version_id'] ?? $payload['song_version_id'] ?? 0);
+        if ($songId <= 0 || $versionId <= 0) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'song selector and version_id are required.', true, 422);
+        }
+        \Repository::setCurrentSongVersion($songId, $versionId, 'gpt-v2');
+        return [
+            'song_id' => $songId,
+            'current_version_id' => $versionId,
+        ];
+    }
+
+    private function assignSongToScene(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        $sceneId = (int)($payload['scene_id'] ?? \Repository::getCurrentSceneId());
+        if ($songId <= 0 || $sceneId <= 0) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'song selector and scene_id are required.', true, 422);
+        }
+        $blockId = \Repository::assignSongToScene($songId, $sceneId, $payload, 'gpt-v2');
+        return [
+            'song_id' => $songId,
+            'scene_id' => $sceneId,
+            'song_scene_block_id' => $blockId,
+            'song_scene_packet' => \Repository::buildSongScenePacket($sceneId, 'thin'),
+        ];
+    }
+
+    private function moveSongBlock(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $blockId = (int)($payload['block_id'] ?? $payload['song_scene_block_id'] ?? 0);
+        $direction = (string)($payload['direction'] ?? 'down');
+        if ($blockId <= 0 || !in_array($direction, ['up', 'down'], true)) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'block_id and direction up/down are required.', true, 422);
+        }
+        return [
+            'song_scene_block' => \Repository::moveSongBlock($blockId, $direction, 'gpt-v2'),
+        ];
+    }
+
+    private function listSongRecipeTemplates(): array
+    {
+        \Repository::ensureSongTables();
+        return [
+            'packet_type' => 'song_recipe_templates',
+            'song_recipe_scope' => [
+                'source_of_truth' => 'song_recipe_templates',
+                'save_operation' => 'song.recipe_template.save',
+                'note' => 'These are song lyric recipe templates. They are not scene recipes from recipes or exchange recipes from exchange_recipe_templates.',
+            ],
+            'song_recipe_templates' => array_map(fn(array $template) => $this->songRecipeTemplateSummary($template), \Repository::getSongRecipeTemplates(true)),
+        ];
+    }
+
+    private function saveSongRecipeTemplate(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $id = \Repository::saveSongRecipeTemplate($payload, 'gpt-v2');
+        return [
+            'song_recipe_template_id' => $id,
+            'song_recipe_templates' => array_map(fn(array $template) => $this->songRecipeTemplateSummary($template), \Repository::getSongRecipeTemplates(true)),
+        ];
+    }
+
+    private function saveSongRecipe(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        if ($songId <= 0) {
+            throw new RuntimeError('SONG_NOT_FOUND', 'Provide song_id, song_title, title, slug, or search.', true, 404);
+        }
+        $recipes = $payload['recipes'] ?? null;
+        if ($recipes === null && isset($payload['recipe']) && is_array($payload['recipe'])) {
+            $recipes = [$payload['recipe']];
+        }
+        if ($recipes === null) {
+            $recipes = [$payload];
+        }
+        if (!is_array($recipes) || !$recipes) {
+            throw new RuntimeError('INVALID_ARGUMENTS', 'recipe or recipes array is required.', true, 422);
+        }
+        $ids = [];
+        foreach ($recipes as $recipe) {
+            if (is_array($recipe)) {
+                $ids[] = \Repository::saveSongRecipe($songId, $recipe, 'gpt-v2', (bool)($recipe['make_current'] ?? $payload['make_current'] ?? true));
+            }
+        }
+        return [
+            'song_id' => $songId,
+            'song_recipe_ids' => $ids,
+            'saved_count' => count($ids),
+        ];
+    }
+
+    private function listSongAudio(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        if ($songId <= 0) {
+            throw new RuntimeError('SONG_NOT_FOUND', 'Provide song_id, song_title, title, slug, or search.', true, 404);
+        }
+        return [
+            'packet_type' => 'song_audio_metadata',
+            'song_id' => $songId,
+            'audio_files' => array_map(fn(array $audio) => $this->songAudioSummary($audio), \Repository::songAudioFiles($songId, !empty($payload['include_archived']))),
+            'action_policy_hint' => 'GPT sees audio metadata only. Upload binary files in the sister-site UI.',
+        ];
+    }
     private function listRecipes(): array
     {
         return [
@@ -829,6 +1091,141 @@ final class RepositoryOperation implements OperationHandlerInterface
         ];
     }
 
+    private function resolveSongId(array $payload): int
+    {
+        $songId = (int)($payload['song_id'] ?? 0);
+        if ($songId > 0) {
+            return $songId;
+        }
+        $selector = $payload['id'] ?? $payload['song_title'] ?? $payload['title'] ?? $payload['slug'] ?? $payload['search'] ?? null;
+        $song = \Repository::findSongBySlugTitleOrId($selector);
+        return $song ? (int)$song['id'] : 0;
+    }
+
+    private function assertLockedSongLinesPreserved(int $songId, array $proposedLines): void
+    {
+        $current = \Repository::latestSongVersion($songId, 600);
+        $locked = array_values(array_filter(
+            is_array($current['lines'] ?? null) ? $current['lines'] : [],
+            fn(array $line) => !empty($line['is_locked'])
+        ));
+        if (!$locked) {
+            return;
+        }
+        $byOrder = [];
+        $byKey = [];
+        $fallbackOrder = 1;
+        foreach ($proposedLines as $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+            $order = (int)($line['order'] ?? $fallbackOrder);
+            $byOrder[$order] = $line;
+            $key = trim((string)($line['line_key'] ?? ''));
+            if ($key !== '') {
+                $byKey[$key] = $line;
+            }
+            $fallbackOrder++;
+        }
+        foreach ($locked as $line) {
+            $lineKey = (string)$line['line_key'];
+            $proposed = $byKey[$lineKey] ?? $byOrder[(int)$line['line_order']] ?? null;
+            if (!$proposed || !$this->sameSongLine($line, $proposed)) {
+                throw new RuntimeError(
+                    'LOCKED_SONG_LINE_CHANGED',
+                    'Locked song line ' . (int)$line['line_order'] . ' must be preserved exactly. Ask the user to unlock or explicitly change that locked song line before saving.',
+                    true,
+                    409
+                );
+            }
+        }
+    }
+
+    private function sameSongLine(array $currentLine, array $proposedLine): bool
+    {
+        $currentRowType = strtolower(trim((string)$currentLine['row_type']));
+        $proposedRowType = strtolower(trim((string)($proposedLine['row_type'] ?? 'lyric')));
+        $currentSinger = strtolower(trim((string)$currentLine['singer']));
+        $proposedSinger = strtolower(trim((string)($proposedLine['singer'] ?? $proposedLine['speaker'] ?? '')));
+        $currentLyric = trim((string)$currentLine['lyric_text']);
+        $proposedLyric = trim((string)($proposedLine['lyric_text'] ?? $proposedLine['line'] ?? $proposedLine['body'] ?? ''));
+        $currentMarker = trim((string)$currentLine['marker_text']);
+        $proposedMarker = trim((string)($proposedLine['marker_text'] ?? $proposedLine['marker'] ?? ''));
+        $currentChord = trim((string)$currentLine['chord_text']);
+        $proposedChord = trim((string)($proposedLine['chord_text'] ?? $proposedLine['chords'] ?? ''));
+        return $currentRowType === $proposedRowType
+            && $currentSinger === $proposedSinger
+            && $currentLyric === $proposedLyric
+            && $currentMarker === $proposedMarker
+            && $currentChord === $proposedChord;
+    }
+
+    private function songSummary(array $song): array
+    {
+        return [
+            'id' => (int)$song['id'],
+            'slug' => (string)$song['slug'],
+            'title' => (string)$song['title'],
+            'status' => (string)$song['status'],
+            'song_type' => $song['song_type'] ?? null,
+            'dramatic_function' => \compact_text($song['dramatic_function'] ?? '', 500),
+            'hook' => $song['hook'] ?? null,
+            'current_version_id' => isset($song['current_version_id']) && $song['current_version_id'] !== null ? (int)$song['current_version_id'] : null,
+        ];
+    }
+
+    private function songLineSummary(array $line): array
+    {
+        return [
+            'id' => (int)$line['id'],
+            'song_id' => (int)$line['song_id'],
+            'order' => (int)$line['line_order'],
+            'line_key' => (string)$line['line_key'],
+            'row_type' => (string)$line['row_type'],
+            'section_label' => $line['section_label'] ?? null,
+            'singer' => $line['singer'] ?? null,
+            'chord_text' => $line['chord_text'] ?? null,
+            'lyric_text' => $line['lyric_text'] ?? null,
+            'marker_text' => $line['marker_text'] ?? null,
+            'locked' => !empty($line['is_locked']),
+        ];
+    }
+
+    private function songRecipeTemplateSummary(array $template): array
+    {
+        return [
+            'id' => (int)$template['id'],
+            'slug' => (string)$template['slug'],
+            'title' => (string)$template['title'],
+            'label' => $template['label'] ?? null,
+            'category' => $template['category'] ?? null,
+            'use_for' => \compact_text($template['use_for'] ?? '', 500),
+            'structure' => json_decode((string)($template['structure_json'] ?? ''), true) ?: [],
+            'beats' => json_decode((string)($template['beats_json'] ?? ''), true) ?: [],
+            'rhyme_guidance' => \compact_text($template['rhyme_guidance'] ?? '', 400),
+            'chord_guidance' => \compact_text($template['chord_guidance'] ?? '', 400),
+            'dramatic_use' => \compact_text($template['dramatic_use'] ?? '', 400),
+            'risk_notes' => \compact_text($template['risk_notes'] ?? '', 300),
+        ];
+    }
+
+    private function songAudioSummary(array $audio): array
+    {
+        return [
+            'id' => (int)$audio['id'],
+            'song_id' => (int)$audio['song_id'],
+            'storage_path' => (string)$audio['storage_path'],
+            'original_filename' => (string)$audio['original_filename'],
+            'mime_type' => $audio['mime_type'] ?? null,
+            'file_size_bytes' => $audio['file_size_bytes'] !== null ? (int)$audio['file_size_bytes'] : null,
+            'duration_seconds' => $audio['duration_seconds'] !== null ? (float)$audio['duration_seconds'] : null,
+            'label' => $audio['label'] ?? null,
+            'notes' => \compact_text($audio['notes'] ?? '', 500),
+            'intended_use' => $audio['intended_use'] ?? null,
+            'sort_order' => (int)$audio['sort_order'],
+            'status' => (string)$audio['status'],
+        ];
+    }
     private function indexProposedLinesByOrder(array $lines): array
     {
         $indexed = [];

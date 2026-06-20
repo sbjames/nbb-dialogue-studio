@@ -1,4 +1,4 @@
-const ORIGIN = "https://api.nnb.choirbuddy.com";
+const ORIGIN = "https://api.nbb.choirbuddy.com";
 
 const ALLOWED_PREFIXES = [
   "/api/",

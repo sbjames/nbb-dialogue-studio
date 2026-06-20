@@ -2,12 +2,14 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/song-actions.php';
 require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/exchange-actions.php';
 
 sister_site_require_admin();
 Repository::ensureRevisionTables();
 Repository::ensureExchangeTables();
+Repository::ensureSongTables();
 
 function sister_script_selected(int|string|null $a, int|string|null $b): string
 {
@@ -151,9 +153,55 @@ function sister_script_redirect(int $sceneId, int $exchangeId = 0): void
     exit;
 }
 
+
+function sister_script_render_song_block(array $block, int $sceneId): void
+{
+    $title = (string)($block['title'] ?? $block['song_title'] ?? 'Untitled song');
+    $songType = (string)($block['song_type'] ?? 'song');
+    $hook = (string)($block['hook_phrase'] ?? '');
+    $function = (string)($block['dramatic_function'] ?? '');
+    $blockId = (int)($block['id'] ?? $block['song_scene_block_id'] ?? 0);
+    $songId = (int)($block['song_id'] ?? 0);
+    $safeTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
+    $safeType = htmlspecialchars($songType, ENT_QUOTES, 'UTF-8');
+    $safeHook = htmlspecialchars($hook, ENT_QUOTES, 'UTF-8');
+    $safeFunction = htmlspecialchars($function, ENT_QUOTES, 'UTF-8');
+
+    echo '<article class="song-block-card" data-song-scene-block-id="' . $blockId . '">';
+    echo '<div><p class="eyebrow">Song block · ' . $safeType . '</p><h3>' . $safeTitle . '</h3>';
+    if ($hook !== '') {
+        echo '<p class="song-hook">Hook: ' . $safeHook . '</p>';
+    }
+    if ($function !== '') {
+        echo '<p>' . $safeFunction . '</p>';
+    }
+    echo '</div><div class="song-block-actions">';
+    echo '<a class="button ghost" href="songs.php?song_id=' . $songId . '&scene_id=' . $sceneId . '">Open song</a>';
+    foreach (['up' => 'Move up', 'down' => 'Move down'] as $direction => $label) {
+        echo '<form method="post" class="inline-form">';
+        echo '<input type="hidden" name="csrf_token" value="' . htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
+        echo '<input type="hidden" name="action" value="move_sister_song_block">';
+        echo '<input type="hidden" name="song_scene_block_id" value="' . $blockId . '">';
+        echo '<input type="hidden" name="song_id" value="' . $songId . '">';
+        echo '<input type="hidden" name="scene_id" value="' . $sceneId . '">';
+        echo '<input type="hidden" name="direction" value="' . htmlspecialchars($direction, ENT_QUOTES, 'UTF-8') . '">';
+        echo '<button class="button secondary" type="submit">' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</button>';
+        echo '</form>';
+    }
+    echo '</div></article>';
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action = (string)($_POST['action'] ?? '');
+
+    if ($action === 'move_sister_song_block') {
+        $sceneId = (int)($_POST['scene_id'] ?? 0);
+        Repository::moveSongBlock((int)($_POST['song_scene_block_id'] ?? 0), (string)($_POST['direction'] ?? 'down'), 'web-ui');
+        header('Location: script.php' . ($sceneId > 0 ? '?scene_id=' . $sceneId . '&status=song_moved' : '?status=song_moved'));
+        exit;
+    }
+
     $sceneId = (int)($_POST['scene_id'] ?? 0);
     $exchangeId = (int)($_POST['exchange_id'] ?? 0);
     try {
@@ -390,6 +438,19 @@ $selectedSceneId = $selectedScene ? (int)$selectedScene['id'] : 0;
 $currentPlan = $selectedSceneId > 0 ? Repository::currentExchangePlan($selectedSceneId) : null;
 $plan = $currentPlan ? Repository::exchangePlanWithExchanges((int)$currentPlan['id']) : null;
 $activeExchanges = $plan['exchanges'] ?? [];
+$songBlocks = $selectedSceneId > 0 ? Repository::songBlocksForScene($selectedSceneId) : [];
+$songBlocksBySlot = [];
+foreach ($songBlocks as $songBlock) {
+    $slot = 0;
+    foreach ($activeExchanges as $slotExchange) {
+        if ((int)($songBlock['block_order'] ?? 0) > (int)($slotExchange['exchange_order'] ?? 0) * 100) {
+            $slot = (int)($slotExchange['exchange_order'] ?? 0);
+        }
+    }
+    $songBlocksBySlot[$slot][] = $songBlock;
+}
+$songBlockCount = count($songBlocks);
+
 $exchangeIds = array_map(fn($exchange) => (int)$exchange['id'], $activeExchanges);
 $confirmDeleteExchangeId = isset($_GET['confirm_delete_exchange_id']) ? (int)$_GET['confirm_delete_exchange_id'] : 0;
 if ($confirmDeleteExchangeId > 0 && !in_array($confirmDeleteExchangeId, $exchangeIds, true)) {
@@ -562,13 +623,21 @@ sister_site_page_start('Script', 'script');
           </div>
           <div class="script-stats">
             <span class="badge"><?= count($activeExchanges) ?> exchanges</span>
+            <span class="badge"><?= (int)$songBlockCount ?> Songs</span>
             <span class="badge"><?= $totalLines ?> saved lines</span>
           </div>
         </div>
 
         <div class="exchange-script-list">
+          <?php foreach ($songBlocksBySlot[0] ?? [] as $songBlock) { sister_script_render_song_block($songBlock, $selectedSceneId); } ?>
           <?php foreach ($activeExchanges as $exchangeIndex => $exchange): ?>
             <?php
+              if ($exchangeIndex > 0) {
+                  $previousSongSlot = (int)($activeExchanges[$exchangeIndex - 1]['exchange_order'] ?? 0);
+                  foreach ($songBlocksBySlot[$previousSongSlot] ?? [] as $songBlock) {
+                      sister_script_render_song_block($songBlock, $selectedSceneId);
+                  }
+              }
               $exchangeId = (int)$exchange['id'];
               $exchangeDialogue = $exchangeDialogueMap[$exchangeId] ?? [];
               $exchangeLines = $exchangeDialogue['lines'] ?? [];
@@ -1023,13 +1092,21 @@ sister_site_page_start('Script', 'script');
               </form>
             </article>
           <?php endforeach; ?>
+          <?php
+              $lastSongSlot = $activeExchanges ? (int)($activeExchanges[count($activeExchanges) - 1]['exchange_order'] ?? 0) : 0;
+              foreach ($songBlocksBySlot[$lastSongSlot] ?? [] as $songBlock) {
+                  sister_script_render_song_block($songBlock, $selectedSceneId);
+              }
+          ?>
         </div>
         <div class="script-bottom-actions">
           <a class="btn primary" href="exchange-setup.php?scene_id=<?= $selectedSceneId ?>">Add new exchange</a>
         </div>
       </section>
     <?php endif; ?>
-  </main>
+  
+<?php if ($selectedSceneId > 0): ?><p class="script-song-link"><a class="button primary" href="songs.php?scene_id=<?= (int)$selectedSceneId ?>">Create or assign a song for this scene</a></p><?php endif; ?>
+</main>
 
   <div class="line-alt-modal" data-line-alt-modal hidden>
     <div class="line-alt-backdrop" data-close-line-alternates></div>

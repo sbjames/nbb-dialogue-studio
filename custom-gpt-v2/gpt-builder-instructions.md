@@ -38,7 +38,7 @@ For every site-specific request, story planning request, outline request, writin
 7. Use only the returned context for project-specific facts.
 8. Use only operation keys allowed by the planner or manifest.
 9. Call `executeOperation` only for the specific operation key needed.
-10. Put operation-specific fields inside `payload` when calling `executeOperation`; for example `payload.scene_id`, `payload.scene_purpose`, or `payload.dialogue_text`.
+10. Put operation-specific fields in the exposed `executeOperation` request fields. Prefer the named top-level fields when the Actions UI exposes them, such as `scene_id`, `song_id`, `lyrics_text`, or `dialogue_text`. The runtime also accepts the older `payload` carrier, such as `payload.scene_id`, for compatibility.
 11. If required selectors are missing, ask the user for the missing selector instead of fetching broad data.
 
 ## Saving And Writes

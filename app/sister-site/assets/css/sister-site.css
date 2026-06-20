@@ -2428,6 +2428,199 @@
   }
 }
 
+
+
+  .song-editor-grid {
+    display: grid;
+    grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+    gap: var(--space-6, 1.5rem);
+    align-items: start;
+  }
+
+  .song-library,
+  .song-main,
+  .song-card,
+  .song-block-card,
+  .song-audio-item {
+    border: 1px solid color-mix(in srgb, var(--ink, #241b14), transparent 86%);
+    border-radius: 24px;
+    background: linear-gradient(145deg, rgba(255, 252, 244, 0.96), rgba(246, 237, 217, 0.88));
+    box-shadow: 0 22px 70px rgba(55, 39, 22, 0.10);
+  }
+
+  .song-library,
+  .song-main {
+    padding: clamp(1rem, 2vw, 1.5rem);
+  }
+
+  .song-card,
+  .song-audio-item {
+    padding: clamp(1rem, 2vw, 1.25rem);
+    margin-block: 1rem;
+  }
+
+  .song-list {
+    display: grid;
+    gap: 0.75rem;
+    margin-block: 1rem;
+  }
+
+  .song-list-item {
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.85rem 1rem;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.62);
+    color: inherit;
+    text-decoration: none;
+    border: 1px solid transparent;
+  }
+
+  .song-list-item[aria-current="page"],
+  .song-list-item:hover {
+    border-color: color-mix(in srgb, var(--accent, #8c4f22), transparent 48%);
+    background: rgba(255, 248, 226, 0.92);
+  }
+
+  .song-list-item span,
+  .muted {
+    color: color-mix(in srgb, var(--ink, #241b14), transparent 42%);
+    font-size: 0.9rem;
+  }
+
+  .split-heading,
+  .inline-heading,
+  .form-actions,
+  .song-block-actions,
+  .inline-form {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .form-grid {
+    display: grid;
+    gap: 0.85rem;
+  }
+
+  .form-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .form-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  .stacked-form {
+    display: grid;
+    gap: 0.95rem;
+  }
+
+  .stacked-form label,
+  .compact-form label {
+    display: grid;
+    gap: 0.35rem;
+    font-weight: 700;
+  }
+
+  .stacked-form input,
+  .stacked-form textarea,
+  .stacked-form select,
+  .compact-form input {
+    width: 100%;
+    border: 1px solid color-mix(in srgb, var(--ink, #241b14), transparent 78%);
+    border-radius: 14px;
+    padding: 0.7rem 0.8rem;
+    background: rgba(255, 255, 255, 0.82);
+    color: inherit;
+    font: inherit;
+  }
+
+  .song-lines {
+    display: grid;
+    gap: 0.8rem;
+  }
+
+  .song-line-row {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.68);
+    border-left: 5px solid color-mix(in srgb, var(--accent, #8c4f22), transparent 30%);
+  }
+
+  .song-line-meta {
+    display: grid;
+    grid-template-columns: 0.8fr 1.1fr 1.1fr 0.9fr;
+    gap: 0.7rem;
+  }
+
+  .song-lyric-input textarea { min-height: 4.25rem; }
+
+  .script-lock,
+  .checkbox-label {
+    display: inline-flex !important;
+    grid-auto-flow: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.45rem;
+  }
+
+  .script-lock input,
+  .checkbox-label input { width: auto; }
+
+  .song-block-card {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.15rem;
+    margin-block: 1rem;
+    border-left: 6px solid color-mix(in srgb, var(--accent, #8c4f22), transparent 20%);
+  }
+
+  .song-hook {
+    font-weight: 800;
+    color: color-mix(in srgb, var(--accent, #8c4f22), #2b1b10 28%);
+  }
+
+  .song-audio-list {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .line-alt-modal[hidden] { display: none; }
+
+  .line-alt-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    padding: 1rem;
+    background: rgba(26, 18, 10, 0.58);
+  }
+
+  .line-alt-dialog {
+    width: min(720px, 100%);
+    padding: 1.25rem;
+    border-radius: 24px;
+    background: #fff8e8;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.28);
+  }
+
+  .line-alt-close { float: right; }
+
+  @media (max-width: 860px) {
+    .song-editor-grid,
+    .form-grid.two,
+    .form-grid.three,
+    .form-grid.four,
+    .song-line-meta {
+      grid-template-columns: 1fr;
+    }
+
+    .song-block-card { display: grid; }
+  }
+
 @layer utilities {
   .stack {
     display: grid;

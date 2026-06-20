@@ -234,6 +234,7 @@ final class Database
             ['exchange', 'Exchange Workflows', 'Exchange planning, focused exchange context, recipes, dialogue, variables, and compilation.'],
             ['story', 'Story Engine', 'Outline, scene-card, continuity, scene-order, and generation-brief tools.'],
             ['brainstorming', 'Brainstorming Sessions', 'Sandboxed creative brainstorming sessions and versioned notes.'],
+            ['song', 'Songs', 'Songwriting packets, lyric versions, locked lyric lines, alternates, recipes, plans, placement, and audio metadata.'],
             ['scene', 'Scene', 'Scene lookup and scene-specific context.'],
             ['character', 'Character', 'Character voice and relationship context.'],
             ['canon', 'Canon', 'Canon facts, continuity implications, and living bible context.'],
@@ -258,7 +259,7 @@ final class Database
         self::seedInstruction($profileId, 'policy.locked_lines', 'Locked Line Protection Policy', 'tool_policy', 'Locked dialogue lines are protected. Do not rewrite, remove, reorder, paraphrase, unlock, or overwrite any line returned with locked=true unless the user explicitly asks to unlock or change that exact locked line. When revising around locked lines, preserve the locked line speaker, text, and order exactly and write around it. If the requested change conflicts with a locked line, explain which locked line blocks the change and ask for explicit unlock/change approval.', 16, false, ['tool', 'lock', 'dialogue'], 1);
         self::seedInstruction($profileId, 'workflow.punch_up', 'Punch-Up Workflow', 'task', 'For punch-up, line rewrite, or sharpening requests, preserve locked lines exactly. Only rewrite the requested speakers, exchange, or line ranges. Maintain the pressure engine. Make Rex sharper without making him prudish or passive. Make Victor charming, not cartoonishly cruel. Keep Card lines mechanical or commercial unless canon changes. Show the revision in chat first and save only after explicit approval.', 17, false, ['workflow', 'punch_up', 'dialogue'], 1);
         self::seedInstruction($profileId, 'workflow.action_routing', 'Action Routing Workflow', 'routing', 'Simple dialogue, line rewrite, punch-up, or scene continuation: planRequest, then getContextPack for dialogue.generate, or executeOperation writing.packet.current with mode thin when packet shape is needed. Story planning, outline, structure, scene-card, act order, story engine, or dramaturgy requests: use story.outline.get for the whole play, story.scene.packet.get for one scene, story.continuity.get for continuity, and story.scene_card.save, story.scene.move, or story.generation.save only after explicit approval. Requests to get, show, return, pull, or list the current saved dialogue for each exchange in the current scene: use exchange.dialogue.current_scene; do not use writing.packet.current alone and do not fall back to a scene dialogue version such as Exchange 1 Only. Recipe Lens or every-recipe preview: use writing.packet.current or writing.packet.scene with mode normal, then recipe.list if recipe details are missing, show previews first, save with recipe.previews.save only after approval. Exchange planning: use writing packet mode normal, choose the strongest parent scene recipe unless selected, show ordered exchanges first, save with exchange.plan.save only after approval. Exchange recipes for the current scene or current exchange plan: use exchange.dialogue.current_scene so all exchanges and the current plan are available; use exchange.packet.get only for one specific exchange. Treat saved_exchange_recipes as the saved exchange recipe list and current_exchange_recipe/focused_exchange_recipe as the current exchange micro-recipe. If no saved_exchange_recipes exist, use exchange.recipe_templates.list or exchange_recipe_templates for the actual exchange recipe database from exchange_recipe_templates. Do not use recipe.list for exchange recipes. Do not treat scene recipes, recipe previews, or parent_scene_recipe as exchange recipes. Show exchange recipes first and save with exchange.recipes.save only after approval. Focused exchange writing: use exchange.packet.get mode thin unless continuity requires normal or deep, write only that exchange, prefer focused_exchange_recipe/current_exchange_recipe as the local micro-recipe, and save approved exchange dialogue with exchange.dialogue.save, not dialogue.save. Continuity, contradictions, canon, callbacks, pressure debts, future payoff, or song structure: use story.continuity.get for story-wide review or writing packet mode deep for a dialogue-focused scene; save implications only after status approval.', 18, false, ['workflow', 'routing'], 5);
-        self::seedInstruction($profileId, 'workflow.operation_map', 'Operation Map', 'tool_policy', 'Use these v2 operation keys through executeOperation. Put operation-specific arguments inside the executeOperation payload object, for example payload.scene_id and payload.scene_purpose for story.scene_card.save. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, story.outline.get, story.scene.packet.get, story.continuity.get, story.generations.list, brainstorming.sessions.list, brainstorming.session.get, exchange.dialogue.current_scene, exchange.packet.get, exchange.recipe_templates.list, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: story.scene_card.save for approved story-card field updates; story.scene.move for approved draft scene ordering changes; story.generation.save for approved story generation briefs or draft records; brainstorming.session.save for approved brainstorming snapshots only; brainstorming.session.archive for archive/restore of a brainstorming session; dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved living-bible notes, callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.', 19, false, ['workflow', 'operations'], 6);
+        self::seedInstruction($profileId, 'workflow.operation_map', 'Operation Map', 'tool_policy', 'Use these v2 operation keys through executeOperation. Put operation-specific arguments in executeOperation using the exposed top-level fields when available, for example scene_id and scene_purpose for story.scene_card.save. The runtime also accepts payload.scene_id for compatibility. Read operations: runtime.ping, runtime.diagnostics, writing.packet.current, writing.packet.scene, story.outline.get, story.scene.packet.get, story.continuity.get, story.generations.list, brainstorming.sessions.list, brainstorming.session.get, exchange.dialogue.current_scene, exchange.packet.get, exchange.recipe_templates.list, recipe.list, recipe.get, recipe.previews.get, scene.lookup, character.voice.lookup. Write operations after explicit approval only: story.scene_card.save for approved story-card field updates; story.scene.move for approved draft scene ordering changes; story.generation.save for approved story generation briefs or draft records; brainstorming.session.save for approved brainstorming snapshots only; brainstorming.session.archive for archive/restore of a brainstorming session; dialogue.save for approved scene dialogue; recipe.previews.save for approved recipe previews; exchange.plan.save for an approved exchange plan; exchange.recipes.save for approved exchange recipes; exchange.dialogue.save for approved focused exchange dialogue; exchange.variable.save for approved exchange variables; exchange.sequence.compile only when explicitly asked to compile exchanges into full scene dialogue; canon.item.save after the user chooses a canon status; context.text_blob.save for approved living-bible notes, callbacks, pressure debts, banned patterns, song triggers, image refs, timeline events, motifs, or design notes; dialogue.line_lock.save only when explicitly requested; character.upsert, scene.upsert, and recipe.upsert only when explicitly requested.', 19, false, ['workflow', 'operations'], 6);
         self::seedInstruction($profileId, 'format.recipe_lens', 'Recipe Lens Format', 'format', 'For Recipe Lens output, use the scene title. For each recipe include fit, best use, risk, song potential, tailored beats using actual scene facts, and a short mini-dialogue if useful. End by offering choices such as generate full dialogue from a selected recipe, combine recipes, revise previews, or save these previews. Do not save previews until the user explicitly asks.', 35, false, ['format', 'recipe'], 2);
         self::seedInstruction($profileId, 'format.exchange_plan', 'Exchange Plan Format', 'format', 'For exchange plans, show parent scene recipe, then each exchange with order, label, target lines, relationship to parent recipe, local pressure, emotional core, entry state, exit state, and required pivot. End by offering to save the plan, generate exchange recipes, or revise the plan. Do not save until the user explicitly asks.', 36, false, ['format', 'exchange'], 2);
         self::seedInstruction($profileId, 'format.exchange_recipes', 'Exchange Recipes Format', 'format', 'For Exchange Recipes output, show the parent scene recipe as macro context and the current exchange plan context. Treat saved_exchange_recipes/current_exchange_recipe as exchange-scoped micro-recipes, never as scene recipes. For each exchange include exchange order, label, relationship to parent recipe, local recipe engine, pressure mechanism, entry state, exit state, tailored beats, risk, and optional mini-dialogue. The relationship to parent recipe must use one of: starts, intensifies, complicates, reverses, delays, fulfills, transitions. End by offering to revise, write a selected exchange, or save the exchange recipes. Do not save until the user explicitly asks.', 37, false, ['format', 'exchange', 'recipe'], 1);
@@ -352,6 +353,43 @@ final class Database
             2800
         );
 
+        self::seedContextBundle(
+            'song.writing.context',
+            'Song Writing Context',
+            'Global song craft, locked-line rules, song routing, song recipe scope, and output formatting.',
+            ['global.runtime.rules', 'policy.save_confirmation', 'policy.locked_song_lines', 'workflow.song_routing', 'workflow.song_recipe_scope', 'writing.song.core', 'writing.character.defaults', 'format.song_output'],
+            [],
+            ['instruction_only' => true, 'song_selector_allowed' => true],
+            3600
+        );
+        self::seedContextBundle(
+            'song.rules.context',
+            'Song Rules Context',
+            'Rules visible to GPT when explaining how song writing, locked lines, recipes, and audio metadata work.',
+            ['global.runtime.rules', 'policy.locked_song_lines', 'workflow.song_routing', 'workflow.song_recipe_scope', 'format.song_output'],
+            [],
+            ['instruction_only' => true, 'song_selector_allowed' => true],
+            2600
+        );
+        self::seedContextBundle(
+            'song.recipe.context',
+            'Song Recipe Context',
+            'Song lyric recipe scope, craft rules, and formatting guidance.',
+            ['global.runtime.rules', 'workflow.song_recipe_scope', 'writing.song.core', 'format.song_output'],
+            [],
+            ['instruction_only' => true, 'song_recipe_scope' => 'song_recipe_templates'],
+            2600
+        );
+        self::seedContextBundle(
+            'song.brainstorm.context',
+            'Song Brainstorm Context',
+            'Brainstorm-to-plan guidance for musical theatre songs.',
+            ['global.runtime.rules', 'workflow.song_brainstorming', 'writing.song.core', 'format.song_output'],
+            [],
+            ['instruction_only' => true, 'brainstorm_to_plan' => true],
+            2800
+        );
+
         self::seedIntent($profileId, 'story.outline', 'Story Outline', 'Use when the user asks to show, pull, inspect, plan, diagnose, or discuss the whole outline, scene order, act structure, or all scenes.', ['story outline', 'show outline', 'pull the scenes', 'list scenes', 'scene order', 'act structure', 'whole story', 'story map'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], null, ['story.outline.get','story.scene.packet.get','story.continuity.get','story.scene.move'], 'story.outline.get', 6);
         self::seedIntent($profileId, 'story.scene.plan', 'Story Scene Planning', 'Use when the user asks to pull, inspect, plan, update, revise, define, or discuss one scene story card, scene purpose, value shift, dramatic question, song function, or scene engine.', ['pull scene', 'open scene', 'scene card', 'plan this scene', 'define the scene engine', 'dramatic question', 'value shift', 'song function', 'update scene card'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'story.planning.context', ['story.scene.packet.get','story.scene_card.save','story.generation.save','story.generations.list','canon.item.save','context.text_blob.save'], 'story.scene.packet.get', 7);
         self::seedIntent($profileId, 'story.scene.move', 'Move Story Scene', 'Use when the user asks to move, reorder, place, cut, restore, or change the act/order of a scene in the current story draft.', ['move scene', 'reorder scene', 'put this scene before', 'put this scene after', 'move to act', 'cut this scene from the outline'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], 'story.planning.context', ['story.outline.get','story.scene.move'], 'story.scene.move', 9);
@@ -359,6 +397,12 @@ final class Database
         self::seedIntent($profileId, 'story.continuity.review', 'Story Continuity Review', 'Use when the user asks for story continuity, setup/payoff, contradiction, character arc, motif, callback, act logic, song-function, or story-engine review across scenes.', ['story continuity', 'setup payoff', 'setup/payoff', 'contradiction', 'character arc', 'motif', 'callback', 'act logic', 'song function', 'continuity review'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'story.planning.context', ['story.continuity.get','story.outline.get','story.scene.packet.get','canon.item.save','context.text_blob.save'], 'story.continuity.get', 12);
         self::seedIntent($profileId, 'story.generation.manage', 'Story Generation Records', 'Use when the user asks to create, save, list, review, accept, reject, or archive story generation briefs or GPT story drafts.', ['story generation', 'generation brief', 'save this story draft', 'save this scene-card draft', 'list generations', 'accepted story draft', 'archive generation'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine'], 'story.planning.context', ['story.generations.list','story.generation.save','story.scene.packet.get'], 'story.generations.list', 13);
         self::seedIntent($profileId, 'context.notes.manage', 'Context Notes And Living Bible', 'Use when the user asks whether/how to save, read, pull, label, or explain living-bible notes, text blobs, ramble captures, draft plans, motifs, callbacks, pressure debts, design notes, or non-canon story development notes.', ['living bible', 'context text blob', 'text blob', 'ramble capture', 'draft plan', 'development note', 'story notes', 'scratchpad', 'not ready for cards', 'non-canon note', 'motif', 'callback', 'pressure debt', 'design note'], ['global.runtime.rules','policy.save_confirmation','workflow.action_routing','workflow.operation_map','workflow.story_engine','format.story_engine','writing.character.defaults'], 'continuity.review.context', ['story.continuity.get','canon.item.save','context.text_blob.save'], 'story.continuity.get', 14);
+
+        self::seedIntent($profileId, 'song.read', 'Read Song Packet', 'Use when the user asks to find, pull, show, read, or inspect a saved song, lyrics, versions, alternates, placement, or audio metadata.', ['song packet', 'pull song', 'get song', 'show lyrics', 'song audio', 'song by title', 'saved song'], ['global.runtime.rules','policy.save_confirmation','policy.locked_song_lines','workflow.song_routing','workflow.song_recipe_scope','writing.song.core','format.song_output'], 'song.writing.context', ['song.lookup','song.packet.get','song.audio.list'], 'song.lookup', 33);
+        self::seedIntent($profileId, 'song.write', 'Create Or Revise Song Lyrics', 'Use when the user asks to create, write, revise, regenerate, save, lock, unlock, add alternates, assign, insert, or move a song or lyric lines.', ['write song', 'create song', 'generate lyrics', 'revise lyrics', 'regenerate unlocked lines', 'lock song line', 'alternate lyric', 'insert song', 'move song'], ['global.runtime.rules','policy.save_confirmation','policy.locked_song_lines','workflow.song_routing','workflow.song_recipe_scope','writing.song.core','writing.character.defaults','format.song_output'], 'song.writing.context', ['song.scene_packet.get','song.lookup','song.packet.get','song.lyrics.save','song.line_lock.save','song.line_alternate.save','song.version.set_current','song.scene.assign','song.block.move'], 'song.scene_packet.get', 34);
+        self::seedIntent($profileId, 'song.plan', 'Brainstorm And Plan Songs', 'Use when the user asks to brainstorm song ideas, convert a brainstorm into a song plan, or save a song plan before lyric generation.', ['song brainstorm', 'brainstorm a song', 'song plan', 'lyrics plan', 'convert brainstorm to song plan', 'plan a chorus', 'plan a verse'], ['global.runtime.rules','policy.save_confirmation','workflow.song_brainstorming','workflow.song_routing','writing.song.core','format.song_output'], 'song.brainstorm.context', ['song.scene_packet.get','song.lookup','song.packet.get','song.plan.save'], 'song.scene_packet.get', 35);
+        self::seedIntent($profileId, 'song.recipes', 'Manage Song Lyric Recipes', 'Use when the user asks to list, create, edit, save, or apply song lyric recipe templates without mixing them with scene or exchange recipes.', ['song recipe', 'lyric recipe', 'song lyric recipe templates', 'list song recipes', 'edit song recipe', 'save song recipe template'], ['global.runtime.rules','workflow.song_recipe_scope','writing.song.core','format.song_output'], 'song.recipe.context', ['song.recipe_templates.list','song.recipe_template.save','song.recipe.save'], 'song.recipe_templates.list', 36);
+        self::seedIntent($profileId, 'song.rules.read', 'Read Song Writing Rules', 'Use when the user asks what song writing rules, lyric rules, locked-line rules, or song recipe rules GPT follows.', ['song writing rules', 'song instructions', 'lyric rules', 'song recipe rules', 'what rules do you use for songs'], ['global.runtime.rules','policy.locked_song_lines','workflow.song_routing','workflow.song_recipe_scope','format.song_output'], 'song.rules.context', [], null, 37);
 
         self::seedIntent($profileId, 'dialogue.generate', 'Generate Dialogue', 'Use when the user asks to write, draft, improve, rewrite, punch up, or generate dialogue for a scene, character exchange, or script excerpt.', ['write dialogue', 'draft the scene', 'create an exchange', 'rewrite this conversation', 'punch up these lines'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue'], 'dialogue.generation.context', ['writing.packet.current','writing.packet.scene','exchange.packet.get','scene.lookup','character.voice.lookup','dialogue.save','exchange.dialogue.save'], null, 10);
         self::seedIntent($profileId, 'dialogue.rules.read', 'Read Dialogue Writing Rules', 'Use when the user asks to show, explain, summarize, or list the writing rules or instructions used for dialogue generation without asking to draft dialogue.', ['writing instructions', 'writing rules', 'dialogue rules', 'dialog rules', 'instructions you use when generating dialogue', 'rules you automatically use'], ['global.runtime.rules','policy.save_confirmation','policy.locked_lines','workflow.punch_up','workflow.action_routing','workflow.operation_map','writing.dialogue.core','writing.adult_farce.boundaries','writing.character.defaults','format.script.dialogue'], 'dialogue.rules.context', [], null, 8);
@@ -561,6 +605,166 @@ final class Database
             'type' => 'object',
             'properties' => [],
         ], true, false, 'none');
+        self::seedOperation('song', 'song.lookup', 'Lookup song', 'Find a song by id, slug, or natural-language title.', 'Use when the user asks to find, pull, get, or read a saved song by title or id.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'title' => ['type' => 'string'],
+                'slug' => ['type' => 'string'],
+                'search' => ['type' => 'string'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('song', 'song.packet.get', 'Get Song Packet', 'Return a song packet with lyrics, current version, line locks, alternates, per-song instructions, song plans, song recipes, scene placement, audio metadata, and optional scene writing packet.', 'Use when the user asks for saved song lyrics, song context, audio metadata, alternates, versions, or per-song instructions.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'title' => ['type' => 'string'],
+                'slug' => ['type' => 'string'],
+                'scene_id' => ['type' => 'integer'],
+                'mode' => ['type' => 'string'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('song', 'song.scene_packet.get', 'Get Scene Song Packet', 'Return scene context plus songs assigned to the scene and song lyric recipe templates.', 'Use when creating, assigning, or placing a song in a scene, or when lyrics need scene context.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'scene_id' => ['type' => 'integer'],
+                'mode' => ['type' => 'string'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('song', 'song.plan.save', 'Save Song Plan', 'Create or update a versioned song plan from brainstorm notes.', 'Use only after the user approves saving a song brainstorm or song plan.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'title' => ['type' => 'string'],
+                'plan_title' => ['type' => 'string'],
+                'brainstorm_notes' => ['type' => 'string'],
+                'song_moment' => ['type' => 'string'],
+                'section_map' => ['type' => 'string'],
+                'rhyme_plan' => ['type' => 'string'],
+                'motif_plan' => ['type' => 'string'],
+                'character_turn' => ['type' => 'string'],
+                'scene_id' => ['type' => 'integer'],
+                'make_current' => ['type' => 'boolean'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.lyrics.save', 'Save Song Lyrics', 'Save a new song lyric version with stable line keys, locked-line preservation, optional chords, singers, markers, and alternates.', 'Use only after the user approves saving lyrics. Preserve locked song lines exactly.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'title' => ['type' => 'string'],
+                'lyrics_text' => ['type' => 'string'],
+                'song_text' => ['type' => 'string'],
+                'lines' => ['type' => 'array'],
+                'label' => ['type' => 'string'],
+                'version_label' => ['type' => 'string'],
+                'notes' => ['type' => 'string'],
+                'scene_id' => ['type' => 'integer'],
+                'make_current' => ['type' => 'boolean'],
+                'source_prompt' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.line_lock.save', 'Save Song Line Lock', 'Lock or unlock a single stable song lyric line key.', 'Use only when the user asks to lock or unlock a song line.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'line_id' => ['type' => 'integer'],
+                'line_key' => ['type' => 'string'],
+                'locked' => ['type' => 'boolean'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.line_alternate.save', 'Save Song Line Alternate', 'Add or update an alternate lyric/chord option for a stable song line key.', 'Use only when the user asks to save an alternate lyric for a song line.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'line_key' => ['type' => 'string'],
+                'alternate_text' => ['type' => 'string'],
+                'lyric_text' => ['type' => 'string'],
+                'alternate_chord_text' => ['type' => 'string'],
+                'chord_text' => ['type' => 'string'],
+                'label' => ['type' => 'string'],
+                'notes' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.version.set_current', 'Set Current Song Version', 'Promote a saved lyric version to the current version for the song.', 'Use only when the user asks to make a song version current.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'version_id' => ['type' => 'integer'],
+                'song_version_id' => ['type' => 'integer'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.scene.assign', 'Assign Song To Scene', 'Assign a song as a scene script block and optionally position it after a dialogue exchange.', 'Use only when the user asks to insert or assign a song to a scene.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'scene_id' => ['type' => 'integer'],
+                'after_exchange_id' => ['type' => 'integer'],
+                'block_order' => ['type' => 'integer'],
+                'placement_note' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.block.move', 'Move Song Block', 'Move an assigned song block up or down between scene dialogue exchanges.', 'Use only when the user asks to move a song within a scene script.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'block_id' => ['type' => 'integer'],
+                'song_scene_block_id' => ['type' => 'integer'],
+                'direction' => ['type' => 'string'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.recipe_templates.list', 'List Song Lyric Recipe Templates', 'List only song lyric recipe templates, never scene recipes or exchange recipe templates.', 'Use when the user asks for song lyric recipes or song recipe templates.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'active_only' => ['type' => 'boolean'],
+            ],
+        ], true, false, 'none');
+        self::seedOperation('song', 'song.recipe_template.save', 'Save Song Lyric Recipe Template', 'Create or update a versioned song lyric recipe template.', 'Use only when the user asks to save or edit a song lyric recipe template.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'title' => ['type' => 'string'],
+                'slug' => ['type' => 'string'],
+                'label' => ['type' => 'string'],
+                'category' => ['type' => 'string'],
+                'use_for' => ['type' => 'string'],
+                'structure' => ['type' => 'string'],
+                'beats' => ['type' => 'string'],
+                'rhyme_guidance' => ['type' => 'string'],
+                'chord_guidance' => ['type' => 'string'],
+                'dramatic_use' => ['type' => 'string'],
+                'risk_notes' => ['type' => 'string'],
+                'is_active' => ['type' => 'boolean'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.recipe.save', 'Save Song Recipe', 'Save a song-specific recipe derived from a song lyric recipe template.', 'Use only when the user asks to save a tailored recipe for a song.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'template_id' => ['type' => 'integer'],
+                'template_slug' => ['type' => 'string'],
+                'recipe' => ['type' => 'object'],
+                'recipes' => ['type' => 'array'],
+                'label' => ['type' => 'string'],
+                'notes' => ['type' => 'string'],
+                'make_current' => ['type' => 'boolean'],
+            ],
+        ], false, true, 'before_write');
+        self::seedOperation('song', 'song.audio.list', 'List Song Audio Metadata', 'List audio attachment metadata for a song. Binary upload is UI-only and not exposed to GPT.', 'Use when the user asks what audio references are attached to a song.', 'App\AiRuntime\Operations\RepositoryOperation', [
+            'type' => 'object',
+            'properties' => [
+                'song_id' => ['type' => 'integer'],
+                'song_title' => ['type' => 'string'],
+                'include_archived' => ['type' => 'boolean'],
+            ],
+        ], true, false, 'none');
+
         self::seedOperation('recipe', 'recipe.list', 'List Active Recipes', 'List all active pressure/dialogue recipes.', 'Use for Recipe Lens, recipe selection, and recipe comparison.', 'App\\AiRuntime\\Operations\\RepositoryOperation', [
             'type' => 'object',
             'properties' => [],

@@ -54,27 +54,31 @@ final class OperationExecutor
 
     private function operationPayload(array $payload): array
     {
+        $reserved = [
+            'gpt_key' => true,
+            'request_id' => true,
+            'operation_key' => true,
+            'confirmed' => true,
+            'payload' => true,
+            'arguments' => true,
+        ];
+        $operationPayload = array_diff_key($payload, $reserved);
+
         if (array_key_exists('payload', $payload)) {
             if (!is_array($payload['payload'])) {
                 throw new RuntimeError('INVALID_OPERATION_PAYLOAD', 'payload must be a JSON object containing the operation-specific arguments.', true, 422);
             }
-            return $this->normalizeJsonFallbacks($payload['payload']);
+            $operationPayload = array_replace($operationPayload, $payload['payload']);
         }
 
         if (array_key_exists('arguments', $payload)) {
             if (!is_array($payload['arguments'])) {
                 throw new RuntimeError('INVALID_OPERATION_PAYLOAD', 'arguments must be a JSON object containing the operation-specific arguments.', true, 422);
             }
-            return $this->normalizeJsonFallbacks($payload['arguments']);
+            $operationPayload = array_replace($operationPayload, $payload['arguments']);
         }
 
-        $reserved = [
-            'gpt_key' => true,
-            'request_id' => true,
-            'operation_key' => true,
-            'confirmed' => true,
-        ];
-        return $this->normalizeJsonFallbacks(array_diff_key($payload, $reserved));
+        return $this->normalizeJsonFallbacks($operationPayload);
     }
 
     private function normalizeJsonFallbacks(array $payload): array

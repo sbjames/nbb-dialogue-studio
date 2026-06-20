@@ -51,6 +51,15 @@ final class Repository
         'story_generations' => ['project_id', 'draft_id', 'scene_id', 'generation_type', 'title', 'brief', 'context_md', 'output_text', 'acceptance_notes', 'status', 'created_by'],
         'story_brainstorm_sessions' => ['project_id', 'draft_id', 'scene_id', 'character_id', 'title', 'intent_type', 'tags', 'status', 'created_by', 'source_label'],
         'story_brainstorm_versions' => ['session_id', 'version_number', 'raw_capture', 'organized_notes', 'summary', 'open_questions', 'decisions_json', 'source_prompt', 'created_by'],
+        'songs' => ['slug', 'title', 'status', 'song_type', 'dramatic_function', 'summary', 'hook', 'style_notes', 'key_signature', 'tempo', 'meter', 'chord_notes', 'motif_notes', 'reprise_of_song_id', 'per_song_instructions', 'created_by', 'source_label', 'current_version_id'],
+        'song_scene_blocks' => ['scene_id', 'song_id', 'block_order', 'label', 'placement_note', 'status'],
+        'song_plans' => ['song_id', 'scene_id', 'plan_version', 'title', 'premise', 'dramatic_function', 'structure_json', 'singers_json', 'rhyme_strategy', 'chord_strategy', 'notes', 'source_prompt', 'created_by', 'is_current'],
+        'song_versions' => ['song_id', 'scene_id', 'label', 'created_by', 'source_prompt', 'notes', 'is_current'],
+        'song_lines' => ['song_version_id', 'song_id', 'scene_id', 'line_order', 'line_key', 'row_type', 'section_label', 'singer', 'chord_text', 'lyric_text', 'marker_text', 'notes', 'syllable_count', 'rhyme_label', 'is_locked'],
+        'song_line_alternates' => ['song_id', 'line_key', 'option_type', 'label', 'lyric_text', 'chord_text', 'notes', 'sort_order', 'is_active', 'created_by'],
+        'song_recipes' => ['song_id', 'template_id', 'label', 'category', 'use_for', 'structure_json', 'beats_json', 'rhyme_guidance', 'chord_guidance', 'dramatic_use', 'tailored_notes', 'risk_notes', 'created_by', 'is_current'],
+        'song_recipe_templates' => ['slug', 'title', 'label', 'category', 'use_for', 'structure_json', 'beats_json', 'rhyme_guidance', 'chord_guidance', 'dramatic_use', 'risk_notes', 'is_active'],
+        'song_audio_files' => ['song_id', 'storage_path', 'original_filename', 'mime_type', 'file_size_bytes', 'duration_seconds', 'label', 'notes', 'intended_use', 'sort_order', 'status', 'is_active', 'created_by'],
     ];
 
     public static function ensureRevisionTables(): void
@@ -3735,4 +3744,1277 @@ final class Repository
         }
         return $table;
     }
+    public static function ensureSongTables(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+        self::ensureRevisionTables();
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS songs (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(190) NOT NULL UNIQUE,
+                title VARCHAR(190) NOT NULL,
+                status ENUM("active","experimental","deprecated","locked","archived") NOT NULL DEFAULT "active",
+                song_type VARCHAR(80) NULL,
+                dramatic_function LONGTEXT NULL,
+                summary LONGTEXT NULL,
+                hook VARCHAR(255) NULL,
+                style_notes LONGTEXT NULL,
+                key_signature VARCHAR(40) NULL,
+                tempo VARCHAR(80) NULL,
+                meter VARCHAR(40) NULL,
+                chord_notes LONGTEXT NULL,
+                motif_notes LONGTEXT NULL,
+                reprise_of_song_id INT NULL,
+                per_song_instructions LONGTEXT NULL,
+                created_by VARCHAR(80) DEFAULT "user",
+                source_label VARCHAR(190) NULL,
+                current_version_id INT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_songs_status (status),
+                INDEX idx_songs_slug (slug),
+                INDEX idx_songs_title (title),
+                CONSTRAINT fk_songs_reprise FOREIGN KEY (reprise_of_song_id) REFERENCES songs(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_scene_blocks (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                scene_id INT NOT NULL,
+                song_id INT NOT NULL,
+                block_order INT NOT NULL DEFAULT 100,
+                label VARCHAR(190) NULL,
+                placement_note LONGTEXT NULL,
+                status ENUM("active","experimental","deprecated","locked","archived") NOT NULL DEFAULT "active",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_song_scene_block_song_scene (scene_id, song_id),
+                INDEX idx_song_scene_blocks_scene (scene_id, block_order),
+                INDEX idx_song_scene_blocks_song (song_id),
+                CONSTRAINT fk_song_scene_blocks_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_scene_blocks_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_plans (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_id INT NOT NULL,
+                scene_id INT NULL,
+                plan_version INT NOT NULL DEFAULT 1,
+                title VARCHAR(190) NOT NULL,
+                premise LONGTEXT NULL,
+                dramatic_function LONGTEXT NULL,
+                structure_json LONGTEXT NULL,
+                singers_json LONGTEXT NULL,
+                rhyme_strategy LONGTEXT NULL,
+                chord_strategy LONGTEXT NULL,
+                notes LONGTEXT NULL,
+                source_prompt LONGTEXT NULL,
+                created_by VARCHAR(80) DEFAULT "user",
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_plans_song (song_id, is_current),
+                INDEX idx_song_plans_scene (scene_id),
+                CONSTRAINT fk_song_plans_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_plans_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_versions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_id INT NOT NULL,
+                scene_id INT NULL,
+                label VARCHAR(190) NOT NULL,
+                created_by VARCHAR(80) DEFAULT "user",
+                source_prompt LONGTEXT NULL,
+                notes LONGTEXT NULL,
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_song_versions_song (song_id, is_current),
+                INDEX idx_song_versions_scene (scene_id, created_at),
+                CONSTRAINT fk_song_versions_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_versions_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_lines (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_version_id INT NOT NULL,
+                song_id INT NOT NULL,
+                scene_id INT NULL,
+                line_order INT NOT NULL,
+                line_key VARCHAR(80) NOT NULL,
+                row_type ENUM("marker","lyric","chord","note") NOT NULL DEFAULT "lyric",
+                section_label VARCHAR(190) NULL,
+                singer VARCHAR(190) NULL,
+                chord_text VARCHAR(255) NULL,
+                lyric_text LONGTEXT NULL,
+                marker_text VARCHAR(190) NULL,
+                notes LONGTEXT NULL,
+                syllable_count INT NULL,
+                rhyme_label VARCHAR(80) NULL,
+                is_locked TINYINT(1) NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_lines_version (song_version_id, line_order),
+                INDEX idx_song_lines_song (song_id, line_order),
+                INDEX idx_song_lines_key (song_id, line_key),
+                INDEX idx_song_lines_locked (is_locked),
+                CONSTRAINT fk_song_lines_version FOREIGN KEY (song_version_id) REFERENCES song_versions(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_lines_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_line_keys (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                line_key VARCHAR(80) NOT NULL,
+                song_id INT NOT NULL,
+                scene_id INT NULL,
+                song_version_id INT NOT NULL,
+                song_line_id INT NOT NULL,
+                line_order INT NOT NULL,
+                row_type VARCHAR(40) NOT NULL DEFAULT "lyric",
+                singer VARCHAR(190) NULL,
+                lyric_text LONGTEXT NULL,
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uq_song_line_key_line (song_line_id),
+                UNIQUE KEY uq_song_line_key_version (song_version_id, line_key),
+                INDEX idx_song_line_keys_key (song_id, line_key),
+                INDEX idx_song_line_keys_song_current (song_id, is_current, line_order),
+                CONSTRAINT fk_song_line_keys_line FOREIGN KEY (song_line_id) REFERENCES song_lines(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_line_keys_version FOREIGN KEY (song_version_id) REFERENCES song_versions(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_line_keys_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_line_keys_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_line_alternates (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_id INT NOT NULL,
+                line_key VARCHAR(80) NOT NULL,
+                option_type ENUM("original","alternate") NOT NULL DEFAULT "alternate",
+                label VARCHAR(190) NULL,
+                lyric_text LONGTEXT NOT NULL,
+                chord_text VARCHAR(255) NULL,
+                notes LONGTEXT NULL,
+                sort_order INT NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_line_alternates_line (song_id, line_key, is_active, sort_order),
+                INDEX idx_song_line_alternates_type (option_type, is_active),
+                CONSTRAINT fk_song_line_alternates_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_recipe_templates (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(190) NOT NULL UNIQUE,
+                title VARCHAR(190) NOT NULL,
+                label VARCHAR(255) NULL,
+                category VARCHAR(120) DEFAULT "song_lyric_recipe",
+                use_for LONGTEXT NULL,
+                structure_json LONGTEXT NULL,
+                beats_json LONGTEXT NULL,
+                rhyme_guidance LONGTEXT NULL,
+                chord_guidance LONGTEXT NULL,
+                dramatic_use LONGTEXT NULL,
+                risk_notes LONGTEXT NULL,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_recipe_templates_active (is_active),
+                INDEX idx_song_recipe_templates_slug (slug)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_recipes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_id INT NOT NULL,
+                template_id INT NULL,
+                label VARCHAR(255) NOT NULL,
+                category VARCHAR(120) DEFAULT "song_lyric_recipe",
+                use_for LONGTEXT NULL,
+                structure_json LONGTEXT NULL,
+                beats_json LONGTEXT NULL,
+                rhyme_guidance LONGTEXT NULL,
+                chord_guidance LONGTEXT NULL,
+                dramatic_use LONGTEXT NULL,
+                tailored_notes LONGTEXT NULL,
+                risk_notes LONGTEXT NULL,
+                created_by VARCHAR(80) DEFAULT "gpt",
+                is_current TINYINT(1) NOT NULL DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_recipes_song (song_id, is_current),
+                INDEX idx_song_recipes_template (template_id),
+                CONSTRAINT fk_song_recipes_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE,
+                CONSTRAINT fk_song_recipes_template FOREIGN KEY (template_id) REFERENCES song_recipe_templates(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_audio_files (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                song_id INT NOT NULL,
+                storage_path VARCHAR(255) NOT NULL,
+                original_filename VARCHAR(255) NOT NULL,
+                mime_type VARCHAR(120) NULL,
+                file_size_bytes INT NULL,
+                duration_seconds DECIMAL(10,2) NULL,
+                label VARCHAR(190) NULL,
+                notes LONGTEXT NULL,
+                intended_use VARCHAR(190) NULL,
+                sort_order INT NOT NULL DEFAULT 0,
+                status ENUM("active","reference","scratch","archived") NOT NULL DEFAULT "active",
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_audio_files_song (song_id, is_active, sort_order),
+                CONSTRAINT fk_song_audio_files_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        self::seedDefaultSongRecipeTemplates();
+        $ensured = true;
+    }
+
+    private static function seedDefaultSongRecipeTemplates(): void
+    {
+        $templates = [
+            ['i_want_song', 'I Want Song', '[SONG] I Want Song', 'musical_theatre', 'Early number that names a character desire, dissatisfaction, or impossible pull.', ['verse', 'pre-chorus', 'chorus'], ['Name the ordinary world', 'Let the want break through', 'Raise the impossible cost', 'Land on a singable thesis/hook'], 'Use clear desire language, playable verbs, and a hook that can recur as motive.', 'Simple tonic/subdominant/dominant language is fine; prioritize singability over clever harmony.', 'Establishes the motor that the plot will test.', 'Risk: announcing desire without conflict or dramatic pressure.'],
+            ['pressure_duet', 'Pressure Duet', '[SONG] Pressure Duet', 'musical_theatre', 'Two characters sing competing wants while the scene pressure tightens.', ['verse A', 'verse B', 'counterpoint', 'shared hook'], ['A states the public version of the want', 'B exposes the private contradiction', 'Both repeat the hook with different meaning', 'The final line changes the negotiation'], 'Use mirrored phrases, slant rhyme, and repeated syntax with changed subtext.', 'Optional alternating chord color between singers; keep sections easy to parse.', 'Turns dialogue conflict into musical argument.', 'Risk: duet becomes two monologues instead of pressure exchange.'],
+            ['comic_list_song', 'Comic List Song', '[SONG] Comic List Song', 'comedy', 'Fast escalating list song driven by status, logistics, or public embarrassment.', ['setup', 'list build', 'turn', 'button'], ['Set a precise comic rule', 'Escalate examples by consequence', 'Break the rule once', 'End with a clean button or reversal'], 'Use internal rhyme, clean stresses, and list items that reveal character.', 'Rhythmic patter works best with stable harmonic support.', 'Converts farce mechanics into a repeatable comic engine.', 'Risk: clever list without story movement.'],
+        ];
+        $stmt = db()->prepare(
+            'INSERT IGNORE INTO song_recipe_templates (slug, title, label, category, use_for, structure_json, beats_json, rhyme_guidance, chord_guidance, dramatic_use, risk_notes, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+        );
+        foreach ($templates as $template) {
+            $stmt->execute([
+                $template[0], $template[1], $template[2], $template[3], $template[4],
+                self::jsonOrText($template[5]), self::jsonOrText($template[6]), $template[7], $template[8], $template[9], $template[10],
+            ]);
+        }
+    }
+
+    public static function getAllSongs(bool $includeArchived = false): array
+    {
+        self::ensureSongTables();
+        $where = $includeArchived ? '' : 'WHERE s.status <> "archived" ';
+        return rows(
+            'SELECT s.*, COUNT(DISTINCT ssb.scene_id) AS assigned_scene_count
+             FROM songs s
+             LEFT JOIN song_scene_blocks ssb ON ssb.song_id = s.id AND ssb.status <> "archived"
+             ' . $where . '
+             GROUP BY s.id
+             ORDER BY s.updated_at DESC, s.title ASC'
+        );
+    }
+
+    public static function findSongBySlugTitleOrId(string|int|null $selector): ?array
+    {
+        self::ensureSongTables();
+        if ($selector === null || $selector === '') {
+            return null;
+        }
+        if (is_numeric((string)$selector)) {
+            return row('SELECT * FROM songs WHERE id = ?', [(int)$selector]);
+        }
+        $value = trim((string)$selector);
+        $song = row('SELECT * FROM songs WHERE slug = ? OR title = ? ORDER BY FIELD(status,"active","locked","experimental","deprecated","archived"), id DESC LIMIT 1', [$value, $value]);
+        if ($song) {
+            return $song;
+        }
+        return row('SELECT * FROM songs WHERE title LIKE ? ORDER BY FIELD(status,"active","locked","experimental","deprecated","archived"), updated_at DESC LIMIT 1', ['%' . $value . '%']);
+    }
+
+    public static function saveSong(array $data, string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        self::ensureRevisionTables();
+        $title = trim((string)($data['title'] ?? ''));
+        if ($title === '') {
+            throw new RuntimeException('Song title is required.');
+        }
+        $slug = trim((string)($data['slug'] ?? '')) ?: slugify($title);
+        $existing = row('SELECT id FROM songs WHERE slug = ?', [$slug]);
+        $songId = $existing ? (int)$existing['id'] : (int)($data['song_id'] ?? $data['id'] ?? 0);
+        $before = $songId > 0 ? self::snapshotRecord('songs', $songId) : null;
+        $status = self::songStatus((string)($data['status'] ?? 'active'));
+        $reprise = self::findSongBySlugTitleOrId($data['reprise_of_song_id'] ?? $data['reprise_of'] ?? null);
+        $values = [
+            $slug,
+            $title,
+            $status,
+            trim((string)($data['song_type'] ?? '')) ?: null,
+            trim((string)($data['dramatic_function'] ?? $data['song_function'] ?? '')),
+            trim((string)($data['summary'] ?? $data['central_want'] ?? $data['song_moment'] ?? '')),
+            trim((string)($data['hook'] ?? $data['hook_phrase'] ?? '')),
+            trim((string)($data['style_notes'] ?? $data['musical_style'] ?? '')),
+            trim((string)($data['key_signature'] ?? $data['key'] ?? '')),
+            trim((string)($data['tempo'] ?? $data['tempo_feel'] ?? '')),
+            trim((string)($data['meter'] ?? '')),
+            trim((string)($data['chord_notes'] ?? $data['chord_language'] ?? '')),
+            trim((string)($data['motif_notes'] ?? $data['rhyme_palette'] ?? '')),
+            $reprise ? (int)$reprise['id'] : null,
+            trim((string)($data['per_song_instructions'] ?? $data['song_instructions'] ?? '')),
+            $createdBy,
+            trim((string)($data['source_label'] ?? '')) ?: null,
+        ];
+        if ($songId > 0 && row('SELECT id FROM songs WHERE id = ?', [$songId])) {
+            $stmt = db()->prepare('UPDATE songs SET slug=?, title=?, status=?, song_type=?, dramatic_function=?, summary=?, hook=?, style_notes=?, key_signature=?, tempo=?, meter=?, chord_notes=?, motif_notes=?, reprise_of_song_id=?, per_song_instructions=?, created_by=?, source_label=? WHERE id=?');
+            $stmt->execute(array_merge($values, [$songId]));
+        } else {
+            $stmt = db()->prepare('INSERT INTO songs (slug, title, status, song_type, dramatic_function, summary, hook, style_notes, key_signature, tempo, meter, chord_notes, motif_notes, reprise_of_song_id, per_song_instructions, created_by, source_label) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title), status=VALUES(status), song_type=VALUES(song_type), dramatic_function=VALUES(dramatic_function), summary=VALUES(summary), hook=VALUES(hook), style_notes=VALUES(style_notes), key_signature=VALUES(key_signature), tempo=VALUES(tempo), meter=VALUES(meter), chord_notes=VALUES(chord_notes), motif_notes=VALUES(motif_notes), reprise_of_song_id=VALUES(reprise_of_song_id), per_song_instructions=VALUES(per_song_instructions), source_label=VALUES(source_label)');
+            $stmt->execute($values);
+            $songId = (int)db()->lastInsertId();
+            if ($songId <= 0) {
+                $songId = (int)(row('SELECT id FROM songs WHERE slug = ?', [$slug])['id'] ?? 0);
+            }
+        }
+        if ($songId > 0) {
+            self::logRevision('songs', $songId, $before ? 'update' : 'create', $before, self::snapshotRecord('songs', $songId), $createdBy, 'song');
+        }
+        return $songId;
+    }
+
+    public static function saveSongPlan(int $songId, array $plan, string $createdBy = 'gpt-v2', bool $makeCurrent = true): int
+    {
+        self::ensureSongTables();
+        if (!self::findSongBySlugTitleOrId($songId)) {
+            throw new RuntimeException('Song not found.');
+        }
+        $sceneId = isset($plan['scene_id']) && (int)$plan['scene_id'] > 0 ? (int)$plan['scene_id'] : null;
+        $next = (int)(row('SELECT MAX(plan_version) AS max_version FROM song_plans WHERE song_id = ?', [$songId])['max_version'] ?? 0) + 1;
+        if ($makeCurrent) {
+            execute_sql('UPDATE song_plans SET is_current = 0 WHERE song_id = ?', [$songId]);
+        }
+        $stmt = db()->prepare('INSERT INTO song_plans (song_id, scene_id, plan_version, title, premise, dramatic_function, structure_json, singers_json, rhyme_strategy, chord_strategy, notes, source_prompt, created_by, is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $structure = $plan['structure'] ?? $plan['sections'] ?? $plan['section_map'] ?? [];
+        $singers = $plan['singers'] ?? $plan['characters'] ?? [];
+        $planNotes = trim((string)($plan['notes'] ?? ''));
+        foreach (['motif_plan', 'character_turn'] as $noteKey) {
+            $noteValue = trim((string)($plan[$noteKey] ?? ''));
+            if ($noteValue !== '') {
+                $planNotes .= ($planNotes !== '' ? "
+
+" : '') . $noteValue;
+            }
+        }
+        $stmt->execute([
+            $songId,
+            $sceneId,
+            $next,
+            trim((string)($plan['title'] ?? $plan['plan_title'] ?? 'Song plan v' . $next)),
+            trim((string)($plan['premise'] ?? $plan['summary'] ?? $plan['brainstorm_notes'] ?? $plan['song_moment'] ?? '')),
+            trim((string)($plan['dramatic_function'] ?? $plan['song_function'] ?? $plan['song_moment'] ?? '')),
+            self::jsonOrText($structure),
+            self::jsonOrText($singers),
+            trim((string)($plan['rhyme_strategy'] ?? $plan['rhyme_plan'] ?? '')),
+            trim((string)($plan['chord_strategy'] ?? $plan['chord_notes'] ?? $plan['chord_plan'] ?? '')),
+            $planNotes,
+            trim((string)($plan['source_prompt'] ?? '')),
+            $createdBy,
+            $makeCurrent ? 1 : 0,
+        ]);
+        $id = (int)db()->lastInsertId();
+        self::logRevision('song_plans', $id, 'create', null, self::snapshotRecord('song_plans', $id), $createdBy, 'song-plan');
+        return $id;
+    }
+
+    public static function currentSongPlan(int $songId): ?array
+    {
+        self::ensureSongTables();
+        return row('SELECT * FROM song_plans WHERE song_id = ? ORDER BY is_current DESC, plan_version DESC, id DESC LIMIT 1', [$songId]);
+    }
+
+    // LOCKED_SONG_LINE_CHANGED is enforced by GPT v2 before saving a new lyric version when locked rows differ.
+    public static function saveSongLyrics(int $songId, array|string $lines, string $label, string $createdBy = 'gpt-v2', ?int $sceneId = null, ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
+    {
+        self::ensureSongTables();
+        $song = self::findSongBySlugTitleOrId($songId);
+        if (!$song) {
+            throw new RuntimeException('Song not found.');
+        }
+        $normalized = is_string($lines) ? self::parseSongText($lines) : self::normalizeSongLines($lines);
+        if (!$normalized) {
+            throw new RuntimeException('No song lyric lines found.');
+        }
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            if ($makeCurrent) {
+                execute_sql('UPDATE song_versions SET is_current = 0 WHERE song_id = ?', [$songId]);
+                execute_sql('UPDATE song_line_keys SET is_current = 0 WHERE song_id = ?', [$songId]);
+            }
+            $stmt = $pdo->prepare('INSERT INTO song_versions (song_id, scene_id, label, created_by, source_prompt, notes, is_current) VALUES (?,?,?,?,?,?,?)');
+            $stmt->execute([$songId, $sceneId, $label, $createdBy, $sourcePrompt, $notes, $makeCurrent ? 1 : 0]);
+            $versionId = (int)$pdo->lastInsertId();
+            $lineInsert = $pdo->prepare('INSERT INTO song_lines (song_version_id, song_id, scene_id, line_order, line_key, row_type, section_label, singer, chord_text, lyric_text, marker_text, notes, syllable_count, rhyme_label, is_locked) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+            $keyInsert = $pdo->prepare('INSERT INTO song_line_keys (line_key, song_id, scene_id, song_version_id, song_line_id, line_order, row_type, singer, lyric_text, is_current) VALUES (?,?,?,?,?,?,?,?,?,?)');
+            $order = 1;
+            $seen = [];
+            foreach ($normalized as $line) {
+                $lineKey = self::normalizeSongLineKey((string)($line['line_key'] ?? ''));
+                if ($lineKey === '' || isset($seen[$lineKey])) {
+                    $lineKey = self::newSongLineKey();
+                }
+                $seen[$lineKey] = true;
+                $rowType = self::songRowType((string)($line['row_type'] ?? 'lyric'));
+                $lineOrder = (int)($line['order'] ?? $order);
+                $lineInsert->execute([
+                    $versionId,
+                    $songId,
+                    $sceneId,
+                    $lineOrder,
+                    $lineKey,
+                    $rowType,
+                    trim((string)($line['section_label'] ?? '')) ?: null,
+                    trim((string)($line['singer'] ?? $line['speaker'] ?? '')) ?: null,
+                    trim((string)($line['chord_text'] ?? $line['chords'] ?? '')) ?: null,
+                    trim((string)($line['lyric_text'] ?? $line['line'] ?? $line['body'] ?? '')),
+                    trim((string)($line['marker_text'] ?? $line['marker'] ?? '')) ?: null,
+                    trim((string)($line['notes'] ?? '')) ?: null,
+                    isset($line['syllable_count']) && $line['syllable_count'] !== '' ? (int)$line['syllable_count'] : null,
+                    trim((string)($line['rhyme_label'] ?? '')) ?: null,
+                    !empty($line['locked']) || !empty($line['is_locked']) ? 1 : 0,
+                ]);
+                $lineId = (int)$pdo->lastInsertId();
+                $keyInsert->execute([
+                    $lineKey,
+                    $songId,
+                    $sceneId,
+                    $versionId,
+                    $lineId,
+                    $lineOrder,
+                    $rowType,
+                    trim((string)($line['singer'] ?? $line['speaker'] ?? '')) ?: null,
+                    trim((string)($line['lyric_text'] ?? $line['line'] ?? $line['body'] ?? '')),
+                    $makeCurrent ? 1 : 0,
+                ]);
+                if (array_key_exists('alternate_original_body', $line) || array_key_exists('alternates', $line)) {
+                    $original = trim((string)($line['alternate_original_body'] ?? '')) ?: trim((string)($line['lyric_text'] ?? $line['line'] ?? $line['body'] ?? ''));
+                    self::ensureSongLineOriginalOption($songId, $lineKey, $original, (string)($line['chord_text'] ?? ''), $createdBy);
+                    if (isset($line['alternates']) && is_array($line['alternates'])) {
+                        self::saveSongLineAlternates($songId, $lineKey, $line['alternates'], $createdBy);
+                    }
+                }
+                $order++;
+            }
+            if ($makeCurrent) {
+                execute_sql('UPDATE songs SET current_version_id = ? WHERE id = ?', [$versionId, $songId]);
+            }
+            self::logRevision('song_versions', $versionId, 'create', null, self::snapshotRecord('song_versions', $versionId), $createdBy, 'song-lyrics');
+            $pdo->commit();
+            return $versionId;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public static function latestSongVersion(int $songId, int $limit = 300): array
+    {
+        self::ensureSongTables();
+        $version = row('SELECT * FROM song_versions WHERE song_id = ? ORDER BY is_current DESC, created_at DESC, id DESC LIMIT 1', [$songId]);
+        if (!$version) {
+            return [];
+        }
+        self::ensureSongLineKeys((int)$version['id']);
+        $lines = rows('SELECT * FROM song_lines WHERE song_version_id = ? ORDER BY line_order ASC, id ASC LIMIT ' . (int)$limit, [(int)$version['id']]);
+        return ['version' => $version, 'lines' => $lines];
+    }
+
+    public static function songVersions(int $songId, int $limit = 30): array
+    {
+        self::ensureSongTables();
+        return rows('SELECT * FROM song_versions WHERE song_id = ? ORDER BY is_current DESC, created_at DESC, id DESC LIMIT ' . (int)$limit, [$songId]);
+    }
+
+    public static function getSongVersion(int $versionId): ?array
+    {
+        self::ensureSongTables();
+        $version = row('SELECT * FROM song_versions WHERE id = ?', [$versionId]);
+        if (!$version) {
+            return null;
+        }
+        self::ensureSongLineKeys($versionId);
+        $version['lines'] = rows('SELECT * FROM song_lines WHERE song_version_id = ? ORDER BY line_order ASC, id ASC', [$versionId]);
+        return $version;
+    }
+
+    public static function setCurrentSongVersion(int $songId, int $versionId, string $createdBy = 'web-ui'): void
+    {
+        self::ensureSongTables();
+        $version = row('SELECT * FROM song_versions WHERE id = ? AND song_id = ?', [$versionId, $songId]);
+        if (!$version) {
+            throw new RuntimeException('Song version not found.');
+        }
+        $beforeSong = self::snapshotRecord('songs', $songId);
+        execute_sql('UPDATE song_versions SET is_current = 0 WHERE song_id = ?', [$songId]);
+        execute_sql('UPDATE song_versions SET is_current = 1 WHERE id = ?', [$versionId]);
+        execute_sql('UPDATE song_line_keys SET is_current = 0 WHERE song_id = ?', [$songId]);
+        execute_sql('UPDATE song_line_keys SET is_current = 1 WHERE song_version_id = ?', [$versionId]);
+        execute_sql('UPDATE songs SET current_version_id = ? WHERE id = ?', [$versionId, $songId]);
+        self::logRevision('songs', $songId, 'update', $beforeSong, self::snapshotRecord('songs', $songId), $createdBy, 'song-version', null, 'Set current song version.');
+    }
+
+    public static function ensureSongLineKeys(int $versionId): void
+    {
+        self::ensureSongTables();
+        $version = row('SELECT * FROM song_versions WHERE id = ?', [$versionId]);
+        if (!$version) {
+            return;
+        }
+        $lines = rows('SELECT sl.* FROM song_lines sl LEFT JOIN song_line_keys slk ON slk.song_line_id = sl.id WHERE sl.song_version_id = ? AND slk.id IS NULL ORDER BY sl.line_order ASC, sl.id ASC', [$versionId]);
+        if (!$lines) {
+            return;
+        }
+        $insert = db()->prepare('INSERT INTO song_line_keys (line_key, song_id, scene_id, song_version_id, song_line_id, line_order, row_type, singer, lyric_text, is_current) VALUES (?,?,?,?,?,?,?,?,?,?)');
+        foreach ($lines as $line) {
+            $lineKey = self::normalizeSongLineKey((string)$line['line_key']) ?: self::newSongLineKey();
+            $insert->execute([$lineKey, (int)$line['song_id'], $line['scene_id'] !== null ? (int)$line['scene_id'] : null, $versionId, (int)$line['id'], (int)$line['line_order'], (string)$line['row_type'], $line['singer'], $line['lyric_text'], !empty($version['is_current']) ? 1 : 0]);
+        }
+    }
+
+    public static function songLineAlternates(int $songId, array $lineKeys): array
+    {
+        self::ensureSongTables();
+        $keys = array_values(array_filter(array_map(fn($key) => self::normalizeSongLineKey((string)$key), $lineKeys)));
+        if (!$keys) {
+            return [];
+        }
+        $placeholders = implode(',', array_fill(0, count($keys), '?'));
+        $rows = rows('SELECT * FROM song_line_alternates WHERE song_id = ? AND is_active = 1 AND line_key IN (' . $placeholders . ') ORDER BY line_key ASC, FIELD(option_type,"original","alternate"), sort_order ASC, id ASC', array_merge([$songId], $keys));
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(string)$row['line_key']][] = $row;
+        }
+        return $map;
+    }
+
+    public static function saveSongLineAlternate(int $songId, string $lineKey, array $alternate, string $createdBy = 'gpt-v2'): int
+    {
+        self::ensureSongTables();
+        $lineKey = self::normalizeSongLineKey($lineKey);
+        $lyric = trim((string)($alternate['lyric_text'] ?? $alternate['alternate_text'] ?? $alternate['line'] ?? $alternate['body'] ?? ''));
+        if ($lineKey === '' || $lyric === '') {
+            throw new RuntimeException('Line key and alternate lyric are required.');
+        }
+        $id = (int)($alternate['id'] ?? 0);
+        $before = $id > 0 ? self::snapshotRecord('song_line_alternates', $id) : null;
+        if ($id > 0 && row('SELECT id FROM song_line_alternates WHERE id = ? AND song_id = ?', [$id, $songId])) {
+            $stmt = db()->prepare('UPDATE song_line_alternates SET label=?, lyric_text=?, chord_text=?, notes=?, sort_order=?, is_active=? WHERE id=? AND song_id=?');
+            $stmt->execute([
+                trim((string)($alternate['label'] ?? '')) ?: null,
+                $lyric,
+                trim((string)($alternate['chord_text'] ?? $alternate['alternate_chord_text'] ?? $alternate['chords'] ?? '')) ?: null,
+                trim((string)($alternate['notes'] ?? '')) ?: null,
+                (int)($alternate['sort_order'] ?? 1),
+                empty($alternate['delete']) ? 1 : 0,
+                $id,
+                $songId,
+            ]);
+        } else {
+            $stmt = db()->prepare('INSERT INTO song_line_alternates (song_id, line_key, option_type, label, lyric_text, chord_text, notes, sort_order, is_active, created_by) VALUES (?, ?, "alternate", ?, ?, ?, ?, ?, 1, ?)');
+            $stmt->execute([$songId, $lineKey, trim((string)($alternate['label'] ?? '')) ?: null, $lyric, trim((string)($alternate['chord_text'] ?? $alternate['alternate_chord_text'] ?? $alternate['chords'] ?? '')) ?: null, trim((string)($alternate['notes'] ?? '')) ?: null, (int)($alternate['sort_order'] ?? 1), $createdBy]);
+            $id = (int)db()->lastInsertId();
+        }
+        self::logRevision('song_line_alternates', $id, $before ? 'update' : 'create', $before, self::snapshotRecord('song_line_alternates', $id), $createdBy, 'song-line-alternate');
+        return $id;
+    }
+
+    private static function ensureSongLineOriginalOption(int $songId, string $lineKey, string $lyric, string $chordText, string $createdBy): void
+    {
+        $lineKey = self::normalizeSongLineKey($lineKey);
+        $lyric = trim($lyric);
+        if ($lineKey === '' || $lyric === '') {
+            return;
+        }
+        $existing = row('SELECT id FROM song_line_alternates WHERE song_id = ? AND line_key = ? AND option_type = "original" AND is_active = 1 ORDER BY id ASC LIMIT 1', [$songId, $lineKey]);
+        if ($existing) {
+            return;
+        }
+        $stmt = db()->prepare('INSERT INTO song_line_alternates (song_id, line_key, option_type, label, lyric_text, chord_text, sort_order, is_active, created_by) VALUES (?, ?, "original", ?, ?, ?, 0, 1, ?)');
+        $stmt->execute([$songId, $lineKey, 'Original line', $lyric, trim($chordText) ?: null, $createdBy]);
+    }
+
+    private static function saveSongLineAlternates(int $songId, string $lineKey, array $alternates, string $createdBy): void
+    {
+        $sort = 1;
+        foreach ($alternates as $alternate) {
+            if (!is_array($alternate)) {
+                continue;
+            }
+            $alternate['sort_order'] = $sort;
+            self::saveSongLineAlternate($songId, $lineKey, $alternate, $createdBy);
+            if (empty($alternate['delete']) && trim((string)($alternate['lyric_text'] ?? $alternate['line'] ?? $alternate['body'] ?? '')) !== '') {
+                $sort++;
+            }
+        }
+    }
+
+    public static function setSongLineLock(int $lineId, bool $locked, string $createdBy = 'gpt-v2'): array
+    {
+        self::ensureSongTables();
+        $line = row('SELECT * FROM song_lines WHERE id = ?', [$lineId]);
+        if (!$line) {
+            throw new RuntimeException('Song line not found.');
+        }
+        $before = self::snapshotRecord('song_lines', $lineId);
+        execute_sql('UPDATE song_lines SET is_locked = ? WHERE id = ?', [$locked ? 1 : 0, $lineId]);
+        self::logRevision('song_lines', $lineId, 'update', $before, self::snapshotRecord('song_lines', $lineId), $createdBy, 'song-line-lock');
+        return row('SELECT * FROM song_lines WHERE id = ?', [$lineId]) ?: [];
+    }
+
+    public static function setSongLineLockByKey(int $songId, string $lineKey, bool $locked, string $createdBy = 'gpt-v2'): array
+    {
+        self::ensureSongTables();
+        $line = row('SELECT * FROM song_lines WHERE song_id = ? AND line_key = ? ORDER BY song_version_id DESC, id DESC LIMIT 1', [$songId, self::normalizeSongLineKey($lineKey)]);
+        if (!$line) {
+            throw new RuntimeException('Song line not found.');
+        }
+        return self::setSongLineLock((int)$line['id'], $locked, $createdBy);
+    }
+
+    public static function getSongRecipeTemplates(bool $activeOnly = true): array
+    {
+        self::ensureSongTables();
+        $sql = 'SELECT * FROM song_recipe_templates ' . ($activeOnly ? 'WHERE is_active = 1 ' : '') . 'ORDER BY category, title';
+        return rows($sql);
+    }
+
+    public static function findSongRecipeTemplateBySlugOrId(string|int|null $template): ?array
+    {
+        self::ensureSongTables();
+        if ($template === null || $template === '') {
+            return null;
+        }
+        if (is_numeric((string)$template)) {
+            return row('SELECT * FROM song_recipe_templates WHERE id = ?', [(int)$template]);
+        }
+        return row('SELECT * FROM song_recipe_templates WHERE slug = ?', [(string)$template]);
+    }
+
+    public static function saveSongRecipeTemplate(array $template, string $createdBy = 'gpt-v2'): int
+    {
+        self::ensureSongTables();
+        $title = trim((string)($template['title'] ?? $template['label'] ?? ''));
+        if ($title === '') {
+            throw new RuntimeException('Song recipe template title is required.');
+        }
+        $slug = trim((string)($template['slug'] ?? '')) ?: slugify($title);
+        $existing = row('SELECT id FROM song_recipe_templates WHERE slug = ?', [$slug]);
+        $id = $existing ? (int)$existing['id'] : 0;
+        $before = $id > 0 ? self::snapshotRecord('song_recipe_templates', $id) : null;
+        $values = [
+            $slug,
+            $title,
+            trim((string)($template['label'] ?? $title)),
+            trim((string)($template['category'] ?? 'song_lyric_recipe')),
+            trim((string)($template['use_for'] ?? '')),
+            self::jsonOrText($template['structure'] ?? $template['structure_json'] ?? []),
+            self::jsonOrText($template['beats'] ?? $template['beats_json'] ?? []),
+            trim((string)($template['rhyme_guidance'] ?? '')),
+            trim((string)($template['chord_guidance'] ?? '')),
+            trim((string)($template['dramatic_use'] ?? '')),
+            trim((string)($template['risk_notes'] ?? '')),
+            !array_key_exists('is_active', $template) || !empty($template['is_active']) ? 1 : 0,
+        ];
+        $stmt = db()->prepare('INSERT INTO song_recipe_templates (slug,title,label,category,use_for,structure_json,beats_json,rhyme_guidance,chord_guidance,dramatic_use,risk_notes,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title), label=VALUES(label), category=VALUES(category), use_for=VALUES(use_for), structure_json=VALUES(structure_json), beats_json=VALUES(beats_json), rhyme_guidance=VALUES(rhyme_guidance), chord_guidance=VALUES(chord_guidance), dramatic_use=VALUES(dramatic_use), risk_notes=VALUES(risk_notes), is_active=VALUES(is_active)');
+        $stmt->execute($values);
+        if ($id <= 0) {
+            $id = (int)(row('SELECT id FROM song_recipe_templates WHERE slug = ?', [$slug])['id'] ?? 0);
+        }
+        self::logRevision('song_recipe_templates', $id, $before ? 'update' : 'create', $before, self::snapshotRecord('song_recipe_templates', $id), $createdBy, 'song-recipe-template');
+        return $id;
+    }
+
+    public static function saveSongRecipe(int $songId, array $recipe, string $createdBy = 'gpt-v2', bool $makeCurrent = true): int
+    {
+        self::ensureSongTables();
+        if ($makeCurrent) {
+            execute_sql('UPDATE song_recipes SET is_current = 0 WHERE song_id = ?', [$songId]);
+        }
+        $template = self::findSongRecipeTemplateBySlugOrId($recipe['template_id'] ?? $recipe['template_slug'] ?? null);
+        $label = trim((string)($recipe['label'] ?? $recipe['title'] ?? ($template['title'] ?? 'Song lyric recipe')));
+        $stmt = db()->prepare('INSERT INTO song_recipes (song_id, template_id, label, category, use_for, structure_json, beats_json, rhyme_guidance, chord_guidance, dramatic_use, tailored_notes, risk_notes, created_by, is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([
+            $songId,
+            $template ? (int)$template['id'] : null,
+            $label,
+            trim((string)($recipe['category'] ?? ($template['category'] ?? 'song_lyric_recipe'))),
+            trim((string)($recipe['use_for'] ?? ($template['use_for'] ?? ''))),
+            self::jsonOrText($recipe['structure'] ?? $recipe['structure_json'] ?? json_decode((string)($template['structure_json'] ?? '[]'), true) ?: []),
+            self::jsonOrText($recipe['beats'] ?? $recipe['beats_json'] ?? json_decode((string)($template['beats_json'] ?? '[]'), true) ?: []),
+            trim((string)($recipe['rhyme_guidance'] ?? ($template['rhyme_guidance'] ?? ''))),
+            trim((string)($recipe['chord_guidance'] ?? ($template['chord_guidance'] ?? ''))),
+            trim((string)($recipe['dramatic_use'] ?? ($template['dramatic_use'] ?? ''))),
+            trim((string)($recipe['tailored_notes'] ?? $recipe['notes'] ?? '')),
+            trim((string)($recipe['risk_notes'] ?? ($template['risk_notes'] ?? ''))),
+            $createdBy,
+            $makeCurrent ? 1 : 0,
+        ]);
+        $id = (int)db()->lastInsertId();
+        self::logRevision('song_recipes', $id, 'create', null, self::snapshotRecord('song_recipes', $id), $createdBy, 'song-recipe');
+        return $id;
+    }
+
+    public static function songRecipes(int $songId): array
+    {
+        self::ensureSongTables();
+        return rows('SELECT sr.*, srt.title AS template_title, srt.slug AS template_slug FROM song_recipes sr LEFT JOIN song_recipe_templates srt ON srt.id = sr.template_id WHERE sr.song_id = ? ORDER BY sr.is_current DESC, sr.created_at DESC, sr.id DESC', [$songId]);
+    }
+
+    public static function songAudioFiles(int $songId, bool $includeArchived = false): array
+    {
+        self::ensureSongTables();
+        $where = $includeArchived ? 'song_id = ?' : 'song_id = ? AND is_active = 1 AND status <> "archived"';
+        return rows('SELECT * FROM song_audio_files WHERE ' . $where . ' ORDER BY sort_order ASC, created_at DESC, id DESC', [$songId]);
+    }
+
+    public static function saveSongAudioFile(int $songId, array $file, string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        $storagePath = trim((string)($file['storage_path'] ?? ''));
+        $original = trim((string)($file['original_filename'] ?? ''));
+        if ($storagePath === '' || $original === '') {
+            throw new RuntimeException('Audio storage path and original filename are required.');
+        }
+        $stmt = db()->prepare('INSERT INTO song_audio_files (song_id, storage_path, original_filename, mime_type, file_size_bytes, duration_seconds, label, notes, intended_use, sort_order, status, is_active, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+        $stmt->execute([
+            $songId,
+            $storagePath,
+            $original,
+            trim((string)($file['mime_type'] ?? '')) ?: null,
+            isset($file['file_size_bytes']) ? (int)$file['file_size_bytes'] : null,
+            isset($file['duration_seconds']) && $file['duration_seconds'] !== '' ? (float)$file['duration_seconds'] : null,
+            trim((string)($file['label'] ?? '')) ?: null,
+            trim((string)($file['notes'] ?? '')) ?: null,
+            trim((string)($file['intended_use'] ?? '')) ?: null,
+            (int)($file['sort_order'] ?? 0),
+            self::songAudioStatus((string)($file['status'] ?? 'active')),
+            empty($file['is_active']) && array_key_exists('is_active', $file) ? 0 : 1,
+            $createdBy,
+        ]);
+        $id = (int)db()->lastInsertId();
+        self::logRevision('song_audio_files', $id, 'create', null, self::snapshotRecord('song_audio_files', $id), $createdBy, 'song-audio');
+        return $id;
+    }
+
+    public static function updateSongAudioFile(int $audioId, array $data, string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        $audio = row('SELECT * FROM song_audio_files WHERE id = ?', [$audioId]);
+        if (!$audio) {
+            throw new RuntimeException('Audio file not found.');
+        }
+        $before = self::snapshotRecord('song_audio_files', $audioId);
+        $stmt = db()->prepare('UPDATE song_audio_files SET label=?, notes=?, intended_use=?, sort_order=?, status=?, is_active=? WHERE id=?');
+        $stmt->execute([
+            trim((string)($data['label'] ?? $audio['label'] ?? '')) ?: null,
+            trim((string)($data['notes'] ?? $audio['notes'] ?? '')) ?: null,
+            trim((string)($data['intended_use'] ?? $audio['intended_use'] ?? '')) ?: null,
+            (int)($data['sort_order'] ?? $audio['sort_order'] ?? 0),
+            self::songAudioStatus((string)($data['status'] ?? $audio['status'] ?? 'active')),
+            empty($data['is_active']) && array_key_exists('is_active', $data) ? 0 : 1,
+            $audioId,
+        ]);
+        self::logRevision('song_audio_files', $audioId, 'update', $before, self::snapshotRecord('song_audio_files', $audioId), $createdBy, 'song-audio');
+        return $audioId;
+    }
+
+    public static function archiveSongAudioFile(int $audioId, string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        $audio = row('SELECT * FROM song_audio_files WHERE id = ?', [$audioId]);
+        if (!$audio) {
+            throw new RuntimeException('Audio file not found.');
+        }
+        $before = self::snapshotRecord('song_audio_files', $audioId);
+        execute_sql('UPDATE song_audio_files SET status = "archived", is_active = 0 WHERE id = ?', [$audioId]);
+        self::logRevision('song_audio_files', $audioId, 'update', $before, self::snapshotRecord('song_audio_files', $audioId), $createdBy, 'song-audio', null, 'Archived audio metadata without deleting the file.');
+        return $audioId;
+    }
+
+    public static function assignSongToScene(int $songId, int $sceneId, array $data = [], string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        if (!self::findScene($sceneId)) {
+            throw new RuntimeException('Scene not found.');
+        }
+        if (!self::findSongBySlugTitleOrId($songId)) {
+            throw new RuntimeException('Song not found.');
+        }
+        $existing = row('SELECT id FROM song_scene_blocks WHERE song_id = ? AND scene_id = ?', [$songId, $sceneId]);
+        $blockId = $existing ? (int)$existing['id'] : 0;
+        $before = $blockId > 0 ? self::snapshotRecord('song_scene_blocks', $blockId) : null;
+        $order = isset($data['block_order']) && (int)$data['block_order'] > 0 ? (int)$data['block_order'] : 0;
+        if ($order <= 0 && isset($data['after_exchange_id']) && (int)$data['after_exchange_id'] > 0) {
+            $afterExchange = row('SELECT exchange_order FROM scene_exchanges WHERE id = ? AND scene_id = ?', [(int)$data['after_exchange_id'], $sceneId]);
+            if ($afterExchange) {
+                $order = ((int)$afterExchange['exchange_order'] * 100) + 50;
+            }
+        }
+        if ($order <= 0) {
+            $order = self::nextSongBlockOrder($sceneId);
+        }
+        if ($blockId > 0) {
+            $stmt = db()->prepare('UPDATE song_scene_blocks SET block_order=?, label=?, placement_note=?, status=? WHERE id=?');
+            $stmt->execute([$order, trim((string)($data['label'] ?? '')) ?: null, trim((string)($data['placement_note'] ?? '')) ?: null, self::songStatus((string)($data['status'] ?? 'active')), $blockId]);
+        } else {
+            $stmt = db()->prepare('INSERT INTO song_scene_blocks (scene_id, song_id, block_order, label, placement_note, status) VALUES (?,?,?,?,?,?)');
+            $stmt->execute([$sceneId, $songId, $order, trim((string)($data['label'] ?? '')) ?: null, trim((string)($data['placement_note'] ?? '')) ?: null, self::songStatus((string)($data['status'] ?? 'active'))]);
+            $blockId = (int)db()->lastInsertId();
+        }
+        self::logRevision('song_scene_blocks', $blockId, $before ? 'update' : 'create', $before, self::snapshotRecord('song_scene_blocks', $blockId), $createdBy, 'song-scene-block');
+        return $blockId;
+    }
+
+    public static function songBlocksForScene(int $sceneId): array
+    {
+        self::ensureSongTables();
+        return rows('SELECT ssb.*, s.title AS song_title, s.slug AS song_slug, s.song_type, s.dramatic_function, s.hook, s.status AS song_status, s.current_version_id FROM song_scene_blocks ssb JOIN songs s ON s.id = ssb.song_id WHERE ssb.scene_id = ? AND ssb.status <> "archived" ORDER BY ssb.block_order ASC, ssb.id ASC', [$sceneId]);
+    }
+
+    public static function sceneScriptBlocks(int $sceneId, ?array $exchanges = null): array
+    {
+        self::ensureSongTables();
+        if ($exchanges === null) {
+            $plan = self::currentExchangePlan($sceneId);
+            $exchanges = $plan ? (self::exchangePlanWithExchanges((int)$plan['id'])['exchanges'] ?? []) : [];
+        }
+        $items = [];
+        foreach ($exchanges as $exchange) {
+            $items[] = ['type' => 'exchange', 'sort_key' => (int)$exchange['exchange_order'] * 100, 'exchange' => $exchange];
+        }
+        foreach (self::songBlocksForScene($sceneId) as $block) {
+            $items[] = ['type' => 'song', 'sort_key' => (int)$block['block_order'], 'song_block' => $block];
+        }
+        usort($items, fn(array $a, array $b) => [$a['sort_key'], $a['type'] === 'song' ? 1 : 0] <=> [$b['sort_key'], $b['type'] === 'song' ? 1 : 0]);
+        return $items;
+    }
+
+    public static function moveSongBlock(int $blockId, string $direction, string $createdBy = 'web-ui'): array
+    {
+        self::ensureSongTables();
+        $block = row('SELECT * FROM song_scene_blocks WHERE id = ?', [$blockId]);
+        if (!$block) {
+            throw new RuntimeException('Song scene block not found.');
+        }
+        $items = self::sceneScriptBlocks((int)$block['scene_id']);
+        $index = null;
+        foreach ($items as $i => $item) {
+            if (($item['type'] ?? '') === 'song' && (int)$item['song_block']['id'] === $blockId) {
+                $index = $i;
+                break;
+            }
+        }
+        if ($index === null) {
+            throw new RuntimeException('Song scene block is not visible in this scene.');
+        }
+        $target = $direction === 'up' ? $index - 1 : $index + 1;
+        if (!isset($items[$target])) {
+            return row('SELECT ssb.*, s.title AS song_title FROM song_scene_blocks ssb JOIN songs s ON s.id = ssb.song_id WHERE ssb.id = ?', [$blockId]) ?: $block;
+        }
+        $moved = $items[$index];
+        array_splice($items, $index, 1);
+        array_splice($items, $target, 0, [$moved]);
+        self::renumberSongBlocksFromItems((int)$block['scene_id'], $items, $createdBy);
+        return row('SELECT ssb.*, s.title AS song_title FROM song_scene_blocks ssb JOIN songs s ON s.id = ssb.song_id WHERE ssb.id = ?', [$blockId]) ?: $block;
+    }
+
+    private static function renumberSongBlocksFromItems(int $sceneId, array $items, string $createdBy): void
+    {
+        $gapSongs = [];
+        $prevExchangeOrder = 0;
+        $batchId = self::createChangeBatch('Song scene block reorder', $createdBy, 'song-script', 'Moved a song between scene script blocks.');
+        $assignGap = function (array $songs, int $prev, ?int $next) use ($batchId, $createdBy): void {
+            $count = count($songs);
+            if ($count === 0) {
+                return;
+            }
+            if ($next !== null && $next > $prev) {
+                $step = max(1, (int)floor(($next - $prev) / ($count + 1)));
+                for ($i = 0; $i < $count; $i++) {
+                    $newOrder = $prev + ($step * ($i + 1));
+                    $id = (int)$songs[$i]['song_block']['id'];
+                    $before = self::snapshotRecord('song_scene_blocks', $id);
+                    execute_sql('UPDATE song_scene_blocks SET block_order = ? WHERE id = ?', [$newOrder, $id]);
+                    self::logRevision('song_scene_blocks', $id, 'update', $before, self::snapshotRecord('song_scene_blocks', $id), $createdBy, 'song-script', $batchId, 'Moved song block.');
+                }
+                return;
+            }
+            for ($i = 0; $i < $count; $i++) {
+                $newOrder = $prev + (($i + 1) * 100);
+                $id = (int)$songs[$i]['song_block']['id'];
+                $before = self::snapshotRecord('song_scene_blocks', $id);
+                execute_sql('UPDATE song_scene_blocks SET block_order = ? WHERE id = ?', [$newOrder, $id]);
+                self::logRevision('song_scene_blocks', $id, 'update', $before, self::snapshotRecord('song_scene_blocks', $id), $createdBy, 'song-script', $batchId, 'Moved song block.');
+            }
+        };
+        foreach ($items as $item) {
+            if (($item['type'] ?? '') === 'song') {
+                $gapSongs[] = $item;
+                continue;
+            }
+            $nextExchangeOrder = (int)$item['sort_key'];
+            $assignGap($gapSongs, $prevExchangeOrder, $nextExchangeOrder);
+            $gapSongs = [];
+            $prevExchangeOrder = $nextExchangeOrder;
+        }
+        $assignGap($gapSongs, $prevExchangeOrder, null);
+    }
+
+    private static function nextSongBlockOrder(int $sceneId): int
+    {
+        $exchangeMax = row('SELECT MAX(exchange_order) AS max_order FROM scene_exchanges WHERE scene_id = ?', [$sceneId]);
+        $songMax = row('SELECT MAX(block_order) AS max_order FROM song_scene_blocks WHERE scene_id = ?', [$sceneId]);
+        return max((int)($exchangeMax['max_order'] ?? 0) * 100, (int)($songMax['max_order'] ?? 0)) + 100;
+    }
+
+    public static function buildSongPacket(int $songId, string $mode = 'thin', ?int $sceneId = null): array
+    {
+        self::ensureSongTables();
+        $song = self::findSongBySlugTitleOrId($songId);
+        if (!$song) {
+            throw new RuntimeException('Song not found.');
+        }
+        $assigned = rows('SELECT ssb.*, sc.title AS scene_title, sc.slug AS scene_slug FROM song_scene_blocks ssb JOIN scenes sc ON sc.id = ssb.scene_id WHERE ssb.song_id = ? AND ssb.status <> "archived" ORDER BY ssb.block_order ASC', [$songId]);
+        if ($sceneId === null && $assigned) {
+            $sceneId = (int)$assigned[0]['scene_id'];
+        }
+        $version = self::latestSongVersion($songId, $mode === 'deep' ? 600 : 300);
+        $lineKeys = array_values(array_filter(array_map(fn($line) => (string)($line['line_key'] ?? ''), $version['lines'] ?? [])));
+        $alternates = $lineKeys ? self::songLineAlternates($songId, $lineKeys) : [];
+        $scenePacket = $sceneId ? self::buildWritingPacket($sceneId, $mode === 'deep' ? 'normal' : 'thin') : null;
+        if ($scenePacket) {
+            $scenePacket['recipes'] = [];
+            unset($scenePacket['saved_recipe_previews']);
+            $scenePacket['song_packet_note'] = 'Scene packet is included as song-writing context only. Scene recipes are not song lyric recipes.';
+        }
+        return [
+            'packet_type' => 'song_writing_packet',
+            'mode' => $mode,
+            'generated_at' => gmdate('c'),
+            'song_recipe_scope' => [
+                'source_of_truth' => 'song_recipe_templates and song_recipes',
+                'template_field' => 'song_recipe_templates',
+                'saved_recipe_field' => 'song_recipes',
+                'save_operations' => ['song.recipe_template.save', 'song.recipe.save'],
+                'note' => 'Song lyric recipes are stored separately from scene recipes and exchange recipes. Do not use recipe.list or exchange.recipe_templates.list for song lyric recipes.',
+            ],
+            'song' => self::songPacket($song),
+            'assigned_scenes' => array_map(fn($row) => [
+                'scene_id' => (int)$row['scene_id'],
+                'scene_title' => (string)$row['scene_title'],
+                'block_id' => (int)$row['id'],
+                'block_order' => (int)$row['block_order'],
+                'label' => $row['label'],
+                'placement_note' => $row['placement_note'],
+            ], $assigned),
+            'scene_packet' => $scenePacket,
+            'current_plan' => self::songPlanPacket(self::currentSongPlan($songId)),
+            'versions' => array_map(fn($songVersion) => [
+                'id' => (int)$songVersion['id'],
+                'label' => (string)$songVersion['label'],
+                'created_at' => (string)$songVersion['created_at'],
+                'is_current' => (bool)$songVersion['is_current'],
+                'notes' => compact_text($songVersion['notes'] ?? '', 300),
+            ], self::songVersions($songId, 30)),
+            'current_version' => empty($version) ? null : [
+                'id' => (int)$version['version']['id'],
+                'label' => (string)$version['version']['label'],
+                'created_at' => (string)$version['version']['created_at'],
+                'line_count' => count($version['lines']),
+                'lines' => array_map(fn($line) => self::songLinePacket($line, $alternates[(string)$line['line_key']] ?? []), $version['lines']),
+            ],
+            'audio_files' => array_map(fn($audio) => self::songAudioPacket($audio), self::songAudioFiles($songId)),
+            'song_recipes' => array_map(fn($recipe) => self::songRecipePacket($recipe), self::songRecipes($songId)),
+            'song_recipe_templates' => array_map(fn($template) => self::songRecipeTemplatePacket($template), self::getSongRecipeTemplates(true)),
+            'action_policy_hint' => 'Use locked lyric lines exactly as returned. Regenerate unlocked lines only. Save approved lyrics with song.lyrics.save, line locks with song.line_lock.save, alternates with song.line_alternate.save, and song lyric recipe templates with song.recipe_template.save.',
+        ];
+    }
+
+    public static function buildSongScenePacket(int $sceneId, string $mode = 'thin'): array
+    {
+        self::ensureSongTables();
+        $scene = self::findScene($sceneId);
+        if (!$scene) {
+            throw new RuntimeException('Scene not found.');
+        }
+        $plan = self::currentExchangePlan($sceneId);
+        $exchangePlan = $plan ? self::exchangePlanWithExchanges((int)$plan['id']) : null;
+        $exchanges = is_array($exchangePlan['exchanges'] ?? null) ? $exchangePlan['exchanges'] : [];
+        return [
+            'packet_type' => 'song_scene_packet',
+            'scene' => [
+                'id' => (int)$scene['id'],
+                'slug' => (string)$scene['slug'],
+                'title' => (string)$scene['title'],
+                'summary' => compact_text($scene['summary'], 700),
+                'song_trigger' => compact_text($scene['song_trigger'], 500),
+            ],
+            'script_blocks' => self::sceneScriptBlocks($sceneId, $exchanges),
+            'songs' => array_map(fn($block) => self::songPacket(row('SELECT * FROM songs WHERE id = ?', [(int)$block['song_id']]) ?: []), self::songBlocksForScene($sceneId)),
+            'exchange_plan' => $exchangePlan ? [
+                'id' => (int)$exchangePlan['id'],
+                'label' => (string)$exchangePlan['label'],
+                'exchange_count' => count($exchanges),
+            ] : null,
+            'song_recipe_templates' => array_map(fn($template) => self::songRecipeTemplatePacket($template), self::getSongRecipeTemplates(true)),
+            'action_policy_hint' => 'Use this packet to decide where a song belongs between exchanges. Save placement with song.scene.assign or song.block.move after approval.',
+        ];
+    }
+
+    public static function parseSongText(string $text): array
+    {
+        $lines = [];
+        $section = '';
+        $singer = '';
+        $order = 1;
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $raw) {
+            $line = trim($raw);
+            if ($line === '') {
+                continue;
+            }
+            if (preg_match('/^\[([^\]]+)\]$/', $line, $match)) {
+                $label = trim($match[1]);
+                $isSection = preg_match('/\b(verse|chorus|pre[- ]?chorus|bridge|intro|outro|tag|reprise|finale|button)\b/i', $label) === 1;
+                if ($isSection) {
+                    $section = $label;
+                } else {
+                    $singer = $label;
+                }
+                $lines[] = ['order' => $order++, 'row_type' => 'marker', 'section_label' => $isSection ? $label : $section, 'singer' => $isSection ? null : $label, 'marker_text' => '[' . $label . ']', 'lyric_text' => '', 'locked' => false];
+                continue;
+            }
+            $lines[] = ['order' => $order++, 'row_type' => 'lyric', 'section_label' => $section, 'singer' => $singer, 'lyric_text' => $line, 'locked' => false];
+        }
+        return $lines;
+    }
+
+    public static function normalizeSongLines(array $lines): array
+    {
+        $normalized = [];
+        $order = 1;
+        foreach ($lines as $line) {
+            if (!is_array($line) || !empty($line['delete'])) {
+                continue;
+            }
+            $requestedRowType = strtolower(trim((string)($line['row_type'] ?? 'lyric')));
+            $rowType = self::songRowType($requestedRowType);
+            $lyric = trim((string)($line['lyric_text'] ?? $line['line'] ?? $line['body'] ?? ''));
+            $marker = trim((string)($line['marker_text'] ?? $line['marker'] ?? ''));
+            $chord = trim((string)($line['chord_text'] ?? $line['chords'] ?? ''));
+            $singer = trim((string)($line['singer'] ?? $line['speaker'] ?? ''));
+            if ($requestedRowType === 'singer') {
+                $markerName = trim($singer !== '' ? $singer : $lyric);
+                if ($marker === '' && $markerName !== '') {
+                    $marker = str_starts_with($markerName, '[') ? $markerName : '[' . trim($markerName, '[]') . ']';
+                }
+                $lyric = '';
+            }
+            if ($rowType === 'lyric' && $lyric === '') {
+                continue;
+            }
+            if ($rowType === 'marker' && $marker === '' && $lyric !== '') {
+                $marker = $lyric;
+                $lyric = '';
+            }
+            if ($rowType === 'marker' && $marker === '') {
+                continue;
+            }
+            $line['order'] = (int)($line['order'] ?? $order);
+            $line['row_type'] = $rowType;
+            $line['lyric_text'] = $lyric;
+            $line['marker_text'] = $marker;
+            $line['chord_text'] = $chord;
+            $normalized[] = $line;
+            $order++;
+        }
+        return $normalized;
+    }
+
+    private static function songPacket(array $song): array
+    {
+        if (!$song) {
+            return [];
+        }
+        return [
+            'id' => (int)$song['id'],
+            'slug' => (string)$song['slug'],
+            'title' => (string)$song['title'],
+            'status' => (string)$song['status'],
+            'song_type' => $song['song_type'],
+            'dramatic_function' => compact_text($song['dramatic_function'] ?? '', 700),
+            'summary' => compact_text($song['summary'] ?? '', 700),
+            'hook' => $song['hook'],
+            'style_notes' => compact_text($song['style_notes'] ?? '', 700),
+            'key_signature' => $song['key_signature'],
+            'tempo' => $song['tempo'],
+            'meter' => $song['meter'],
+            'chord_notes' => compact_text($song['chord_notes'] ?? '', 500),
+            'motif_notes' => compact_text($song['motif_notes'] ?? '', 500),
+            'per_song_instructions' => compact_text($song['per_song_instructions'] ?? '', 1200),
+            'current_version_id' => $song['current_version_id'] !== null ? (int)$song['current_version_id'] : null,
+        ];
+    }
+
+    private static function songPlanPacket(?array $plan): ?array
+    {
+        if (!$plan) {
+            return null;
+        }
+        return [
+            'id' => (int)$plan['id'],
+            'song_id' => (int)$plan['song_id'],
+            'scene_id' => $plan['scene_id'] !== null ? (int)$plan['scene_id'] : null,
+            'plan_version' => (int)$plan['plan_version'],
+            'title' => (string)$plan['title'],
+            'premise' => compact_text($plan['premise'] ?? '', 700),
+            'dramatic_function' => compact_text($plan['dramatic_function'] ?? '', 700),
+            'structure' => json_decode((string)($plan['structure_json'] ?? ''), true) ?: [],
+            'singers' => json_decode((string)($plan['singers_json'] ?? ''), true) ?: [],
+            'rhyme_strategy' => compact_text($plan['rhyme_strategy'] ?? '', 500),
+            'chord_strategy' => compact_text($plan['chord_strategy'] ?? '', 500),
+            'notes' => compact_text($plan['notes'] ?? '', 700),
+            'is_current' => (bool)$plan['is_current'],
+        ];
+    }
+
+    private static function songLinePacket(array $line, array $alternates = []): array
+    {
+        return [
+            'id' => (int)$line['id'],
+            'order' => (int)$line['line_order'],
+            'line_key' => (string)$line['line_key'],
+            'row_type' => (string)$line['row_type'],
+            'section_label' => $line['section_label'],
+            'singer' => $line['singer'],
+            'chord_text' => $line['chord_text'],
+            'lyric_text' => $line['lyric_text'],
+            'marker_text' => $line['marker_text'],
+            'notes' => $line['notes'],
+            'syllable_count' => $line['syllable_count'] !== null ? (int)$line['syllable_count'] : null,
+            'rhyme_label' => $line['rhyme_label'],
+            'locked' => (bool)$line['is_locked'],
+            'alternates' => array_map(fn($alt) => [
+                'id' => (int)$alt['id'],
+                'option_type' => (string)$alt['option_type'],
+                'label' => $alt['label'],
+                'lyric_text' => $alt['lyric_text'],
+                'chord_text' => $alt['chord_text'],
+                'notes' => $alt['notes'],
+                'sort_order' => (int)$alt['sort_order'],
+            ], $alternates),
+        ];
+    }
+
+    private static function songRecipeTemplatePacket(array $template): array
+    {
+        return [
+            'id' => (int)$template['id'],
+            'slug' => (string)$template['slug'],
+            'title' => (string)$template['title'],
+            'label' => $template['label'],
+            'category' => $template['category'],
+            'use_for' => compact_text($template['use_for'] ?? '', 600),
+            'structure' => json_decode((string)($template['structure_json'] ?? ''), true) ?: [],
+            'beats' => json_decode((string)($template['beats_json'] ?? ''), true) ?: [],
+            'rhyme_guidance' => compact_text($template['rhyme_guidance'] ?? '', 500),
+            'chord_guidance' => compact_text($template['chord_guidance'] ?? '', 500),
+            'dramatic_use' => compact_text($template['dramatic_use'] ?? '', 500),
+            'risk_notes' => compact_text($template['risk_notes'] ?? '', 350),
+        ];
+    }
+
+    private static function songRecipePacket(array $recipe): array
+    {
+        return [
+            'id' => (int)$recipe['id'],
+            'song_id' => (int)$recipe['song_id'],
+            'template_id' => $recipe['template_id'] !== null ? (int)$recipe['template_id'] : null,
+            'template_title' => $recipe['template_title'] ?? null,
+            'template_slug' => $recipe['template_slug'] ?? null,
+            'label' => (string)$recipe['label'],
+            'category' => (string)$recipe['category'],
+            'use_for' => compact_text($recipe['use_for'] ?? '', 500),
+            'structure' => json_decode((string)($recipe['structure_json'] ?? ''), true) ?: [],
+            'beats' => json_decode((string)($recipe['beats_json'] ?? ''), true) ?: [],
+            'rhyme_guidance' => compact_text($recipe['rhyme_guidance'] ?? '', 500),
+            'chord_guidance' => compact_text($recipe['chord_guidance'] ?? '', 500),
+            'dramatic_use' => compact_text($recipe['dramatic_use'] ?? '', 500),
+            'tailored_notes' => compact_text($recipe['tailored_notes'] ?? '', 500),
+            'risk_notes' => compact_text($recipe['risk_notes'] ?? '', 350),
+            'is_current' => (bool)$recipe['is_current'],
+        ];
+    }
+
+    private static function songAudioPacket(array $audio): array
+    {
+        return [
+            'id' => (int)$audio['id'],
+            'song_id' => (int)$audio['song_id'],
+            'storage_path' => (string)$audio['storage_path'],
+            'original_filename' => (string)$audio['original_filename'],
+            'mime_type' => $audio['mime_type'],
+            'file_size_bytes' => $audio['file_size_bytes'] !== null ? (int)$audio['file_size_bytes'] : null,
+            'duration_seconds' => $audio['duration_seconds'] !== null ? (float)$audio['duration_seconds'] : null,
+            'label' => $audio['label'],
+            'notes' => compact_text($audio['notes'] ?? '', 500),
+            'intended_use' => $audio['intended_use'],
+            'sort_order' => (int)$audio['sort_order'],
+            'status' => (string)$audio['status'],
+            'is_active' => (bool)$audio['is_active'],
+        ];
+    }
+
+    private static function normalizeSongLineKey(string $lineKey): string
+    {
+        $lineKey = trim($lineKey);
+        if ($lineKey === '') {
+            return '';
+        }
+        $lineKey = preg_replace('/[^A-Za-z0-9_-]/', '', $lineKey) ?? '';
+        return mb_substr($lineKey, 0, 80);
+    }
+
+    private static function newSongLineKey(): string
+    {
+        return 'song_line_' . bin2hex(random_bytes(16));
+    }
+
+    private static function songRowType(string $type): string
+    {
+        $type = strtolower(trim($type));
+        if ($type === 'singer') {
+            return 'marker';
+        }
+        if (in_array($type, ['stage_direction', 'stage-direction', 'direction'], true)) {
+            return 'note';
+        }
+        return in_array($type, ['marker', 'lyric', 'chord', 'note'], true) ? $type : 'lyric';
+    }
+
+    private static function songStatus(string $status): string
+    {
+        return in_array($status, ['active', 'experimental', 'deprecated', 'locked', 'archived'], true) ? $status : 'active';
+    }
+
+    private static function songAudioStatus(string $status): string
+    {
+        return in_array($status, ['active', 'reference', 'scratch', 'archived'], true) ? $status : 'active';
+    }
+
 }

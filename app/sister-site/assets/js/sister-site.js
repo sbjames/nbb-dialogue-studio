@@ -102,6 +102,49 @@
     });
   });
 
+  const songAltModal = document.getElementById('line-alt-modal');
+  if (songAltModal) {
+    const songAltForm = songAltModal.querySelector('form');
+    const lineKeyInput = songAltModal.querySelector('input[name="line_key"]');
+    const lyricInput = songAltModal.querySelector('textarea[name="alternate_text"]');
+    const chordInput = songAltModal.querySelector('input[name="alternate_chord_text"]');
+    const labelInput = songAltModal.querySelector('input[name="alternate_label"]');
+    const notesInput = songAltModal.querySelector('textarea[name="alternate_notes"]');
+    const closeButtons = songAltModal.querySelectorAll('.line-alt-close');
+
+    function closeSongAltModal() {
+      songAltModal.hidden = true;
+    }
+
+    document.querySelectorAll('[data-song-alt-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (!songAltForm || !lineKeyInput) return;
+        const lineKey = button.getAttribute('data-line-key') || '';
+        if (!lineKey) {
+          showToast('Save lyrics before adding an alternate.');
+          return;
+        }
+        lineKeyInput.value = lineKey;
+        if (lyricInput) lyricInput.value = '';
+        if (chordInput) chordInput.value = '';
+        if (labelInput) labelInput.value = 'Alternate';
+        if (notesInput) notesInput.value = '';
+        songAltModal.hidden = false;
+        if (lyricInput) lyricInput.focus();
+      });
+    });
+
+    closeButtons.forEach((button) => {
+      button.addEventListener('click', closeSongAltModal);
+    });
+
+    songAltModal.addEventListener('click', (event) => {
+      if (event.target === songAltModal) {
+        closeSongAltModal();
+      }
+    });
+  }
+
   document.querySelectorAll('[data-scene-character-list]').forEach((list) => {
     const form = list.closest('form') || document;
     const template = form.querySelector('[data-scene-character-template]');
