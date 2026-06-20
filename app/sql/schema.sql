@@ -741,6 +741,23 @@ CREATE TABLE IF NOT EXISTS song_line_alternates (
   CONSTRAINT fk_song_line_alternates_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS song_rhyme_palettes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(190) NOT NULL UNIQUE,
+  title VARCHAR(190) NOT NULL,
+  palette_text LONGTEXT NOT NULL,
+  category VARCHAR(120) DEFAULT 'songwriting',
+  source_notes LONGTEXT NULL,
+  sort_order INT NOT NULL DEFAULT 100,
+  is_system TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by VARCHAR(80) DEFAULT 'user',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_song_rhyme_palettes_active (is_active, sort_order),
+  INDEX idx_song_rhyme_palettes_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS song_recipe_templates (
   id INT AUTO_INCREMENT PRIMARY KEY,
   slug VARCHAR(190) NOT NULL UNIQUE,

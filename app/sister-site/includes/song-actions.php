@@ -16,6 +16,9 @@ function sister_song_status(string $status): string
         'audio_updated' => 'Audio attachment metadata updated.',
         'audio_archived' => 'Audio attachment archived.',
         'version' => 'Current song version updated.',
+        'setup_saved' => 'Song setup saved.',
+        'palette_saved' => 'Rhyme palette saved.',
+        'palette_deleted' => 'Rhyme palette removed from the chooser.',
         default => '',
     };
 }

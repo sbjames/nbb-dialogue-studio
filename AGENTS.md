@@ -43,6 +43,12 @@ Internal implementation may add logging, snapshots, or version-control mechanism
 - Keep database saves additive unless a user-facing confirmation is added.
 - Keep `app/sql/schema.sql` Hostinger-safe: no `CREATE DATABASE`, `DROP DATABASE`, `GRANT`, `DEFINER`, `TRIGGER`, or `PROCEDURE`.
 
+## Browser/UI Verification
+
+For browser/UI verification, prefer Playwright over manual in-browser testing unless the task specifically requires visual judgment, exploratory interaction, or a hard-to-script UI.
+
+Keep test output minimal: report only failing assertions, console errors, relevant screenshot/trace paths, and the proposed fix. Do not paste full DOM dumps, full traces, or long logs unless explicitly requested.
+
 ## Completion Check
 
 Before considering coding work complete, run:

@@ -57,6 +57,7 @@ final class Repository
         'song_versions' => ['song_id', 'scene_id', 'label', 'created_by', 'source_prompt', 'notes', 'is_current'],
         'song_lines' => ['song_version_id', 'song_id', 'scene_id', 'line_order', 'line_key', 'row_type', 'section_label', 'singer', 'chord_text', 'lyric_text', 'marker_text', 'notes', 'syllable_count', 'rhyme_label', 'is_locked'],
         'song_line_alternates' => ['song_id', 'line_key', 'option_type', 'label', 'lyric_text', 'chord_text', 'notes', 'sort_order', 'is_active', 'created_by'],
+        'song_rhyme_palettes' => ['slug', 'title', 'palette_text', 'category', 'source_notes', 'sort_order', 'is_system', 'is_active', 'created_by'],
         'song_recipes' => ['song_id', 'template_id', 'label', 'category', 'use_for', 'structure_json', 'beats_json', 'rhyme_guidance', 'chord_guidance', 'dramatic_use', 'tailored_notes', 'risk_notes', 'created_by', 'is_current'],
         'song_recipe_templates' => ['slug', 'title', 'label', 'category', 'use_for', 'structure_json', 'beats_json', 'rhyme_guidance', 'chord_guidance', 'dramatic_use', 'risk_notes', 'is_active'],
         'song_audio_files' => ['song_id', 'storage_path', 'original_filename', 'mime_type', 'file_size_bytes', 'duration_seconds', 'label', 'notes', 'intended_use', 'sort_order', 'status', 'is_active', 'created_by'],
@@ -3915,6 +3916,24 @@ final class Repository
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         execute_sql(
+            'CREATE TABLE IF NOT EXISTS song_rhyme_palettes (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                slug VARCHAR(190) NOT NULL UNIQUE,
+                title VARCHAR(190) NOT NULL,
+                palette_text LONGTEXT NOT NULL,
+                category VARCHAR(120) DEFAULT "songwriting",
+                source_notes LONGTEXT NULL,
+                sort_order INT NOT NULL DEFAULT 100,
+                is_system TINYINT(1) NOT NULL DEFAULT 0,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX idx_song_rhyme_palettes_active (is_active, sort_order),
+                INDEX idx_song_rhyme_palettes_slug (slug)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
             'CREATE TABLE IF NOT EXISTS song_recipe_templates (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 slug VARCHAR(190) NOT NULL UNIQUE,
@@ -3982,8 +4001,86 @@ final class Repository
                 CONSTRAINT fk_song_audio_files_song FOREIGN KEY (song_id) REFERENCES songs(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+        self::seedDefaultSongRhymePalettes();
         self::seedDefaultSongRecipeTemplates();
         $ensured = true;
+    }
+
+    private static function seedDefaultSongRhymePalettes(): void
+    {
+        $palettes = [
+            [
+                'broadway-clean-couplets',
+                'Broadway clean couplets',
+                "Pattern: AABB or xA xA end rhymes.\nUse perfect rhyme for the clearest emotional buttons.\nUse slant rhyme inside setup lines so the verse still sounds conversational.\nKeep the title or hook word on a strong beat.\nBest for: readable exposition, vows, declarations, and scene-ending buttons.",
+                'musical_theatre',
+                'Synthesized from exact/perfect rhyme, imperfect rhyme, and end-rhyme practice.',
+                10,
+            ],
+            [
+                'want-song-lift',
+                'Want-song lift',
+                "Pattern: ABCB in verses, then AABB or repeated hook rhyme in the chorus.\nLet the first lines speak plainly; make the last line of each phrase rhyme.\nTighten rhymes as the want becomes clearer.\nUse brighter vowel sounds on the chorus hook.\nBest for: I-want songs, self-revelation, and upward emotional motion.",
+                'musical_theatre',
+                'Uses end rhyme, repeated hook rhyme, and vowel color.',
+                20,
+            ],
+            [
+                'argument-duet-mirror',
+                'Argument duet mirror',
+                "Pattern: ABAB or mirrored couplets by speaker.\nGive each singer a rhyme family, then let the other singer steal or twist it.\nUse slant rhyme when the argument is unresolved; use exact rhyme when someone lands a point.\nRepeat syntax with changed subtext.\nBest for: duets, negotiations, reversals, and public/private contradiction.",
+                'musical_theatre',
+                'Combines alternating rhyme schemes with slant/exact rhyme contrast.',
+                30,
+            ],
+            [
+                'comic-patter-ladder',
+                'Comic patter ladder',
+                "Pattern: dense internal rhyme plus short AABB end rhymes.\nStack internal echoes before the line ending.\nUse multisyllable rhymes for speed and surprise.\nEscalate examples from normal to impossible.\nBest for: list songs, status comedy, public embarrassment, and fast reversals.",
+                'comedy',
+                'Grounded in internal rhyme and multisyllabic comic lyric practice.',
+                40,
+            ],
+            [
+                'chorus-crowd-anthem',
+                'Chorus crowd anthem',
+                "Pattern: repeated hook line with AAAA, xAAA, or call-and-response rhyme.\nFavor simple open vowel rhymes the ensemble can sing clearly.\nUse exact rhyme on the hook, slant rhyme on supporting lines.\nKeep consonants crisp for group diction.\nBest for: patrons, ensemble judgment, rally moments, and communal pressure.",
+                'ensemble',
+                'Uses end rhyme, refrain structure, assonance, and consonance.',
+                50,
+            ],
+            [
+                'bittersweet-slant',
+                'Bittersweet slant',
+                "Pattern: ABCB or loose couplets with near rhyme.\nMatch vowels or final consonants instead of forcing perfect rhyme.\nLet one imperfect rhyme stay unresolved until the emotional turn.\nUse softer consonants and longer vowels.\nBest for: regret, tenderness, denial, dread, and morally complicated longing.",
+                'dramatic',
+                'Based on imperfect rhyme, assonance, and consonance.',
+                60,
+            ],
+            [
+                'reprise-callback',
+                'Reprise callback',
+                "Pattern: reuse the earlier song's rhyme sounds, then change the final rhyme.\nKeep two familiar rhyme anchors so the audience remembers the first song.\nBreak the expected rhyme at the moment the character has changed.\nQuote the old hook only when its meaning has turned.\nBest for: reprises, callbacks, reversals, and changed vows.",
+                'structure',
+                'Uses repeated rhyme sounds and controlled variation.',
+                70,
+            ],
+            [
+                'turn-button-release',
+                'Turn-and-button release',
+                "Pattern: loose setup lines, then one tight perfect-rhyme couplet.\nAvoid heavy rhyme until the decision or joke lands.\nUse internal rhyme to accelerate into the turn.\nMake the final word playable, singable, and specific.\nBest for: late-scene turns, blackout buttons, hard choices, and comic snaps.",
+                'dramatic',
+                'Combines internal rhyme, loose slant setup, and exact-rhyme buttoning.',
+                80,
+            ],
+        ];
+        $stmt = db()->prepare(
+            'INSERT IGNORE INTO song_rhyme_palettes (slug, title, palette_text, category, source_notes, sort_order, is_system, is_active, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, 1, 1, "system")'
+        );
+        foreach ($palettes as $palette) {
+            $stmt->execute($palette);
+        }
     }
 
     private static function seedDefaultSongRecipeTemplates(): void
@@ -4017,6 +4114,100 @@ final class Repository
              GROUP BY s.id
              ORDER BY s.updated_at DESC, s.title ASC'
         );
+    }
+
+    public static function getSongRhymePalettes(bool $includeInactive = false): array
+    {
+        self::ensureSongTables();
+        $where = $includeInactive ? '' : 'WHERE is_active = 1 ';
+        return rows(
+            'SELECT * FROM song_rhyme_palettes ' . $where . 'ORDER BY sort_order ASC, title ASC, id ASC'
+        );
+    }
+
+    public static function findSongRhymePalette(int $paletteId): ?array
+    {
+        self::ensureSongTables();
+        if ($paletteId <= 0) {
+            return null;
+        }
+
+        return row('SELECT * FROM song_rhyme_palettes WHERE id = ?', [$paletteId]);
+    }
+
+    public static function saveSongRhymePalette(array $data, string $createdBy = 'web-ui'): int
+    {
+        self::ensureSongTables();
+        self::ensureRevisionTables();
+        $paletteText = trim((string)($data['palette_text'] ?? $data['rhyme_palette'] ?? ''));
+        if ($paletteText === '') {
+            throw new RuntimeException('Rhyme palette text is required.');
+        }
+
+        $id = (int)($data['id'] ?? $data['palette_id'] ?? 0);
+        $title = trim((string)($data['title'] ?? $data['palette_title'] ?? ''));
+        if ($title === '') {
+            $paletteLines = preg_split('/\r?\n/', $paletteText) ?: [];
+            $firstLine = trim((string)($paletteLines[0] ?? ''));
+            $title = $firstLine !== '' ? mb_substr($firstLine, 0, 80) : 'Custom rhyme palette';
+        }
+
+        $baseSlug = slugify($title) ?: 'rhyme-palette';
+        $slug = $baseSlug;
+        $counter = 2;
+        while ($existing = row('SELECT id FROM song_rhyme_palettes WHERE slug = ?', [$slug])) {
+            if ((int)$existing['id'] === $id) {
+                break;
+            }
+            $slug = $baseSlug . '-' . $counter;
+            $counter++;
+        }
+
+        $before = $id > 0 ? self::snapshotRecord('song_rhyme_palettes', $id) : null;
+        $existing = $id > 0 ? row('SELECT * FROM song_rhyme_palettes WHERE id = ?', [$id]) : null;
+        $isSystem = $existing ? (int)$existing['is_system'] : (int)($data['is_system'] ?? 0);
+        $isActive = array_key_exists('is_active', $data) ? (int)!empty($data['is_active']) : 1;
+        $values = [
+            $slug,
+            $title,
+            $paletteText,
+            trim((string)($data['category'] ?? 'songwriting')) ?: 'songwriting',
+            trim((string)($data['source_notes'] ?? '')) ?: null,
+            (int)($data['sort_order'] ?? ($existing['sort_order'] ?? 100)),
+            $isSystem,
+            $isActive,
+            $createdBy,
+        ];
+
+        if ($existing) {
+            $stmt = db()->prepare('UPDATE song_rhyme_palettes SET slug=?, title=?, palette_text=?, category=?, source_notes=?, sort_order=?, is_system=?, is_active=?, created_by=? WHERE id=?');
+            $stmt->execute(array_merge($values, [$id]));
+        } else {
+            $stmt = db()->prepare('INSERT INTO song_rhyme_palettes (slug, title, palette_text, category, source_notes, sort_order, is_system, is_active, created_by) VALUES (?,?,?,?,?,?,?,?,?)');
+            $stmt->execute($values);
+            $id = (int)db()->lastInsertId();
+        }
+
+        self::logRevision('song_rhyme_palettes', $id, $before ? 'update' : 'create', $before, self::snapshotRecord('song_rhyme_palettes', $id), $createdBy, 'song-rhyme-palette');
+        return $id;
+    }
+
+    public static function deleteSongRhymePalette(int $paletteId, string $createdBy = 'web-ui'): void
+    {
+        self::ensureSongTables();
+        self::ensureRevisionTables();
+        if ($paletteId <= 0) {
+            throw new RuntimeException('Choose a rhyme palette to delete.');
+        }
+
+        $existing = row('SELECT id FROM song_rhyme_palettes WHERE id = ?', [$paletteId]);
+        if (!$existing) {
+            throw new RuntimeException('Rhyme palette not found.');
+        }
+
+        $before = self::snapshotRecord('song_rhyme_palettes', $paletteId);
+        execute_sql('UPDATE song_rhyme_palettes SET is_active = 0, created_by = ? WHERE id = ?', [$createdBy, $paletteId]);
+        self::logRevision('song_rhyme_palettes', $paletteId, 'update', $before, self::snapshotRecord('song_rhyme_palettes', $paletteId), $createdBy, 'song-rhyme-palette', null, 'Soft-deleted rhyme palette from chooser.');
     }
 
     public static function findSongBySlugTitleOrId(string|int|null $selector): ?array

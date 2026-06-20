@@ -110,6 +110,12 @@ sister_site_page_start('Page Title', 'page-key');
 <?php sister_site_page_end(); ?>
 ```
 
+## Browser/UI Verification
+
+For browser/UI verification, prefer Playwright over manual in-browser testing unless the task specifically requires visual judgment, exploratory interaction, or a hard-to-script UI.
+
+Keep test output minimal: report only failing assertions, console errors, relevant screenshot/trace paths, and the proposed fix. Do not paste full DOM dumps, full traces, or long logs unless explicitly requested.
+
 ## Completion Check
 
 Before considering coding work complete, run:

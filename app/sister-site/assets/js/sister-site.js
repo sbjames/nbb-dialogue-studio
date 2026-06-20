@@ -78,6 +78,8 @@
   });
 
   document.querySelectorAll('[data-lock-exchange-lines]').forEach((button) => {
+    if (button.hasAttribute('data-song-lock-lines')) return;
+
     button.addEventListener('click', () => {
       const targetFormId = button.getAttribute('data-lock-target-form');
       const form = targetFormId ? document.getElementById(targetFormId) : button.closest('form');
@@ -102,46 +104,333 @@
     });
   });
 
-  const songAltModal = document.getElementById('line-alt-modal');
-  if (songAltModal) {
-    const songAltForm = songAltModal.querySelector('form');
-    const lineKeyInput = songAltModal.querySelector('input[name="line_key"]');
-    const lyricInput = songAltModal.querySelector('textarea[name="alternate_text"]');
-    const chordInput = songAltModal.querySelector('input[name="alternate_chord_text"]');
-    const labelInput = songAltModal.querySelector('input[name="alternate_label"]');
-    const notesInput = songAltModal.querySelector('textarea[name="alternate_notes"]');
-    const closeButtons = songAltModal.querySelectorAll('.line-alt-close');
+  document.querySelectorAll('[data-song-library-filter]').forEach((form) => {
+    const queryInput = form.querySelector('[data-song-filter-query]');
+    const statusInput = form.querySelector('[data-song-filter-status]');
+    const list = form.parentElement ? form.parentElement.querySelector('[data-song-list]') : null;
+    const items = list ? Array.from(list.querySelectorAll('[data-song-item]')) : [];
+    const emptyState = list ? list.querySelector('[data-song-filter-empty]') : null;
+    const countNode = form.closest('.song-library')?.querySelector('[data-song-filter-count]');
 
-    function closeSongAltModal() {
-      songAltModal.hidden = true;
+    function updateSongFilter() {
+      const query = String(queryInput?.value || '').trim().toLowerCase();
+      const status = String(statusInput?.value || '').trim().toLowerCase();
+      let visible = 0;
+
+      items.forEach((item) => {
+        const text = String(item.getAttribute('data-song-search') || '').toLowerCase();
+        const itemStatus = String(item.getAttribute('data-song-status') || '').toLowerCase();
+        const matchesQuery = !query || text.includes(query);
+        const matchesStatus = !status || itemStatus === status;
+        const show = matchesQuery && matchesStatus;
+        item.classList.toggle('is-hidden', !show);
+        if (show) visible += 1;
+      });
+
+      if (emptyState) emptyState.classList.toggle('is-hidden', visible > 0);
+      if (countNode) countNode.textContent = `${visible} ${visible === 1 ? 'song' : 'songs'}`;
     }
 
-    document.querySelectorAll('[data-song-alt-open]').forEach((button) => {
-      button.addEventListener('click', () => {
-        if (!songAltForm || !lineKeyInput) return;
-        const lineKey = button.getAttribute('data-line-key') || '';
-        if (!lineKey) {
-          showToast('Save lyrics before adding an alternate.');
+    form.addEventListener('submit', (event) => event.preventDefault());
+    queryInput?.addEventListener('input', updateSongFilter);
+    statusInput?.addEventListener('change', updateSongFilter);
+    updateSongFilter();
+  });
+
+  const songLibraryModal = document.querySelector('[data-song-library-modal]');
+  function openSongLibrary() {
+    if (!songLibraryModal) return;
+    songLibraryModal.hidden = false;
+    document.body.classList.add('has-open-modal');
+    songLibraryModal.querySelector('[data-song-filter-query]')?.focus();
+  }
+
+  function closeSongLibrary() {
+    if (!songLibraryModal) return;
+    songLibraryModal.hidden = true;
+    document.body.classList.remove('has-open-modal');
+  }
+
+  document.querySelectorAll('[data-open-song-library]').forEach((button) => {
+    button.addEventListener('click', openSongLibrary);
+  });
+  if (songLibraryModal) {
+    songLibraryModal.querySelectorAll('[data-close-song-library]').forEach((button) => {
+      button.addEventListener('click', closeSongLibrary);
+    });
+    songLibraryModal.addEventListener('click', (event) => {
+      if (event.target === songLibraryModal) closeSongLibrary();
+    });
+  }
+
+  document.querySelectorAll('[data-rhyme-palette-editor]').forEach((editor) => {
+    const select = editor.querySelector('[data-rhyme-palette-select]');
+    const idInput = editor.querySelector('[data-rhyme-palette-id]');
+    const titleInput = editor.querySelector('[data-rhyme-palette-title]');
+    const textInput = editor.querySelector('[data-rhyme-palette-text]');
+    const newButton = editor.querySelector('[data-new-rhyme-palette]');
+    const deleteButton = editor.querySelector('[data-delete-rhyme-palette]');
+
+    select?.addEventListener('change', () => {
+      const option = select.selectedOptions[0];
+      const paletteId = option?.value || '';
+      if (idInput) idInput.value = paletteId;
+      if (!paletteId) {
+        if (titleInput) titleInput.value = '';
+        return;
+      }
+      if (titleInput) titleInput.value = option?.getAttribute('data-palette-title') || '';
+      if (textInput) textInput.value = option?.getAttribute('data-palette-text') || '';
+    });
+
+    newButton?.addEventListener('click', () => {
+      if (select) select.value = '';
+      if (idInput) idInput.value = '';
+      if (titleInput) titleInput.value = '';
+      if (textInput) textInput.value = '';
+      textInput?.focus();
+    });
+
+    deleteButton?.addEventListener('click', (event) => {
+      if (!idInput?.value) {
+        event.preventDefault();
+        showToast('Choose a saved palette first.');
+        return;
+      }
+      if (!window.confirm('Remove this rhyme palette from the chooser?')) {
+        event.preventDefault();
+      }
+    });
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (songLibraryModal && !songLibraryModal.hidden) closeSongLibrary();
+  });
+
+  function setSongLineType(row, type) {
+    const safeType = ['lyric', 'marker', 'singer', 'stage_direction'].includes(type) ? type : 'lyric';
+    row.dataset.rowType = safeType;
+    row.classList.remove('song-row-type-lyric', 'song-row-type-marker', 'song-row-type-singer', 'song-row-type-stage_direction');
+    row.classList.add(`song-row-type-${safeType}`);
+  }
+
+  function initializeSongLine(row) {
+    const typeSelect = row.querySelector('[data-song-line-type]');
+    setSongLineType(row, typeSelect?.value || row.dataset.rowType || 'lyric');
+  }
+
+  function nextSongLineIndex(form) {
+    if (!form.dataset.songNextIndex) {
+      let maxIndex = -1;
+      form.querySelectorAll('[name^="lines["]').forEach((field) => {
+        const match = String(field.name || '').match(/^lines\[(\d+)\]/);
+        if (match) maxIndex = Math.max(maxIndex, Number(match[1]));
+      });
+      form.dataset.songNextIndex = String(maxIndex + 1);
+    }
+
+    const index = Number(form.dataset.songNextIndex || '0');
+    form.dataset.songNextIndex = String(index + 1);
+    return index;
+  }
+
+  function buildSongLine(form) {
+    const template = form.querySelector('[data-song-line-template]');
+    if (!template) return null;
+    const wrapper = document.createElement('template');
+    wrapper.innerHTML = template.innerHTML.replaceAll('__INDEX__', String(nextSongLineIndex(form))).trim();
+    const row = wrapper.content.firstElementChild;
+    if (row) initializeSongLine(row);
+    return row;
+  }
+
+  function primarySongLineField(row) {
+    const type = row.dataset.rowType || 'lyric';
+    if (type === 'marker') return row.querySelector('[name$="[marker_text]"]');
+    if (type === 'singer') return row.querySelector('[name$="[singer]"]');
+    return row.querySelector('[name$="[body]"]');
+  }
+
+  function songLabelToken(value) {
+    const trimmed = String(value || '').trim();
+    const unbracketed = trimmed.match(/^\[([^\]]+)\]$/)?.[1] || trimmed;
+    return unbracketed.toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  }
+
+  function songBracketLabel(value) {
+    const trimmed = String(value || '').trim();
+    const unbracketed = trimmed.match(/^\[([^\]]+)\]$/)?.[1] || trimmed;
+    return unbracketed.trim() ? `[${unbracketed.trim().toUpperCase()}]` : '';
+  }
+
+  function songLineValue(row, suffix) {
+    return row.querySelector(`[name$="[${suffix}]"]`)?.value || '';
+  }
+
+  function refreshSongSingerCues(form) {
+    let lastSingerToken = '';
+    form.querySelectorAll('[data-song-line-row]').forEach((row) => {
+      const cue = row.querySelector('[data-song-singer-cue]');
+      if (cue) cue.textContent = '';
+      if (row.classList.contains('is-redundant-singer-marker')) return;
+
+      const type = row.dataset.rowType || 'lyric';
+      if (type === 'marker' && String(songLineValue(row, 'marker_text')).trim() !== '') {
+        lastSingerToken = '';
+        return;
+      }
+
+      const singerValue = songLineValue(row, 'singer');
+      const singerToken = songLabelToken(singerValue);
+      const bodyValue = String(songLineValue(row, 'body')).trim();
+      if ((type === 'lyric' && bodyValue !== '' || type === 'singer') && singerToken !== '' && singerToken !== lastSingerToken) {
+        if (cue) cue.textContent = songBracketLabel(singerValue);
+        lastSingerToken = singerToken;
+      }
+    });
+  }
+
+  const songAltModal = document.querySelector('[data-song-alt-modal]');
+  let activeSongAltStore = null;
+
+  function songAltTextareas() {
+    return songAltModal ? Array.from(songAltModal.querySelectorAll('[data-song-alt-text]')) : [];
+  }
+
+  function addSongAlternateInput(value) {
+    if (!songAltModal) return;
+    const list = songAltModal.querySelector('[data-song-alt-list]');
+    if (!list) return;
+    const option = document.createElement('label');
+    option.className = 'line-alt-option';
+    option.innerHTML = '<span class="eyebrow">Alternate</span><textarea class="line-alt-text" rows="4" data-song-alt-text></textarea>';
+    const textarea = option.querySelector('textarea');
+    textarea.value = value || '';
+    list.append(option);
+    textarea.focus();
+  }
+
+  function openSongAltModal(row) {
+    if (!songAltModal) return;
+    activeSongAltStore = row.querySelector('[data-song-alt-store]');
+    if (!activeSongAltStore) return;
+
+    const original = songAltModal.querySelector('[data-song-alt-original]');
+    const list = songAltModal.querySelector('[data-song-alt-list]');
+    if (original) {
+      const source = primarySongLineField(row);
+      original.textContent = source && source.value ? source.value : 'Blank line';
+    }
+    if (list) list.innerHTML = '';
+
+    const values = String(activeSongAltStore.value || '')
+      .split(/\r?\n/)
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (values.length) {
+      values.forEach(addSongAlternateInput);
+    } else {
+      addSongAlternateInput('');
+    }
+
+    songAltModal.hidden = false;
+    document.body.classList.add('has-open-modal');
+  }
+
+  function saveSongAltModal() {
+    if (!activeSongAltStore) return;
+    activeSongAltStore.value = songAltTextareas()
+      .map((textarea) => textarea.value.trim())
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function closeSongAltModal() {
+    if (!songAltModal) return;
+    saveSongAltModal();
+    songAltModal.hidden = true;
+    activeSongAltStore = null;
+    document.body.classList.remove('has-open-modal');
+  }
+
+  document.querySelectorAll('[data-song-lyrics-form]').forEach((form) => {
+    form.querySelectorAll('[data-song-line-row]').forEach(initializeSongLine);
+    refreshSongSingerCues(form);
+
+    form.querySelector('[data-song-add-line]')?.addEventListener('click', () => {
+      const list = form.querySelector('[data-song-lines]');
+      const row = buildSongLine(form);
+      if (!list || !row) return;
+      list.append(row);
+      refreshSongSingerCues(form);
+      primarySongLineField(row)?.focus();
+      showToast('Added a lyric row.');
+    });
+
+    form.querySelector('[data-song-lock-lines]')?.addEventListener('click', () => {
+      form.querySelectorAll('[data-song-line-row] .script-lock input[type="checkbox"]').forEach((box) => {
+        box.checked = true;
+      });
+      showToast('Locked all lyric rows.');
+    });
+
+    form.addEventListener('change', (event) => {
+      if (!event.target.matches('[data-song-line-type]')) return;
+      const row = event.target.closest('[data-song-line-row]');
+      if (row) setSongLineType(row, event.target.value);
+      refreshSongSingerCues(form);
+    });
+
+    form.addEventListener('input', (event) => {
+      if (!event.target.matches('[name$="[singer]"], [name$="[body]"], [name$="[marker_text]"]')) return;
+      refreshSongSingerCues(form);
+    });
+
+    form.addEventListener('click', (event) => {
+      const row = event.target.closest('[data-song-line-row]');
+      if (!row) return;
+
+      const addButton = event.target.closest('[data-add-song-line]');
+      if (addButton) {
+        const newRow = buildSongLine(form);
+        if (!newRow) return;
+        if (addButton.getAttribute('data-add-song-line') === 'above') {
+          row.before(newRow);
+        } else {
+          row.after(newRow);
+        }
+        refreshSongSingerCues(form);
+        primarySongLineField(newRow)?.focus();
+        showToast('Added a lyric row.');
+        return;
+      }
+
+      if (event.target.closest('[data-delete-song-line]')) {
+        const rows = form.querySelectorAll('[data-song-line-row]');
+        if (rows.length <= 1) {
+          showToast('Keep at least one lyric row.');
           return;
         }
-        lineKeyInput.value = lineKey;
-        if (lyricInput) lyricInput.value = '';
-        if (chordInput) chordInput.value = '';
-        if (labelInput) labelInput.value = 'Alternate';
-        if (notesInput) notesInput.value = '';
-        songAltModal.hidden = false;
-        if (lyricInput) lyricInput.focus();
-      });
-    });
+        row.remove();
+        refreshSongSingerCues(form);
+        showToast('Removed lyric row.');
+        return;
+      }
 
-    closeButtons.forEach((button) => {
+      if (event.target.closest('[data-open-song-alternates]')) {
+        openSongAltModal(row);
+      }
+    });
+  });
+
+  if (songAltModal) {
+    songAltModal.querySelector('[data-add-song-alternate]')?.addEventListener('click', () => addSongAlternateInput(''));
+    songAltModal.querySelectorAll('[data-close-song-alternates], [data-save-song-alternates]').forEach((button) => {
       button.addEventListener('click', closeSongAltModal);
     });
-
     songAltModal.addEventListener('click', (event) => {
-      if (event.target === songAltModal) {
-        closeSongAltModal();
-      }
+      if (event.target.matches('[data-close-song-alternates]')) closeSongAltModal();
     });
   }
 
