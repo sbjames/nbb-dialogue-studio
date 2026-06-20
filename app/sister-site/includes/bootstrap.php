@@ -40,6 +40,7 @@ function sister_site_pages(): array
         ['key' => 'script', 'label' => 'Script', 'href' => 'script.php'],
         ['key' => 'exchange-recipe', 'label' => 'Exchange Recipes', 'href' => 'exchange_recipe.php'],
         ['key' => 'songs', 'label' => 'Songs', 'href' => 'songs.php'],
+        ['key' => 'song-quick-edit', 'label' => 'Quick Lyrics', 'href' => 'song-quick-edit.php'],
         ['key' => 'song-setup', 'label' => 'Song Setup', 'href' => 'song_setup.php'],
         ['key' => 'song-recipes', 'label' => 'Song Recipes', 'href' => 'song-recipes.php'],
         ['key' => 'prompt-builder', 'label' => 'Prompt Builder', 'href' => 'prompt-builder.php'],

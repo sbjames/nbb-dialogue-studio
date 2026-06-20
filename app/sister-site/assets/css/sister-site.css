@@ -61,6 +61,10 @@
     --color-success: #2f6a3f;
     --color-success-soft: #edf8ef;
     --color-focus: #2f6fed;
+    --color-gold: #8b5b11;
+    --color-gold-soft: #fff4d8;
+    --color-blue: #315f8f;
+    --color-blue-soft: #eaf2fb;
 
     --space-1: .25rem;
     --space-2: .5rem;
@@ -218,6 +222,11 @@
     pointer-events: none;
     transition: opacity 0.2s ease;
     z-index: calc(var(--z-modal) - 1);
+  }
+
+  .sidebar-scrim:not([hidden]) {
+    opacity: 1;
+    pointer-events: auto;
   }
 
   .app-shell {
@@ -412,10 +421,6 @@
       transform: translateX(0);
     }
 
-    .app-shell.is-sidebar-open .sidebar-scrim {
-      opacity: 1;
-      pointer-events: auto;
-    }
   }
 }
 
@@ -1540,7 +1545,8 @@
     margin-top: var(--space-2);
   }
 
-  .alert {
+  .alert,
+  .notice {
     border: 1px solid var(--color-line);
     border-radius: var(--radius-lg);
     background: var(--color-surface-raised);
@@ -1548,16 +1554,24 @@
     padding: var(--space-4);
   }
 
-  .alert.danger {
+  .alert.danger,
+  .notice.danger {
     border-color: color-mix(in srgb, var(--color-danger) 35%, white);
     background: var(--color-danger-soft);
     color: var(--color-danger);
   }
 
-  .alert.success {
+  .alert.success,
+  .notice.success {
     border-color: color-mix(in srgb, var(--color-success) 35%, white);
     background: var(--color-success-soft);
     color: var(--color-success);
+  }
+
+  .notice.warning {
+    border-color: color-mix(in srgb, var(--color-warn) 35%, white);
+    background: #fff7ed;
+    color: var(--color-warn);
   }
 
   .table-wrap {
@@ -1646,6 +1660,217 @@
     background: var(--color-surface-raised);
     color: var(--color-muted);
     padding: var(--space-4);
+  }
+
+  .control-panel-main {
+    max-width: min(var(--content-max), 82rem);
+  }
+
+  .control-hero {
+    display: grid;
+    gap: var(--space-5);
+    border-color: color-mix(in srgb, var(--color-accent) 28%, var(--color-line));
+    background:
+      linear-gradient(135deg, color-mix(in srgb, var(--color-surface-tint) 72%, white), var(--color-surface) 58%),
+      var(--color-surface);
+  }
+
+  .control-hero h1 {
+    max-width: 12ch;
+  }
+
+  .next-win {
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
+    border: 1px solid color-mix(in srgb, var(--color-gold) 32%, var(--color-line));
+    border-radius: var(--radius-md);
+    background: var(--color-gold-soft);
+    padding: var(--space-4);
+  }
+
+  .next-win strong {
+    line-height: var(--line-tight);
+  }
+
+  .metric-grid {
+    display: grid;
+    gap: var(--space-3);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric-card {
+    display: grid;
+    min-width: 0;
+    min-height: 8.5rem;
+    align-content: space-between;
+    gap: var(--space-2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-soft);
+    padding: var(--space-4);
+  }
+
+  .metric-card-strong {
+    grid-column: 1 / -1;
+    border-color: color-mix(in srgb, var(--color-blue) 32%, var(--color-line));
+    background: var(--color-blue-soft);
+  }
+
+  .metric-label,
+  .metric-note {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+
+  .metric-label {
+    font-weight: 900;
+    text-transform: uppercase;
+  }
+
+  .metric-value {
+    color: var(--color-text);
+    font-size: var(--text-2xl);
+    line-height: 1;
+  }
+
+  .dashboard-grid {
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  .section-header.compact {
+    margin-bottom: var(--space-3);
+  }
+
+  .progress-panel,
+  .focus-panel {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .progress-list {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .progress-row {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .progress-row-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .progress-row-top span {
+    color: var(--color-muted);
+    font-weight: 800;
+  }
+
+  .progress-track {
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-line) 76%, white);
+  }
+
+  .progress-track span {
+    display: block;
+    width: var(--progress, 0%);
+    height: .7rem;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--color-accent), var(--color-blue));
+  }
+
+  .focus-facts {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .focus-facts span {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-2);
+    border-bottom: 1px solid var(--color-line);
+    color: var(--color-muted);
+    padding-bottom: var(--space-2);
+  }
+
+  .focus-facts strong {
+    color: var(--color-text);
+  }
+
+  .recent-work-list,
+  .action-grid {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .recent-work-item,
+  .action-tile {
+    display: grid;
+    min-width: 0;
+    gap: var(--space-2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    padding: var(--space-3);
+    text-decoration: none;
+  }
+
+  .recent-work-item:hover,
+  .action-tile:hover {
+    border-color: var(--color-accent);
+    background: var(--color-surface-tint);
+  }
+
+  .recent-work-item strong,
+  .action-tile strong {
+    overflow-wrap: anywhere;
+  }
+
+  .recent-work-item span:last-child,
+  .action-tile span {
+    color: var(--color-muted);
+    font-size: var(--text-sm);
+  }
+
+  @media (min-width: 42rem) {
+    .metric-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .metric-card-strong {
+      grid-column: span 2;
+    }
+
+    .recent-work-list,
+    .action-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 56rem) {
+    .control-hero,
+    .dashboard-grid {
+      grid-template-columns: minmax(0, 1.35fr) minmax(18rem, .65fr);
+      align-items: stretch;
+    }
+
+    .next-win {
+      min-width: 18rem;
+    }
+
+    .focus-panel .toolbar .btn {
+      flex: 1 1 8rem;
+    }
   }
 
   .prompt-builder-main {
@@ -2562,17 +2787,6 @@
     line-height: 1.08;
   }
 
-  .song-title-focus p:not(.eyebrow) {
-    margin: .35rem 0 0;
-    color: var(--color-muted);
-    font-size: var(--text-sm);
-  }
-
-  .song-title-actions {
-    display: flex;
-    gap: var(--space-2);
-  }
-
   .song-lyrics-card {
     order: 1;
   }
@@ -2784,6 +2998,63 @@
     margin-bottom: var(--space-3);
   }
 
+  .song-quick-edit-page {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .song-quick-edit-grid {
+    display: grid;
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .song-quick-editor-card,
+  .song-quick-preview-card {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-3);
+  }
+
+  .song-quick-textarea textarea {
+    width: 100%;
+    min-height: min(65vh, 42rem);
+    resize: vertical;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.45;
+  }
+
+  .song-quick-actionbar {
+    position: sticky;
+    bottom: var(--space-3);
+    z-index: 2;
+    display: grid;
+    gap: var(--space-2);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    box-shadow: var(--shadow-soft);
+    padding: var(--space-3);
+  }
+
+  .song-quick-actionbar label {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    font-weight: 800;
+  }
+
+  .song-quick-actionbar .btn {
+    width: 100%;
+  }
+
+  .song-quick-preview-card .notice {
+    display: grid;
+    gap: var(--space-2);
+    font-size: var(--text-sm);
+  }
+
   .song-lines {
     display: grid;
     gap: .08rem;
@@ -2816,6 +3087,7 @@
 
   .song-row-type-marker .song-field-marker,
   .song-row-type-singer .song-field-singer,
+  .song-row-type-note .song-field-marker,
   .song-row-type-stage_direction .song-field-body,
   .song-row-type-lyric .song-field-body {
     display: block;
@@ -2823,16 +3095,19 @@
 
   .song-row-type-marker .song-line-clean,
   .song-row-type-singer .song-line-clean,
+  .song-row-type-note .song-line-clean,
   .song-row-type-stage_direction .song-line-clean {
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
   .song-row-type-marker .song-field-marker,
   .song-row-type-singer .song-field-singer,
+  .song-row-type-note .song-field-marker,
   .song-row-type-stage_direction .song-field-body {
     grid-column: 1;
   }
 
+  .song-row-type-note .song-field-marker .script-line-text,
   .song-row-type-stage_direction .song-field-body .script-line-text {
     color: var(--color-muted);
     font-style: italic;
@@ -2870,6 +3145,16 @@
 
   .song-row-type-lyric .song-field-body {
     grid-column: 1;
+  }
+
+  .song-preview-row {
+    pointer-events: none;
+  }
+
+  .song-preview-row .script-line-text {
+    display: block;
+    border-color: transparent;
+    background: transparent;
   }
 
   .song-line-options {
@@ -2996,6 +3281,16 @@
     .form-grid.four {
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
+
+    .song-quick-actionbar {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+      align-items: end;
+    }
+
+    .song-quick-actionbar .btn {
+      width: auto;
+      min-width: 8rem;
+    }
   }
 
   @media (min-width: 56rem) {
@@ -3018,9 +3313,23 @@
       position: sticky;
       top: var(--space-4);
     }
+
   }
 
   @media (max-width: 41.999rem) {
+    .song-title-focus h2 {
+      font-size: 1.35rem;
+    }
+
+    .song-lyrics-card {
+      padding-block: 0;
+      padding-inline: 1px;
+    }
+
+    .song-lyrics-card > .song-lines.script-page {
+      padding: .25rem 1px;
+    }
+
     .song-line-row {
       grid-template-columns: minmax(0, 1fr) 1.7rem;
       gap: .3rem;
@@ -3029,6 +3338,7 @@
     .song-line-clean,
     .song-row-type-marker .song-line-clean,
     .song-row-type-singer .song-line-clean,
+    .song-row-type-note .song-line-clean,
     .song-row-type-stage_direction .song-line-clean,
     .song-row-type-lyric .song-line-clean {
       grid-template-columns: minmax(0, 1fr) auto;

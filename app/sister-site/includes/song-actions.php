@@ -19,6 +19,7 @@ function sister_song_status(string $status): string
         'setup_saved' => 'Song setup saved.',
         'palette_saved' => 'Rhyme palette saved.',
         'palette_deleted' => 'Rhyme palette removed from the chooser.',
+        'song_deleted' => 'Song deleted and removed from song placements.',
         default => '',
     };
 }

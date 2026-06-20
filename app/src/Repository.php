@@ -4277,6 +4277,71 @@ final class Repository
         return $songId;
     }
 
+    public static function deleteSongFully(int $songId, string $createdBy = 'web-ui'): array
+    {
+        self::ensureSongTables();
+        self::ensureRevisionTables();
+        if ($songId <= 0) {
+            throw new RuntimeException('Choose a song to delete.');
+        }
+
+        $song = row('SELECT * FROM songs WHERE id = ?', [$songId]);
+        if (!$song) {
+            throw new RuntimeException('Song not found.');
+        }
+
+        $pdo = db();
+        $counts = [];
+        try {
+            $pdo->beginTransaction();
+            $batchId = self::createChangeBatch(
+                'Deleted song: ' . (string) ($song['title'] ?? ('#' . $songId)),
+                $createdBy,
+                'song-delete',
+                'Deleted song and all direct song references from sister-site song setup.'
+            );
+            self::logRevision('songs', $songId, 'delete', $song, null, $createdBy, 'song-delete', $batchId, 'Deleted song and direct dependent records.');
+
+            $dependentDeletes = [
+                'song_line_keys' => 'DELETE FROM song_line_keys WHERE song_id = ?',
+                'song_line_alternates' => 'DELETE FROM song_line_alternates WHERE song_id = ?',
+                'song_lines' => 'DELETE FROM song_lines WHERE song_id = ?',
+                'song_versions' => 'DELETE FROM song_versions WHERE song_id = ?',
+                'song_plans' => 'DELETE FROM song_plans WHERE song_id = ?',
+                'song_recipes' => 'DELETE FROM song_recipes WHERE song_id = ?',
+                'song_audio_files' => 'DELETE FROM song_audio_files WHERE song_id = ?',
+                'song_scene_blocks' => 'DELETE FROM song_scene_blocks WHERE song_id = ?',
+            ];
+
+            foreach ($dependentDeletes as $table => $sql) {
+                $stmt = $pdo->prepare($sql);
+                $stmt->execute([$songId]);
+                $counts[$table] = $stmt->rowCount();
+            }
+
+            $stmt = $pdo->prepare('UPDATE songs SET reprise_of_song_id = NULL WHERE reprise_of_song_id = ?');
+            $stmt->execute([$songId]);
+            $counts['songs_reprise_links_cleared'] = $stmt->rowCount();
+
+            $stmt = $pdo->prepare('DELETE FROM songs WHERE id = ?');
+            $stmt->execute([$songId]);
+            $counts['songs'] = $stmt->rowCount();
+
+            if ($counts['songs'] !== 1) {
+                throw new RuntimeException('Song delete did not complete.');
+            }
+
+            $pdo->commit();
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $exception;
+        }
+
+        return $counts;
+    }
+
     public static function saveSongPlan(int $songId, array $plan, string $createdBy = 'gpt-v2', bool $makeCurrent = true): int
     {
         self::ensureSongTables();
@@ -4995,6 +5060,216 @@ final class Repository
         return $lines;
     }
 
+    public static function parseSongQuickEditText(string $text): array
+    {
+        $lines = [];
+        $warnings = [];
+        $section = '';
+        $singer = '';
+        $pendingSinger = '';
+        $pendingSingerHadLyric = false;
+        $sawBlank = false;
+        $order = 1;
+
+        foreach (preg_split('/\r?\n/', $text) ?: [] as $lineNumber => $raw) {
+            $line = trim($raw);
+            if ($line === '') {
+                $sawBlank = true;
+                continue;
+            }
+
+            if (preg_match('/^\[([^\]]+)\]$/', $line, $match) === 1) {
+                $label = self::normalizeSongQuickEditLabel((string)$match[1]);
+                if (self::isSongQuickEditSectionLabel($label)) {
+                    if ($pendingSinger !== '' && !$pendingSingerHadLyric) {
+                        $warnings[] = 'Singer [' . $pendingSinger . '] has no lyric lines before the next marker.';
+                    }
+                    $section = $label;
+                    $singer = '';
+                    $pendingSinger = '';
+                    $pendingSingerHadLyric = false;
+                    $lines[] = [
+                        'order' => $order++,
+                        'row_type' => 'marker',
+                        'section_label' => $section,
+                        'singer' => null,
+                        'marker_text' => '[' . $label . ']',
+                        'lyric_text' => '',
+                        'locked' => false,
+                    ];
+                    continue;
+                }
+
+                if (self::isSongQuickEditSingerLabel($label)) {
+                    if ($pendingSinger !== '' && !$pendingSingerHadLyric) {
+                        $warnings[] = 'Singer [' . $pendingSinger . '] has no lyric lines before the next marker.';
+                    }
+                    $singer = $label;
+                    $pendingSinger = $label;
+                    $pendingSingerHadLyric = false;
+                    continue;
+                }
+
+                if (!self::isSongQuickEditNoteLabel($label)) {
+                    $warnings[] = 'Line ' . ((int)$lineNumber + 1) . ' bracket marker was treated as a note: [' . $label . '].';
+                }
+                $lines[] = [
+                    'order' => $order++,
+                    'row_type' => 'note',
+                    'section_label' => $section,
+                    'singer' => $singer !== '' ? $singer : null,
+                    'marker_text' => '[' . $label . ']',
+                    'lyric_text' => '',
+                    'locked' => false,
+                ];
+                continue;
+            }
+
+            $lines[] = [
+                'order' => $order++,
+                'row_type' => 'lyric',
+                'section_label' => $section,
+                'singer' => $singer,
+                'marker_text' => '',
+                'lyric_text' => $line,
+                'locked' => false,
+            ];
+            if ($pendingSinger !== '') {
+                $pendingSingerHadLyric = true;
+            }
+        }
+
+        if ($pendingSinger !== '' && !$pendingSingerHadLyric) {
+            $warnings[] = 'Singer [' . $pendingSinger . '] has no lyric lines after it.';
+        }
+        if ($sawBlank) {
+            $warnings[] = 'Blank lines are used for readability and will be normalized on save.';
+        }
+
+        return [
+            'lines' => self::normalizeSongLines($lines),
+            'warnings' => array_values(array_unique($warnings)),
+        ];
+    }
+
+    public static function songQuickEditTextFromLines(array $lines): string
+    {
+        $output = [];
+        $lastSinger = '';
+        foreach ($lines as $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+
+            $rowType = self::songRowType((string)($line['row_type'] ?? 'lyric'));
+            $marker = trim((string)($line['marker_text'] ?? ''));
+            $label = self::normalizeSongQuickEditLabel(trim($marker, "[] \t\n\r\0\x0B"));
+            $body = trim((string)($line['lyric_text'] ?? $line['body'] ?? ''));
+            $singer = self::normalizeSongQuickEditLabel((string)($line['singer'] ?? ''));
+
+            if ($marker !== '' && $rowType === 'marker' && self::isSongQuickEditSectionLabel($label)) {
+                self::songQuickEditAppendBlockLine($output, '[' . $label . ']');
+                $lastSinger = '';
+                continue;
+            }
+
+            if ($marker !== '' && $rowType === 'marker' && $singer !== '' && self::songQuickEditLabelToken($label) === self::songQuickEditLabelToken($singer)) {
+                if (self::songQuickEditLabelToken($lastSinger) !== self::songQuickEditLabelToken($singer)) {
+                    self::songQuickEditAppendBlockLine($output, '[' . $singer . ']');
+                    $lastSinger = $singer;
+                }
+                continue;
+            }
+
+            if ($marker !== '' && ($rowType === 'note' || $rowType === 'marker')) {
+                self::songQuickEditAppendBlockLine($output, '[' . $label . ']');
+                continue;
+            }
+
+            if ($body === '') {
+                continue;
+            }
+
+            if ($singer !== '' && self::songQuickEditLabelToken($lastSinger) !== self::songQuickEditLabelToken($singer)) {
+                self::songQuickEditAppendBlockLine($output, '[' . $singer . ']');
+                $lastSinger = $singer;
+            }
+            $output[] = $body;
+        }
+
+        return trim(implode("\n", $output));
+    }
+
+    public static function reconcileSongQuickEditLines(array $parsedLines, array $sourceLines): array
+    {
+        $sourceLines = array_values(array_filter($sourceLines, 'is_array'));
+        $reconciled = [];
+        $used = [];
+
+        foreach (array_values($parsedLines) as $index => $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+
+            $matchIndex = null;
+            if (isset($sourceLines[$index]) && self::songQuickEditLineSignature($line) === self::songQuickEditLineSignature($sourceLines[$index])) {
+                $matchIndex = $index;
+            }
+
+            if ($matchIndex === null) {
+                foreach ($sourceLines as $sourceIndex => $sourceLine) {
+                    if (isset($used[$sourceIndex])) {
+                        continue;
+                    }
+                    if (self::songQuickEditLineSignature($line) === self::songQuickEditLineSignature($sourceLine)) {
+                        $matchIndex = $sourceIndex;
+                        break;
+                    }
+                }
+            }
+
+            if ($matchIndex === null && self::songRowType((string)($line['row_type'] ?? 'lyric')) === 'lyric') {
+                $bestDistance = PHP_INT_MAX;
+                foreach ($sourceLines as $sourceIndex => $sourceLine) {
+                    if (isset($used[$sourceIndex]) || self::songRowType((string)($sourceLine['row_type'] ?? 'lyric')) !== 'lyric') {
+                        continue;
+                    }
+                    if (self::songQuickEditContextSignature($line) !== self::songQuickEditContextSignature($sourceLine)) {
+                        continue;
+                    }
+                    $distance = abs($index - $sourceIndex);
+                    if ($distance <= 3 && $distance < $bestDistance) {
+                        $matchIndex = $sourceIndex;
+                        $bestDistance = $distance;
+                    }
+                }
+            }
+
+            if ($matchIndex !== null && isset($sourceLines[$matchIndex])) {
+                $used[$matchIndex] = true;
+                $line = self::mergeSongQuickEditSourceLine($line, $sourceLines[$matchIndex]);
+            }
+
+            $line['order'] = count($reconciled) + 1;
+            $reconciled[] = $line;
+        }
+
+        return self::normalizeSongLines($reconciled);
+    }
+
+    public static function songQuickEditPreviewHash(array $lines, int $sourceVersionId): string
+    {
+        $canonical = array_map(static fn(array $line): array => [
+            'row_type' => (string)($line['row_type'] ?? ''),
+            'section_label' => trim((string)($line['section_label'] ?? '')),
+            'singer' => trim((string)($line['singer'] ?? '')),
+            'marker_text' => trim((string)($line['marker_text'] ?? '')),
+            'lyric_text' => trim((string)($line['lyric_text'] ?? $line['body'] ?? '')),
+        ], array_values(array_filter($lines, 'is_array')));
+
+        return hash('sha256', (string)$sourceVersionId . ':' . json_encode($canonical, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+    }
+
     public static function normalizeSongLines(array $lines): array
     {
         $normalized = [];
@@ -5035,6 +5310,96 @@ final class Repository
             $order++;
         }
         return $normalized;
+    }
+
+    private static function normalizeSongQuickEditLabel(string $label): string
+    {
+        $label = trim($label);
+        $label = preg_replace('/\s+/', ' ', $label) ?? $label;
+        return $label;
+    }
+
+    private static function isSongQuickEditSectionLabel(string $label): bool
+    {
+        $token = self::songQuickEditLabelToken($label);
+        return preg_match('/^(INTRO|VERSE[0-9]*|PRECHORUS[0-9]*|CHORUS[0-9]*|POSTCHORUS[0-9]*|BRIDGE[0-9]*|OUTRO|TAG|REPRISE[0-9]*|FINALE|BUTTON)$/', $token) === 1;
+    }
+
+    private static function isSongQuickEditSingerLabel(string $label): bool
+    {
+        $trimmed = trim($label);
+        if ($trimmed === '' || self::isSongQuickEditNoteLabel($trimmed)) {
+            return false;
+        }
+        if (preg_match('/[a-z]/', $trimmed) === 1) {
+            return false;
+        }
+        if (str_word_count(str_replace(['&', '+', '/', '-'], ' ', $trimmed)) > 6) {
+            return false;
+        }
+        return preg_match('/^[A-Z0-9 .&,+\'\/-]+$/', $trimmed) === 1;
+    }
+
+    private static function isSongQuickEditNoteLabel(string $label): bool
+    {
+        return preg_match('/\b(ORCHESTRA|GUITAR|SOLO|INSTRUMENTAL|MUSIC|MUSICAL|DANCE|VAMP|BREAK|UNDERSCORE|BAND|PIANO|DRUM|DRUMS|STRINGS|BRASS|WOODWIND|LEAD)\b/i', $label) === 1;
+    }
+
+    private static function songQuickEditLabelToken(string $label): string
+    {
+        $label = trim($label);
+        if (preg_match('/^\[([^\]]+)\]$/', $label, $match) === 1) {
+            $label = trim((string)$match[1]);
+        }
+        return preg_replace('/[^A-Z0-9]+/', '', strtoupper($label)) ?? '';
+    }
+
+    private static function songQuickEditAppendBlockLine(array &$output, string $line): void
+    {
+        if ($output !== [] && end($output) !== '') {
+            $output[] = '';
+        }
+        $output[] = $line;
+    }
+
+    private static function songQuickEditLineSignature(array $line): string
+    {
+        $rowType = self::songRowType((string)($line['row_type'] ?? 'lyric'));
+        if ($rowType === 'marker') {
+            return 'marker:' . self::songQuickEditLabelToken((string)($line['marker_text'] ?? ''));
+        }
+        if ($rowType === 'note') {
+            return 'note:' . self::songQuickEditContextSignature($line) . ':' . self::songQuickEditLabelToken((string)($line['marker_text'] ?? ''));
+        }
+        return 'lyric:' . self::songQuickEditContextSignature($line) . ':' . self::songQuickEditBodyToken((string)($line['lyric_text'] ?? $line['body'] ?? ''));
+    }
+
+    private static function songQuickEditContextSignature(array $line): string
+    {
+        return self::songQuickEditLabelToken((string)($line['section_label'] ?? '')) . ':' . self::songQuickEditLabelToken((string)($line['singer'] ?? ''));
+    }
+
+    private static function songQuickEditBodyToken(string $body): string
+    {
+        $body = preg_replace('/\s+/', ' ', trim($body)) ?? '';
+        return mb_strtolower($body);
+    }
+
+    private static function mergeSongQuickEditSourceLine(array $line, array $sourceLine): array
+    {
+        $lineKey = self::normalizeSongLineKey((string)($sourceLine['line_key'] ?? ''));
+        if ($lineKey !== '') {
+            $line['line_key'] = $lineKey;
+        }
+        if (!empty($sourceLine['locked']) || !empty($sourceLine['is_locked'])) {
+            $line['locked'] = true;
+        }
+        foreach (['chord_text', 'notes', 'syllable_count', 'rhyme_label'] as $field) {
+            if (!array_key_exists($field, $line) || trim((string)($line[$field] ?? '')) === '') {
+                $line[$field] = $sourceLine[$field] ?? null;
+            }
+        }
+        return $line;
     }
 
     private static function songPacket(array $song): array

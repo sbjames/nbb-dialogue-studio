@@ -203,15 +203,30 @@
     });
   });
 
+  document.querySelectorAll('[data-delete-song-form]').forEach((form) => {
+    form.addEventListener('submit', (event) => {
+      const title = form.getAttribute('data-delete-song-title') || 'this song';
+      const first = window.confirm(`Delete "${title}"? This cannot be undone from the song editor.`);
+      if (!first) {
+        event.preventDefault();
+        return;
+      }
+      const second = window.confirm('Final confirmation: remove this song everywhere it is linked, including scene song placements, lyric versions, plans, recipes, alternates, and audio metadata?');
+      if (!second) {
+        event.preventDefault();
+      }
+    });
+  });
+
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (songLibraryModal && !songLibraryModal.hidden) closeSongLibrary();
   });
 
   function setSongLineType(row, type) {
-    const safeType = ['lyric', 'marker', 'singer', 'stage_direction'].includes(type) ? type : 'lyric';
+    const safeType = ['lyric', 'marker', 'singer', 'note', 'stage_direction'].includes(type) ? type : 'lyric';
     row.dataset.rowType = safeType;
-    row.classList.remove('song-row-type-lyric', 'song-row-type-marker', 'song-row-type-singer', 'song-row-type-stage_direction');
+    row.classList.remove('song-row-type-lyric', 'song-row-type-marker', 'song-row-type-singer', 'song-row-type-note', 'song-row-type-stage_direction');
     row.classList.add(`song-row-type-${safeType}`);
   }
 
@@ -247,7 +262,7 @@
 
   function primarySongLineField(row) {
     const type = row.dataset.rowType || 'lyric';
-    if (type === 'marker') return row.querySelector('[name$="[marker_text]"]');
+    if (type === 'marker' || type === 'note') return row.querySelector('[name$="[marker_text]"]');
     if (type === 'singer') return row.querySelector('[name$="[singer]"]');
     return row.querySelector('[name$="[body]"]');
   }

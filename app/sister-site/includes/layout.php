@@ -36,9 +36,9 @@ function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): 
       <link rel="stylesheet" href="<?= h(sister_site_asset_url('assets/css/sister-site.css')) ?>">
     </head>
     <body>
-    <button class="sidebar-toggle" id="sister-sidebar-toggle" type="button" aria-controls="sister-site-sidebar" aria-expanded="true" aria-label="Collapse navigation">
+    <button class="sidebar-toggle" id="sister-sidebar-toggle" type="button" aria-controls="sister-site-sidebar" aria-expanded="false" aria-label="Open navigation">
       ☰
-      <span class="sr-only">Collapse navigation</span>
+      <span class="sr-only">Open navigation</span>
     </button>
     <div class="sidebar-scrim" id="sister-sidebar-scrim" hidden></div>
     <div class="app-shell" id="sister-app-shell">
@@ -49,6 +49,7 @@ function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): 
 function sister_site_page_end(): void
 {
     ?>
+    </div>
     <script>
       (function () {
         const shell = document.getElementById('sister-app-shell');
@@ -117,8 +118,9 @@ function sister_site_page_end(): void
             const open = !shell.classList.contains('is-sidebar-open');
             shell.classList.toggle('is-sidebar-open', open);
           } else {
-            shell.classList.remove('is-sidebar-collapsed');
+            const collapsed = !shell.classList.contains('is-sidebar-collapsed');
             shell.classList.remove('is-sidebar-open');
+            shell.classList.toggle('is-sidebar-collapsed', collapsed);
           }
 
           syncSidebarState();
@@ -150,7 +152,7 @@ function sister_site_page_end(): void
         syncSidebarState();
       })();
     </script>
-    </div>
+    <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
     </body>
     </html>
     <?php

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once __DIR__ . '/includes/layout.php';
 require_once __DIR__ . '/includes/song-actions.php';
 
 sister_site_require_admin();
@@ -51,50 +52,9 @@ function sister_song_bracket_label(string $value): string
     return $trimmed !== '' ? '[' . strtoupper($trimmed) . ']' : '';
 }
 
-function sister_song_status_options(): array
-{
-    return [
-        'active' => 'Active',
-        'experimental' => 'Experimental',
-        'locked' => 'Locked',
-        'deprecated' => 'Deprecated',
-        'archived' => 'Archived',
-    ];
-}
-
-function sister_song_type_options(): array
-{
-    return [
-        'I Want' => 'I Want',
-        'Reprise' => 'Reprise',
-        'Charm song' => 'Charm song',
-        'Argument duet' => 'Argument duet',
-        'Comic patter' => 'Comic patter',
-        'Ensemble anthem' => 'Ensemble anthem',
-        'Villain song' => 'Villain song',
-        'Finale' => 'Finale',
-    ];
-}
-
 function sister_song_option_selected(string $value, string $current): string
 {
     return $value === $current ? ' selected' : '';
-}
-
-function sister_song_matching_palette_id(string $paletteText, array $palettes): int
-{
-    $needle = trim($paletteText);
-    if ($needle === '') {
-        return 0;
-    }
-
-    foreach ($palettes as $palette) {
-        if (trim((string) ($palette['palette_text'] ?? '')) === $needle) {
-            return (int) ($palette['id'] ?? 0);
-        }
-    }
-
-    return 0;
 }
 
 function sister_song_version_label_options(array $versions, array $currentVersion): array
@@ -155,63 +115,6 @@ try {
         $action = (string) ($_POST['action'] ?? '');
         $songId = (int) ($_POST['song_id'] ?? 0);
         $sceneId = (int) ($_POST['scene_id'] ?? 0);
-        $paletteSubmit = (string) ($_POST['palette_submit'] ?? '');
-        if ($paletteSubmit === 'save') {
-            $action = 'save_sister_rhyme_palette';
-        } elseif ($paletteSubmit === 'delete') {
-            $action = 'delete_sister_rhyme_palette';
-        }
-
-        if ($action === 'save_sister_rhyme_palette') {
-            Repository::saveSongRhymePalette([
-                'id' => (int) ($_POST['rhyme_palette_id'] ?? 0),
-                'title' => trim((string) ($_POST['rhyme_palette_title'] ?? '')),
-                'palette_text' => trim((string) ($_POST['rhyme_palette'] ?? '')),
-                'category' => 'songwriting',
-                'sort_order' => 100,
-                'is_active' => 1,
-            ], 'web-ui');
-            sister_song_redirect($songId, $sceneId, 'palette_saved');
-        }
-
-        if ($action === 'delete_sister_rhyme_palette') {
-            Repository::deleteSongRhymePalette((int) ($_POST['rhyme_palette_id'] ?? 0), 'web-ui');
-            sister_song_redirect($songId, $sceneId, 'palette_deleted');
-        }
-
-        if ($action === 'save_sister_song') {
-            $songId = Repository::saveSong([
-                'id' => $songId ?: null,
-                'title' => trim((string) ($_POST['title'] ?? '')),
-                'slug' => trim((string) ($_POST['slug'] ?? '')),
-                'status' => trim((string) ($_POST['status'] ?? 'active')),
-                'song_type' => trim((string) ($_POST['song_type'] ?? '')),
-                'dramatic_function' => trim((string) ($_POST['dramatic_function'] ?? '')),
-                'central_want' => trim((string) ($_POST['central_want'] ?? '')),
-                'obstacle' => trim((string) ($_POST['obstacle'] ?? '')),
-                'turning_point' => trim((string) ($_POST['turning_point'] ?? '')),
-                'hook' => trim((string) ($_POST['hook_phrase'] ?? '')),
-                'hook_phrase' => trim((string) ($_POST['hook_phrase'] ?? '')),
-                'style_notes' => trim((string) ($_POST['musical_style'] ?? '')),
-                'musical_style' => trim((string) ($_POST['musical_style'] ?? '')),
-                'tempo' => trim((string) ($_POST['tempo_feel'] ?? '')),
-                'tempo_feel' => trim((string) ($_POST['tempo_feel'] ?? '')),
-                'motif_notes' => trim((string) ($_POST['rhyme_palette'] ?? '')),
-                'rhyme_palette' => trim((string) ($_POST['rhyme_palette'] ?? '')),
-                'chord_notes' => trim((string) ($_POST['chord_language'] ?? '')),
-                'chord_language' => trim((string) ($_POST['chord_language'] ?? '')),
-                'per_song_instructions' => trim((string) ($_POST['per_song_instructions'] ?? '')),
-                'notes' => trim((string) ($_POST['notes'] ?? '')),
-            ], 'web-ui');
-            if ($sceneId > 0) {
-                Repository::assignSongToScene($songId, $sceneId, [
-                    'placement_note' => trim((string) ($_POST['placement_note'] ?? '')),
-                    'after_exchange_id' => (int) ($_POST['after_exchange_id'] ?? 0),
-                ], 'web-ui');
-            }
-            sister_song_redirect($songId, $sceneId, 'created');
-        }
-
         if ($action === 'save_sister_song_plan' && $songId > 0) {
             Repository::saveSongPlan($songId, [
                 'title' => trim((string) ($_POST['plan_title'] ?? 'Working song plan')),
@@ -338,14 +241,12 @@ try {
 }
 
 $songs = [];
-$rhymePalettes = [];
 $selectedSongId = (int) ($_GET['song_id'] ?? 0);
 $sceneId = (int) ($_GET['scene_id'] ?? 0);
 $selectedSong = null;
 $packet = null;
 try {
     $songs = Repository::getAllSongs();
-    $rhymePalettes = Repository::getSongRhymePalettes();
     $selectedSong = $selectedSongId > 0 ? Repository::findSongBySlugTitleOrId((string) $selectedSongId) : ($songs[0] ?? null);
     $packet = $selectedSong ? Repository::buildSongPacket((int) $selectedSong['id'], 'normal', $sceneId > 0 ? $sceneId : null) : null;
 } catch (Throwable $exception) {
@@ -360,133 +261,37 @@ $statusMessage = sister_song_status((string) ($_GET['status'] ?? ''));
 $songStatuses = array_values(array_unique(array_filter(array_map(static fn(array $song): string => trim((string) ($song['status'] ?? '')), $songs))));
 sort($songStatuses);
 $currentSongStatus = (string) ($selectedSong['status'] ?? 'active');
-$currentSongType = (string) ($selectedSong['song_type'] ?? '');
-$currentRhymePalette = (string) ($selectedSong['motif_notes'] ?? '');
-$matchedRhymePaletteId = sister_song_matching_palette_id($currentRhymePalette, $rhymePalettes);
 $versionLabelOptions = sister_song_version_label_options($versions, $currentVersion);
-$matchedRhymePaletteTitle = '';
-foreach ($rhymePalettes as $palette) {
-    if ((int) ($palette['id'] ?? 0) === $matchedRhymePaletteId) {
-        $matchedRhymePaletteTitle = (string) ($palette['title'] ?? '');
-        break;
-    }
-}
 ?>
-<!doctype html>
-<html lang="en">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Songs | NBB Sister Site</title>
-    <link rel="stylesheet" href="assets/css/sister-site.css">
-</head>
-<body class="sister-site-page song-workspace">
-<header class="sister-topbar">
-    <div>
-        <p class="eyebrow">NBB Writing Studio</p>
-        <h1>Songs</h1>
-    </div>
-    <nav class="sister-nav sister-icon-nav" aria-label="Sister site navigation">
-        <button class="sister-nav-icon" type="button" data-open-song-library aria-label="Song library" title="Song library">
-            <span aria-hidden="true">☰</span>
-        </button>
-        <a href="index.php" aria-label="Dashboard" title="Dashboard"><span aria-hidden="true">⌂</span><span class="sr-only">Dashboard</span></a>
-        <a href="script.php<?= $sceneId > 0 ? '?scene_id=' . $sceneId : '' ?>" aria-label="Script" title="Script"><span aria-hidden="true">✎</span><span class="sr-only">Script</span></a>
-        <a href="songs.php" aria-current="page" aria-label="Songs" title="Songs"><span aria-hidden="true">♪</span><span class="sr-only">Songs</span></a>
-        <a href="song_setup.php<?= $selectedSong ? '?song_id=' . (int) $selectedSong['id'] . ($sceneId > 0 ? '&scene_id=' . $sceneId : '') : ($sceneId > 0 ? '?scene_id=' . $sceneId : '') ?>" aria-label="Song setup" title="Song setup"><span aria-hidden="true">⚙</span><span class="sr-only">Song Setup</span></a>
-        <a href="song-recipes.php" aria-label="Song recipes" title="Song recipes"><span aria-hidden="true">☷</span><span class="sr-only">Song Recipes</span></a>
-    </nav>
-</header>
-<main class="sister-shell song-editor-grid song-editor-single">
+<?php sister_site_page_start('Songs', 'songs'); ?>
+<main class="main sister-site-page song-workspace">
+    <header class="sister-topbar">
+        <div>
+            <h1>Songs</h1>
+        </div>
+        <nav class="sister-nav sister-icon-nav" aria-label="Song workspace shortcuts">
+            <button class="sister-nav-icon" type="button" data-open-song-library aria-label="Song library" title="Song library">
+                <span aria-hidden="true">☰</span>
+            </button>
+            <a href="songs.php" aria-current="page" aria-label="Songs" title="Songs"><span aria-hidden="true">♪</span><span class="sr-only">Songs</span></a>
+            <a href="song_setup.php<?= $selectedSong ? '?song_id=' . (int) $selectedSong['id'] . ($sceneId > 0 ? '&scene_id=' . $sceneId : '') : ($sceneId > 0 ? '?scene_id=' . $sceneId : '') ?>" aria-label="Song setup" title="Song setup"><span aria-hidden="true">⚙</span><span class="sr-only">Song Setup</span></a>
+            <a href="song-recipes.php" aria-label="Song recipes" title="Song recipes"><span aria-hidden="true">☷</span><span class="sr-only">Song Recipes</span></a>
+        </nav>
+    </header>
+    <section class="sister-shell song-editor-grid song-editor-single">
     <?php if ($statusMessage !== ''): ?><div class="notice success"><?= sister_song_h($statusMessage) ?></div><?php endif; ?>
     <?php if ($error !== ''): ?><div class="notice danger"><?= sister_song_h($error) ?></div><?php endif; ?>
 
     <section class="song-main panel-card">
         <div class="song-title-focus">
             <div>
-                <p class="eyebrow">Current song</p>
+                <p class="eyebrow">Current song<?= $selectedSong ? ' · ' . sister_song_h($currentSongStatus) : '' ?></p>
                 <h2><?= sister_song_h($selectedSong['title'] ?? 'Create or select a song') ?></h2>
-                <?php if ($selectedSong): ?>
-                    <p><?= sister_song_h($currentSongType !== '' ? $currentSongType : 'Song') ?> · <?= sister_song_h($currentSongStatus) ?></p>
-                <?php endif; ?>
             </div>
-            <div class="song-title-actions">
-                <?php if ($selectedSong): ?><a class="icon-btn" href="song_setup.php?song_id=<?= (int) $selectedSong['id'] ?><?= $sceneId > 0 ? '&scene_id=' . $sceneId : '' ?>" aria-label="Song setup" title="Song setup">⚙</a><?php endif; ?>
-                <a class="icon-btn" href="song-recipes.php" aria-label="Song recipes" title="Song recipes">☷</a>
+            <div class="toolbar">
+                <a class="btn" href="song_setup.php<?= $selectedSong ? '?song_id=' . (int) $selectedSong['id'] . ($sceneId > 0 ? '&scene_id=' . $sceneId : '') : ($sceneId > 0 ? '?scene_id=' . $sceneId : '') ?>">Song setup</a>
             </div>
         </div>
-
-        <details class="song-card song-collapse song-packet-card">
-            <summary class="song-collapse-summary">
-                <span>Song setup</span>
-                <span class="song-summary-actions">
-                    <?php if ($selectedSong): ?><a class="icon-btn" href="song_setup.php?song_id=<?= (int) $selectedSong['id'] ?><?= $sceneId > 0 ? '&scene_id=' . $sceneId : '' ?>" aria-label="Song setup" title="Song setup">⚙</a><?php endif; ?>
-                    <a class="icon-btn" href="song-recipes.php" aria-label="Song recipes" title="Song recipes">☷</a>
-                </span>
-            </summary>
-            <form method="post" class="song-collapse-body stacked-form">
-            <input type="hidden" name="csrf_token" value="<?= sister_song_h(csrf_token()) ?>">
-            <input type="hidden" name="action" value="save_sister_song">
-            <input type="hidden" name="song_id" value="<?= (int) ($selectedSong['id'] ?? 0) ?>">
-            <input type="hidden" name="scene_id" value="<?= $sceneId ?>">
-            <div class="form-grid two">
-                <label>Title<input name="title" required value="<?= sister_song_h($selectedSong['title'] ?? '') ?>"></label>
-                <label>Status
-                    <select name="status">
-                        <?php foreach (sister_song_status_options() as $value => $label): ?>
-                            <option value="<?= sister_song_h($value) ?>"<?= sister_song_option_selected((string) $value, $currentSongStatus) ?>><?= sister_song_h($label) ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </label>
-                <label>Song type
-                    <select name="song_type">
-                        <option value="">Choose type</option>
-                        <?php foreach (sister_song_type_options() as $value => $label): ?>
-                            <option value="<?= sister_song_h($value) ?>"<?= sister_song_option_selected((string) $value, $currentSongType) ?>><?= sister_song_h($label) ?></option>
-                        <?php endforeach; ?>
-                        <?php if ($currentSongType !== '' && !array_key_exists($currentSongType, sister_song_type_options())): ?>
-                            <option value="<?= sister_song_h($currentSongType) ?>" selected><?= sister_song_h($currentSongType) ?></option>
-                        <?php endif; ?>
-                    </select>
-                </label>
-                <label>Hook phrase<input name="hook_phrase" value="<?= sister_song_h($selectedSong['hook'] ?? '') ?>"></label>
-                <label>Central want<textarea name="central_want" rows="3"><?= sister_song_h($selectedSong['central_want'] ?? '') ?></textarea></label>
-                <label>Obstacle<textarea name="obstacle" rows="3"><?= sister_song_h($selectedSong['obstacle'] ?? '') ?></textarea></label>
-                <label>Turning point<textarea name="turning_point" rows="3"><?= sister_song_h($selectedSong['turning_point'] ?? '') ?></textarea></label>
-                <label>Dramatic function<textarea name="dramatic_function" rows="3"><?= sister_song_h($selectedSong['dramatic_function'] ?? '') ?></textarea></label>
-                <label>Musical style<input name="musical_style" value="<?= sister_song_h($selectedSong['style_notes'] ?? '') ?>"></label>
-                <label>Tempo feel<input name="tempo_feel" value="<?= sister_song_h($selectedSong['tempo'] ?? '') ?>"></label>
-                <div class="rhyme-palette-editor" data-rhyme-palette-editor>
-                    <input type="hidden" name="rhyme_palette_id" value="<?= $matchedRhymePaletteId ?>" data-rhyme-palette-id>
-                    <label>Rhyme palette
-                        <select data-rhyme-palette-select>
-                            <option value="">Custom palette</option>
-                            <?php foreach ($rhymePalettes as $palette): ?>
-                                <?php $paletteId = (int) ($palette['id'] ?? 0); ?>
-                                <option value="<?= $paletteId ?>"
-                                    data-palette-title="<?= sister_song_h($palette['title'] ?? '') ?>"
-                                    data-palette-text="<?= sister_song_h($palette['palette_text'] ?? '') ?>"
-                                    <?= $paletteId === $matchedRhymePaletteId ? ' selected' : '' ?>>
-                                    <?= sister_song_h($palette['title'] ?? 'Untitled palette') ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                    <label>Palette name<input name="rhyme_palette_title" value="<?= sister_song_h($matchedRhymePaletteTitle) ?>" placeholder="Name this palette" data-rhyme-palette-title></label>
-                    <label class="rhyme-palette-text">Palette text<textarea name="rhyme_palette" rows="6" data-rhyme-palette-text><?= sister_song_h($currentRhymePalette) ?></textarea></label>
-                    <div class="rhyme-palette-actions">
-                        <button class="btn ghost" type="button" data-new-rhyme-palette>New palette</button>
-                        <button class="btn secondary" type="submit" name="palette_submit" value="save">Save palette</button>
-                        <button class="btn danger" type="submit" name="palette_submit" value="delete" data-delete-rhyme-palette>Delete palette</button>
-                    </div>
-                </div>
-                <label>Chord language<textarea name="chord_language" rows="3"><?= sister_song_h($selectedSong['chord_notes'] ?? '') ?></textarea></label>
-            </div>
-            <label>Per-song GPT writing instructions<textarea name="per_song_instructions" rows="5" placeholder="Rules GPT should pull into this one song packet."><?= sister_song_h($selectedSong['per_song_instructions'] ?? '') ?></textarea></label>
-            <label>Song notes<textarea name="notes" rows="4"><?= sister_song_h($selectedSong['notes'] ?? '') ?></textarea></label>
-            <div class="form-actions"><button class="btn primary" type="submit">Save song packet</button></div>
-            </form>
-        </details>
 
         <?php if ($selectedSong): ?>
         <details class="song-card song-collapse song-placement-card">
@@ -525,15 +330,12 @@ foreach ($rhymePalettes as $palette) {
             </form>
         </details>
 
-        <form method="post" class="song-card stacked-form song-lyrics-card" data-song-lyrics-form>
+        <form method="post" id="song-lyrics-form" class="song-card stacked-form song-lyrics-card" data-song-lyrics-form>
             <input type="hidden" name="csrf_token" value="<?= sister_song_h(csrf_token()) ?>">
             <input type="hidden" name="action" value="save_sister_song_lyrics">
             <input type="hidden" name="song_id" value="<?= (int) $selectedSong['id'] ?>">
             <input type="hidden" name="scene_id" value="<?= $sceneId ?>">
             <input type="hidden" name="based_on_version_id" value="<?= (int) ($currentVersion['id'] ?? 0) ?>">
-            <div class="song-card-heading">
-                <h3>Lyrics</h3>
-            </div>
             <div class="song-lines script-page song-script-page" data-song-lines>
                 <?php $editableLines = $lines ?: [['row_type' => 'marker', 'marker_text' => '[VERSE 1]', 'lyric_text' => '', 'singer' => '', 'line_key' => '', 'locked' => 0], ['row_type' => 'singer', 'marker_text' => '', 'singer' => '[VICTOR]', 'lyric_text' => '', 'line_key' => '', 'locked' => 0], ['row_type' => 'lyric', 'marker_text' => '', 'singer' => '', 'lyric_text' => '', 'line_key' => '', 'locked' => 0]]; ?>
                 <?php $lastDisplayedSingerToken = ''; ?>
@@ -581,7 +383,7 @@ foreach ($rhymePalettes as $palette) {
                     <details class="song-line-options">
                         <summary title="Line options" aria-label="Line options">⋯</summary>
                         <div class="song-line-meta">
-                            <label>Type<select name="lines[<?= $index ?>][row_type]" data-song-line-type><option value="lyric"<?= $rowType === 'lyric' ? ' selected' : '' ?>>Lyric</option><option value="marker"<?= $rowType === 'marker' ? ' selected' : '' ?>>Marker</option><option value="singer"<?= $rowType === 'singer' ? ' selected' : '' ?>>Singer</option><option value="stage_direction"<?= $rowType === 'stage_direction' ? ' selected' : '' ?>>Stage direction</option></select></label>
+                            <label>Type<select name="lines[<?= $index ?>][row_type]" data-song-line-type><option value="lyric"<?= $rowType === 'lyric' ? ' selected' : '' ?>>Lyric</option><option value="marker"<?= $rowType === 'marker' ? ' selected' : '' ?>>Marker</option><option value="singer"<?= $rowType === 'singer' ? ' selected' : '' ?>>Singer</option><option value="note"<?= $rowType === 'note' ? ' selected' : '' ?>>Note marker</option><option value="stage_direction"<?= $rowType === 'stage_direction' ? ' selected' : '' ?>>Stage direction</option></select></label>
                             <label class="song-field-singer" data-song-field="singer">Singer<input name="lines[<?= $index ?>][singer]" value="<?= sister_song_h($line['singer'] ?? '') ?>" placeholder="[CELESTE]"></label>
                             <label class="song-field-chords" data-song-field="chords">Chords<input name="lines[<?= $index ?>][chord_text]" value="<?= sister_song_h($line['chord_text'] ?? '') ?>" placeholder="C F G"></label>
                         </div>
@@ -599,22 +401,9 @@ foreach ($rhymePalettes as $palette) {
             <div class="song-lyric-toolbar">
                 <button class="btn" type="button" data-song-lock-lines data-lock-exchange-lines>Lock all</button>
                 <button class="btn" type="button" data-song-add-line>Add line</button>
+                <a class="btn" href="song-quick-edit.php?song_id=<?= (int) $selectedSong['id'] ?><?= $sceneId > 0 ? '&scene_id=' . $sceneId : '' ?>">Quick edit</a>
                 <button class="btn primary" type="submit">Save lyric version</button>
             </div>
-            <details class="song-inline-controls">
-                <summary>Version settings</summary>
-                <div class="form-grid two">
-                    <label>Version label
-                        <select name="version_label">
-                            <?php foreach ($versionLabelOptions as $versionLabel): ?>
-                                <option value="<?= sister_song_h($versionLabel) ?>"<?= sister_song_option_selected($versionLabel, (string) ($currentVersion['label'] ?? 'Web UI draft')) ?>><?= sister_song_h($versionLabel) ?></option>
-                            <?php endforeach; ?>
-                        </select>
-                    </label>
-                    <label>Version notes<input name="version_notes" value=""></label>
-                </div>
-                <label>Paste/append raw lyrics<textarea name="lyrics_text" rows="6" placeholder="[VERSE 1]&#10;[VICTOR]&#10;lyric line&#10;lyric line"></textarea></label>
-            </details>
             <template data-song-line-template>
                 <div class="script-line song-line-row song-row-type-lyric" data-song-line-row data-row-type="lyric" data-line-key="">
                     <input type="hidden" name="lines[__INDEX__][line_key]" value="">
@@ -636,7 +425,7 @@ foreach ($rhymePalettes as $palette) {
                     <details class="song-line-options">
                         <summary title="Line options" aria-label="Line options">⋯</summary>
                         <div class="song-line-meta">
-                            <label>Type<select name="lines[__INDEX__][row_type]" data-song-line-type><option value="lyric" selected>Lyric</option><option value="marker">Marker</option><option value="singer">Singer</option><option value="stage_direction">Stage direction</option></select></label>
+                            <label>Type<select name="lines[__INDEX__][row_type]" data-song-line-type><option value="lyric" selected>Lyric</option><option value="marker">Marker</option><option value="singer">Singer</option><option value="note">Note marker</option><option value="stage_direction">Stage direction</option></select></label>
                             <label class="song-field-singer" data-song-field="singer">Singer<input name="lines[__INDEX__][singer]" value="" placeholder="[CELESTE]"></label>
                             <label class="song-field-chords" data-song-field="chords">Chords<input name="lines[__INDEX__][chord_text]" value="" placeholder="C F G"></label>
                         </div>
@@ -654,18 +443,42 @@ foreach ($rhymePalettes as $palette) {
 
         <details class="song-card song-collapse song-versions-card">
             <summary class="song-collapse-summary"><span>Versions</span></summary>
-            <div class="song-version-list">
-                <?php foreach ($versions as $version): ?>
+            <div class="song-collapse-body stacked-form">
+                <div class="form-grid two">
+                    <label>Save new version label
+                        <select name="version_label" form="song-lyrics-form">
+                            <?php foreach ($versionLabelOptions as $versionLabel): ?>
+                                <option value="<?= sister_song_h($versionLabel) ?>"<?= sister_song_option_selected($versionLabel, (string) ($currentVersion['label'] ?? 'Web UI draft')) ?>><?= sister_song_h($versionLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <label>Version notes
+                        <input name="version_notes" form="song-lyrics-form" value="">
+                    </label>
+                </div>
+                <label>Paste/append raw lyrics
+                    <textarea name="lyrics_text" form="song-lyrics-form" rows="6" placeholder="[VERSE 1]&#10;[VICTOR]&#10;lyric line&#10;lyric line"></textarea>
+                </label>
+                <?php if ($versions): ?>
                 <form method="post" class="inline-form">
                     <input type="hidden" name="csrf_token" value="<?= sister_song_h(csrf_token()) ?>">
                     <input type="hidden" name="action" value="set_sister_song_version_current">
                     <input type="hidden" name="song_id" value="<?= (int) $selectedSong['id'] ?>">
                     <input type="hidden" name="scene_id" value="<?= $sceneId ?>">
-                    <input type="hidden" name="version_id" value="<?= (int) $version['id'] ?>">
-                    <span><?= sister_song_h($version['version_label'] ?? 'Version') ?><?= !empty($version['is_current']) ? ' · current' : '' ?></span>
-                    <button class="btn ghost" type="submit">Make current</button>
+                    <label class="field">Current version
+                        <select name="version_id">
+                            <?php foreach ($versions as $version): ?>
+                                <option value="<?= (int) $version['id'] ?>"<?= !empty($version['is_current']) ? ' selected' : '' ?>>
+                                    <?= sister_song_h($version['version_label'] ?? 'Version') ?><?= !empty($version['is_current']) ? ' · current' : '' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </label>
+                    <button class="btn ghost" type="submit">Make selected current</button>
                 </form>
-                <?php endforeach; ?>
+                <?php else: ?>
+                    <p class="empty-state">Save a lyric version to make version history available.</p>
+                <?php endif; ?>
             </div>
         </details>
 
@@ -708,6 +521,7 @@ foreach ($rhymePalettes as $palette) {
             <?php endforeach; ?>
         </details>
         <?php endif; ?>
+    </section>
     </section>
 </main>
 
@@ -792,6 +606,4 @@ foreach ($rhymePalettes as $palette) {
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="../assets/js/app.js"></script>
-<script src="<?= sister_song_h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
-</body>
-</html>
+<?php sister_site_page_end(); ?>
