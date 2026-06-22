@@ -49,6 +49,12 @@ For browser/UI verification, prefer Playwright over manual in-browser testing un
 
 Keep test output minimal: report only failing assertions, console errors, relevant screenshot/trace paths, and the proposed fix. Do not paste full DOM dumps, full traces, or long logs unless explicitly requested.
 
+## Custom GPT Browser Testing
+
+When the user asks to check, test, repair, or update Custom GPT functions in the open ChatGPT browser tab, read [`docs/CUSTOM_GPT_BROWSER_TESTING.md`](docs/CUSTOM_GPT_BROWSER_TESTING.md) first.
+
+Use the in-app browser GPT itself for action-wrapper verification. Do not create or rotate GPT action keys or legacy tokens unless the user explicitly asks for key rotation.
+
 ## Completion Check
 
 Before considering coding work complete, run:

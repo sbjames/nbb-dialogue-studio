@@ -209,7 +209,7 @@ components:
             Recipe scopes are separate: use recipe.list for scene recipes,
             exchange.recipe_templates.list for dialogue exchange recipe templates, and
             song.recipe_templates.list for song lyric recipe templates. Song operations include
-            song.lookup, song.packet.get, song.scene_packet.get, song.plan.save,
+            song.lookup, song.packet.get, song.scene_packet.get, song.setup.save, song.plan.save,
             song.lyrics.save, song.line_lock.save, song.line_alternate.save,
             song.version.set_current, song.scene.assign, song.block.move,
             song.recipe_template.save, song.recipe.save, and song.audio.list. For exchange
@@ -224,6 +224,70 @@ components:
         song_title:
           type: string
           description: Optional natural-language song title fallback for GPT v2 song lookup and packet operations. Prefer the named top-level field when available.song_title when possible.
+        mode:
+          type: string
+          enum:
+            - thin
+            - normal
+            - deep
+          description: Compatibility fallback for GPT v2 read operations such as song.packet.get, song.scene_packet.get, writing.packet.current, writing.packet.scene, and story packets.
+        plan_title:
+          type: string
+          description: Compatibility fallback for song.plan.save. Title for the saved song plan version.
+        brainstorm_notes:
+          type: string
+          description: Compatibility fallback for song.plan.save. Save-ready song-plan premise or brainstorm summary.
+        song_moment:
+          type: string
+          description: Compatibility fallback for song.plan.save. Dramatic function or musical moment the song should carry.
+        section_map:
+          type: string
+          description: Compatibility fallback for song.plan.save. Plain-text verse, chorus, bridge, reprise, or finale structure map.
+        rhyme_plan:
+          type: string
+          description: Compatibility fallback for song.plan.save. Rhyme or lyric-form strategy for the plan.
+        chord_plan:
+          type: string
+          description: Compatibility fallback for song.plan.save. Chord or harmonic strategy for the plan.
+        motif_plan:
+          type: string
+          description: Compatibility fallback for song.plan.save. Motif or callback strategy for the plan.
+        character_turn:
+          type: string
+          description: Compatibility fallback for song.plan.save. Character shift, reveal, or emotional turn carried by the song.
+        approval_status:
+          type: string
+          description: Compatibility fallback for song.plan.save. Status label for the saved plan, such as draft, approved, or revise.
+        dramatic_function:
+          type: string
+          description: Compatibility fallback for song.setup.save. Dramatic function the song serves in the story or scene.
+        summary:
+          type: string
+          description: Compatibility fallback for song.setup.save. Short song setup summary.
+        hook:
+          type: string
+          description: Compatibility fallback for song.setup.save. Hook phrase or central musical/lyric hook.
+        style_notes:
+          type: string
+          description: Compatibility fallback for song.setup.save. Musical style, tone, or arrangement notes.
+        key_signature:
+          type: string
+          description: Compatibility fallback for song.setup.save. Key signature or tonal center.
+        tempo:
+          type: string
+          description: Compatibility fallback for song.setup.save. Tempo or tempo feel.
+        meter:
+          type: string
+          description: Compatibility fallback for song.setup.save. Meter or time signature.
+        chord_notes:
+          type: string
+          description: Compatibility fallback for song.setup.save. Chord language or harmonic setup notes.
+        motif_notes:
+          type: string
+          description: Compatibility fallback for song.setup.save. Motif, callback, or recurring musical idea notes.
+        per_song_instructions:
+          type: string
+          description: Compatibility fallback for song.setup.save. Per-song writing instructions for future GPT work.
         version_id:
           type: integer
           description: Optional song lyric version id fallback. Prefer the named top-level field when available.version_id when possible.
@@ -286,7 +350,7 @@ components:
           description: Compatibility fallback for character.upsert. Prefer the named top-level field when available.do_not_write.
         title:
           type: string
-          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, brainstorming.session.save, and dialogue.save. Prefer the named top-level field when available.title.
+          description: Compatibility fallback for scene.upsert, recipe.upsert, story.generation.save, brainstorming.session.save, dialogue.save, and song.setup.save. Prefer the named top-level field when available.title.
         session_id:
           type: integer
           description: Compatibility fallback for brainstorming.session.get, brainstorming.session.save, and brainstorming.session.archive. Prefer the named top-level field when available.session_id.
@@ -298,7 +362,8 @@ components:
           description: Compatibility fallback for list/get operations such as brainstorming sessions. Prefer the named top-level field when available.search.
         include_versions:
           type: boolean
-          description: Compatibility fallback for brainstorming.session.get. Prefer the named top-level field when available.include_versions.
+          default: false
+          description: Compatibility fallback for brainstorming.session.get. Default is false so the action returns only the latest/current_version. Set true only when the user explicitly asks for version history or a timeline.
         include_archived:
           type: boolean
           description: Compatibility fallback for list/get operations that can include archived records. Prefer the named top-level field when available.include_archived.
@@ -430,7 +495,7 @@ components:
           description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_trigger.
         song_type:
           type: string
-          description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_type.
+          description: Compatibility fallback for story.scene_card.save and song.setup.save. Prefer the named top-level field when available.song_type.
         song_function:
           type: string
           description: Compatibility fallback for story.scene_card.save. Prefer the named top-level field when available.song_function.

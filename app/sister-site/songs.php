@@ -127,7 +127,7 @@ try {
                 'rhyme_strategy' => trim((string) ($_POST['rhyme_plan'] ?? '')),
                 'motif_plan' => trim((string) ($_POST['motif_plan'] ?? '')),
                 'character_turn' => trim((string) ($_POST['character_turn'] ?? '')),
-                'notes' => trim((string) ($_POST['approval_status'] ?? 'draft')),
+                'approval_status' => trim((string) ($_POST['approval_status'] ?? 'draft')),
             ], 'web-ui');
             sister_song_redirect($songId, $sceneId, 'plan');
         }

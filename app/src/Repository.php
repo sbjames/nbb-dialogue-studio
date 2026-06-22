@@ -4354,15 +4354,17 @@ final class Repository
             execute_sql('UPDATE song_plans SET is_current = 0 WHERE song_id = ?', [$songId]);
         }
         $stmt = db()->prepare('INSERT INTO song_plans (song_id, scene_id, plan_version, title, premise, dramatic_function, structure_json, singers_json, rhyme_strategy, chord_strategy, notes, source_prompt, created_by, is_current) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-        $structure = $plan['structure'] ?? $plan['sections'] ?? $plan['section_map'] ?? [];
+        $structure = self::normalizeSongPlanStructure($plan['structure'] ?? $plan['sections'] ?? $plan['section_map'] ?? []);
         $singers = $plan['singers'] ?? $plan['characters'] ?? [];
         $planNotes = trim((string)($plan['notes'] ?? ''));
-        foreach (['motif_plan', 'character_turn'] as $noteKey) {
+        $approvalStatus = trim((string)($plan['approval_status'] ?? ''));
+        if ($approvalStatus !== '') {
+            $planNotes = self::appendSongPlanNote($planNotes, 'Approval status', $approvalStatus);
+        }
+        foreach (['motif_plan' => 'Motif plan', 'character_turn' => 'Character turn'] as $noteKey => $noteLabel) {
             $noteValue = trim((string)($plan[$noteKey] ?? ''));
             if ($noteValue !== '') {
-                $planNotes .= ($planNotes !== '' ? "
-
-" : '') . $noteValue;
+                $planNotes = self::appendSongPlanNote($planNotes, $noteLabel, $noteValue);
             }
         }
         $stmt->execute([
@@ -5432,21 +5434,106 @@ final class Repository
         if (!$plan) {
             return null;
         }
+        $structure = self::songPlanDecodedField($plan['structure_json'] ?? null);
+        $singers = self::songPlanDecodedField($plan['singers_json'] ?? null);
+        $notes = (string)($plan['notes'] ?? '');
+        $noteFields = self::songPlanNoteFields($notes);
+        $premise = compact_text($plan['premise'] ?? '', 700);
+        $dramaticFunction = compact_text($plan['dramatic_function'] ?? '', 700);
         return [
             'id' => (int)$plan['id'],
             'song_id' => (int)$plan['song_id'],
             'scene_id' => $plan['scene_id'] !== null ? (int)$plan['scene_id'] : null,
             'plan_version' => (int)$plan['plan_version'],
             'title' => (string)$plan['title'],
-            'premise' => compact_text($plan['premise'] ?? '', 700),
-            'dramatic_function' => compact_text($plan['dramatic_function'] ?? '', 700),
-            'structure' => json_decode((string)($plan['structure_json'] ?? ''), true) ?: [],
-            'singers' => json_decode((string)($plan['singers_json'] ?? ''), true) ?: [],
+            'plan_title' => (string)$plan['title'],
+            'premise' => $premise,
+            'brainstorm_notes' => $premise,
+            'dramatic_function' => $dramaticFunction,
+            'song_moment' => $dramaticFunction !== '' ? $dramaticFunction : $premise,
+            'structure' => $structure,
+            'section_map' => compact_text(self::songPlanTextField($structure, 'section_map'), 1200),
+            'singers' => is_array($singers) ? $singers : [],
             'rhyme_strategy' => compact_text($plan['rhyme_strategy'] ?? '', 500),
+            'rhyme_plan' => compact_text($plan['rhyme_strategy'] ?? '', 500),
             'chord_strategy' => compact_text($plan['chord_strategy'] ?? '', 500),
+            'chord_plan' => compact_text($plan['chord_strategy'] ?? '', 500),
             'notes' => compact_text($plan['notes'] ?? '', 700),
+            'motif_plan' => compact_text($noteFields['Motif plan'] ?? '', 500),
+            'character_turn' => compact_text($noteFields['Character turn'] ?? '', 500),
+            'approval_status' => compact_text($noteFields['Approval status'] ?? 'draft', 120),
             'is_current' => (bool)$plan['is_current'],
         ];
+    }
+
+    private static function normalizeSongPlanStructure(mixed $value): mixed
+    {
+        if (!is_string($value)) {
+            return $value;
+        }
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return [];
+        }
+        $decoded = json_decode($trimmed, true);
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return $decoded;
+        }
+        return ['section_map' => $trimmed];
+    }
+
+    private static function appendSongPlanNote(string $notes, string $label, string $value): string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return $notes;
+        }
+        return $notes . ($notes !== '' ? "\n\n" : '') . $label . ":\n" . $value;
+    }
+
+    private static function songPlanDecodedField(mixed $value): mixed
+    {
+        $text = trim((string)($value ?? ''));
+        if ($text === '') {
+            return [];
+        }
+        $decoded = json_decode($text, true);
+        if (json_last_error() === JSON_ERROR_NONE) {
+            return $decoded;
+        }
+        return $text;
+    }
+
+    private static function songPlanTextField(mixed $value, string $preferredKey): string
+    {
+        if (is_string($value)) {
+            return $value;
+        }
+        if (is_array($value)) {
+            $preferred = $value[$preferredKey] ?? null;
+            if (is_scalar($preferred)) {
+                return (string)$preferred;
+            }
+            return self::jsonOrText($value) ?? '';
+        }
+        return '';
+    }
+
+    /**
+     * @return array<string,string>
+     */
+    private static function songPlanNoteFields(string $notes): array
+    {
+        $fields = [];
+        if (trim($notes) === '') {
+            return $fields;
+        }
+        if (preg_match_all('/(?:^|\n\n)(Approval status|Motif plan|Character turn):\s*\n?(.+?)(?=\n\n(?:Approval status|Motif plan|Character turn):|\z)/s', $notes, $matches, PREG_SET_ORDER)) {
+            foreach ($matches as $match) {
+                $fields[$match[1]] = trim($match[2]);
+            }
+        }
+        return $fields;
     }
 
     private static function songLinePacket(array $line, array $alternates = []): array

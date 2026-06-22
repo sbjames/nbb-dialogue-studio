@@ -72,8 +72,12 @@ brainstorming_assert_matches($database, '/brainstorming\.session\.save[\s\S]{0,9
 brainstorming_assert_matches($database, '/brainstorming\.session\.archive[\s\S]{0,7000}false, true, \'before_write\'\)/', 'Brainstorming archive requires confirmation');
 assert_contains($database, 'Do not create or update story cards, characters, canon, scenes, songs, dialogue, exchange plans, or living-bible text blobs from a brainstorming prompt.', 'Runtime keeps brainstorming sandboxed');
 assert_contains($database, 'Every save is a new complete snapshot version.', 'Runtime instructs versioned snapshots');
+assert_contains($database, 'return and use only the latest/current_version unless the user explicitly asks for version history', 'Runtime tells GPT brainstorming readback is latest-only by default');
+assert_contains($database, 'pull only the latest saved brainstorming session version', 'Brainstorming intent describes latest-only session pull');
 assert_contains($database, 'Raw Capture, Organized Notes, Summary, Open Questions, Decisions, Tags, Intent Type, Source Prompt', 'Runtime defines the brainstorming snapshot format');
 assert_contains($database, "'workflow.brainstorming_sessions', 'format.brainstorming_snapshot'", 'Brainstorming context includes the format instruction');
+assert_contains($handler, '$includeVersions = !empty($payload[\'include_versions\']);', 'Brainstorming session get defaults to latest-only');
+assert_contains($handler, 'This packet is latest-only: use session.current_version as the source of truth.', 'Brainstorming handler tells GPT to use latest current_version');
 foreach ([
     'payload:',
     'session_id:',
@@ -84,6 +88,7 @@ foreach ([
     'decisions:',
     'decisions_json:',
     'include_versions:',
+    'Default is false so the action returns only the latest/current_version',
     'include_archived:',
     'search:',
     'limit:',
@@ -96,6 +101,7 @@ foreach ([
     'save my ramble',
     'creative blast',
     'brainstorming\\.session\\.save',
+    'omit include_versions so only the latest/current_version is returned',
     'story.outline.get only if the user asks to brainstorm against story structure',
 ] as $plannerNeedle) {
     assert_contains($planner, $plannerNeedle, "Planner supports brainstorming routing: {$plannerNeedle}");

@@ -33,6 +33,7 @@ final class RepositoryOperation implements OperationHandlerInterface
             'song.lookup' => $this->lookupSong($payload),
             'song.packet.get' => $this->getSongPacket($payload),
             'song.scene_packet.get' => $this->getSongScenePacket($payload),
+            'song.setup.save' => $this->saveSongSetup($payload),
             'song.plan.save' => $this->saveSongPlan($payload, $context),
             'song.lyrics.save' => $this->saveSongLyrics($payload, $context),
             'song.line_lock.save' => $this->saveSongLineLock($payload),
@@ -239,19 +240,22 @@ final class RepositoryOperation implements OperationHandlerInterface
                         'search' => $search,
                         'include_archived' => !empty($payload['include_archived']),
                     ], (int)($payload['limit'] ?? 10)),
-                    'action_policy_hint' => 'Choose the matching session_id, then call brainstorming.session.get for full version history.',
+                    'action_policy_hint' => 'Choose the matching session_id, then call brainstorming.session.get without include_versions so the GPT sees only the latest/current_version. Use include_versions=true only when the user explicitly asks for version history.',
                 ];
             }
             throw new RuntimeError('MISSING_SESSION_ID', 'session_id or a search/title selector is required.', true, 422);
         }
-        $session = \Repository::findStoryBrainstormSession($sessionId, (bool)($payload['include_versions'] ?? true));
+        $includeVersions = !empty($payload['include_versions']);
+        $session = \Repository::findStoryBrainstormSession($sessionId, $includeVersions);
         if (!$session) {
             throw new RuntimeError('BRAINSTORM_SESSION_NOT_FOUND', 'No brainstorming session exists for the selected session_id.', true, 404);
         }
         return [
             'packet_type' => 'brainstorming_session',
             'session' => $session,
-            'action_policy_hint' => 'Continue brainstorming in chat. Save only a new brainstorming snapshot after explicit approval.',
+            'action_policy_hint' => $includeVersions
+                ? 'Version history was explicitly requested. Use the newest version first and do not merge older versions into the current answer unless asked.'
+                : 'This packet is latest-only: use session.current_version as the source of truth. Continue brainstorming in chat. Save only a new brainstorming snapshot after explicit approval.',
         ];
     }
 
@@ -260,7 +264,8 @@ final class RepositoryOperation implements OperationHandlerInterface
         $sessionId = \Repository::saveStoryBrainstormSession($payload, 'gpt-v2');
         return [
             'brainstorming_session_id' => $sessionId,
-            'session' => \Repository::findStoryBrainstormSession($sessionId, true),
+            'session' => \Repository::findStoryBrainstormSession($sessionId, false),
+            'action_policy_hint' => 'Saved snapshot returned latest-only. Use session.current_version for readback.',
         ];
     }
 
@@ -273,7 +278,8 @@ final class RepositoryOperation implements OperationHandlerInterface
         \Repository::archiveStoryBrainstormSession($sessionId, (string)($payload['status'] ?? 'archived'), 'gpt-v2');
         return [
             'brainstorming_session_id' => $sessionId,
-            'session' => \Repository::findStoryBrainstormSession($sessionId, true),
+            'session' => \Repository::findStoryBrainstormSession($sessionId, false),
+            'action_policy_hint' => 'Archived/restored session returned latest-only. Use session.current_version for readback.',
         ];
     }
 
@@ -452,6 +458,47 @@ final class RepositoryOperation implements OperationHandlerInterface
             throw new RuntimeError('MISSING_SCENE_ID', 'scene_id is required or an active scene must be set.', true, 422);
         }
         return \Repository::buildSongScenePacket($sceneId, $this->mode($payload));
+    }
+
+    private function saveSongSetup(array $payload): array
+    {
+        \Repository::ensureSongTables();
+        $songId = $this->resolveSongId($payload);
+        $existing = $songId > 0 ? \Repository::findSongBySlugTitleOrId($songId) : null;
+        $title = trim((string)($payload['title'] ?? $payload['song_title'] ?? $existing['title'] ?? ''));
+        if ($title === '') {
+            throw new RuntimeError('MISSING_SONG_TITLE', 'title or song_title is required when creating song setup fields.', true, 422);
+        }
+        $setup = is_array($existing) ? $existing : [];
+        foreach ([
+            'slug',
+            'title',
+            'status',
+            'song_type',
+            'dramatic_function',
+            'summary',
+            'hook',
+            'style_notes',
+            'key_signature',
+            'tempo',
+            'meter',
+            'chord_notes',
+            'motif_notes',
+            'reprise_of_song_id',
+            'per_song_instructions',
+            'source_label',
+        ] as $field) {
+            if (array_key_exists($field, $payload)) {
+                $setup[$field] = $payload[$field];
+            }
+        }
+        $setup['song_id'] = $songId;
+        $setup['title'] = $title;
+        $savedSongId = \Repository::saveSong($setup, 'gpt-v2');
+        return [
+            'song_id' => $savedSongId,
+            'song_packet' => \Repository::buildSongPacket($savedSongId, 'thin', isset($payload['scene_id']) ? (int)$payload['scene_id'] : null),
+        ];
     }
 
     private function saveSongPlan(array $payload, array $context): array

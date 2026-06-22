@@ -22,6 +22,17 @@ final class PlannerService
         $moduleRepository = new ModuleRepository();
         $rules = $moduleRepository->activeIntentRules($gptKey);
         $selected = $this->selectIntent($userRequest, $rules, $conversationSummary, $knownSelectors);
+        if ($this->isSongSetupRequest($userRequest, $conversationSummary, $knownSelectors) && (!$selected || $selected['intent_key'] !== 'song.setup')) {
+            $selected = [
+                'intent_key' => 'song.setup',
+                'confidence' => 0.94,
+                'required_instruction_keys' => ['global.runtime.rules','policy.save_confirmation','workflow.song_routing','writing.song.core','format.song_output'],
+                'required_context_bundle_key' => 'song.writing.context',
+                'allowed_operation_keys' => ['song.lookup','song.packet.get','song.setup.save'],
+                'default_operation_key' => 'song.packet.get',
+                'priority' => 34,
+            ];
+        }
         $selectorText = trim($userRequest . "\n" . $conversationSummary);
         $selectors = $this->extractSelectors($selectorText, $knownSelectors);
         $isMetaToolQuestion = $this->isMetaToolQuestion($userRequest, $conversationSummary);
@@ -61,9 +72,11 @@ final class PlannerService
             } elseif ($selected['intent_key'] === 'exchange.dialogue.preview_recipes') {
                 $notes = 'Fetch the exchange workflow context, then use exchange.dialogue.current_scene to identify the next, current, or selected exchange. Use exchanges[].saved_exchange_recipes as the saved exchange recipe list and current_exchange_recipe as the current micro-recipe. If no saved exchange recipes exist, call exchange.recipe_templates.list or use exchange_recipe_templates from the packet for the actual exchange recipe database. Do not use recipe.list for exchange recipes. Generate previews in chat only; do not save.';
             } elseif ($selected['intent_key'] === 'brainstorming.session.manage') {
-                $notes = 'Fetch the brainstorming guidance. Use brainstorming.sessions.list or brainstorming.session.get only when continuing an existing session; use story.outline.get only if the user asks to brainstorm against story structure. Save only approved snapshots with brainstorming.session.save. Do not create cards, characters, canon, dialogue, songs, or scenes from this prompt.';
+                $notes = 'Fetch the brainstorming guidance. Use brainstorming.sessions.list or brainstorming.session.get only when continuing an existing session; omit include_versions so only the latest/current_version is returned unless the user explicitly asks for version history. Use story.outline.get only if the user asks to brainstorm against story structure. Save only approved snapshots with brainstorming.session.save. Do not create cards, characters, canon, dialogue, songs, or scenes from this prompt.';
             } elseif ($selected['intent_key'] === 'context.notes.manage') {
                 $notes = 'Fetch the continuity/context guidance and answer from operation_map. Use context.text_blob.save for approved living-bible notes, ramble captures, draft plans, motifs, callbacks, and development notes; no scene selector is required unless the user wants the note tied to one scene.';
+            } elseif ($selected['intent_key'] === 'song.setup') {
+                $notes = 'Fetch the song writing context, then use song.packet.get for readback or song.setup.save for explicitly approved song setup/metadata saves. Do not use story continuity tools for song setup fields.';
             } elseif (str_starts_with((string)$selected['intent_key'], 'story.')) {
                 $notes = $isMetaToolQuestion
                     ? 'Fetch the story planning context and explain which operation/context would be used. Do not require a scene selector for workflow, packet, instruction, or capability questions.'
@@ -143,6 +156,15 @@ final class PlannerService
                 }
                 if (preg_match('/\blocked\b/i', $contextText)) {
                     $score += 12;
+                }
+            }
+
+            if ($rule['intent_key'] === 'song.setup') {
+                if (preg_match('/\b(song|lyrics?)\b/i', $contextText) && preg_match('/\b(setup|metadata|song type|dramatic function|summary|hook|style|key signature|tempo|meter|chord notes?|motif notes?|per[- ]song instructions?)\b/i', $contextText)) {
+                    $score += 70;
+                }
+                if ($saveVerb && preg_match('/\b(song|lyrics?)\b/i', $contextText) && preg_match('/\b(setup|metadata|song type|dramatic function|summary|hook|style|key signature|tempo|meter|chord notes?|motif notes?|per[- ]song instructions?)\b/i', $contextText)) {
+                    $score += 90;
                 }
             }
 
@@ -383,6 +405,16 @@ final class PlannerService
         }
         usort($candidates, fn(array $a, array $b) => [$b['confidence'], -$b['priority']] <=> [$a['confidence'], -$a['priority']]);
         return $candidates[0];
+    }
+
+    private function isSongSetupRequest(string $userRequest, string $conversationSummary = '', array $knownSelectors = []): bool
+    {
+        $selectorText = json_encode($knownSelectors, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
+        $contextText = strtolower(trim($userRequest . "\n" . $conversationSummary . "\n" . $selectorText));
+        if (!preg_match('/\b(song|lyrics?)\b/i', $contextText)) {
+            return false;
+        }
+        return preg_match('/\b(setup fields?|song setup|metadata|song type|dramatic function|summary|hook|style notes?|key signature|tempo|meter|chord notes?|motif notes?|per[- ]song instructions?)\b/i', $contextText) === 1;
     }
 
     private function extractSelectors(string $userRequest, array $knownSelectors): array
