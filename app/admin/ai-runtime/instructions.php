@@ -238,6 +238,22 @@ $instructionAttachmentState = [];
 foreach ($instructions as $instruction) {
     $instructionAttachmentState[(string)$instruction['instruction_key']] = $repo->attachmentState($gptKey, (string)$instruction['instruction_key'], $attachmentTargets);
 }
+$latestInstructionRows = [];
+foreach ($instructions as $instruction) {
+    $instructionKey = (string)$instruction['instruction_key'];
+    $version = (int)$instruction['version'];
+    $instructionId = (int)$instruction['id'];
+    if (
+        !isset($latestInstructionRows[$instructionKey])
+        || $version > (int)$latestInstructionRows[$instructionKey]['version']
+        || ($version === (int)$latestInstructionRows[$instructionKey]['version'] && $instructionId > (int)$latestInstructionRows[$instructionKey]['id'])
+    ) {
+        $latestInstructionRows[$instructionKey] = [
+            'version' => $version,
+            'id' => $instructionId,
+        ];
+    }
+}
 $hasKey = Database::hasGptV2Key();
 $types = ['global','routing','task','style','format','tool_policy','safety','output'];
 ?>
@@ -248,6 +264,28 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI Runtime Instructions</title>
   <link rel="stylesheet" href="../../assets/css/app.css">
+  <style>
+    .section-tools {
+      display: flex;
+      align-items: center;
+      gap: .6rem;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      min-width: min(360px, 100%);
+    }
+    .section-tools .checkbox-row {
+      display: inline-flex;
+      align-items: center;
+      gap: .38rem;
+      width: auto;
+      margin: 0;
+      font-weight: 700;
+      color: #4d443c;
+    }
+    .instruction-fragment-row.is-hidden {
+      display: none !important;
+    }
+  </style>
 </head>
 <body>
 <div class="app-shell">
@@ -439,7 +477,13 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
             <h3>Instruction fragments</h3>
             <p class="muted">Search, edit, and check where each rule is attached.</p>
           </div>
-          <label class="compact-search">Search<input id="instruction-filter" type="search" placeholder="Filter by key, type, body, or attachment"></label>
+          <div class="section-tools">
+            <label class="compact-search">Search<input id="instruction-filter" type="search" placeholder="Filter by key, type, body, or attachment"></label>
+            <label class="checkbox-row">
+              <input id="instruction-latest-only" type="checkbox" value="1">
+              Show latest version only
+            </label>
+          </div>
         </div>
         <table>
           <thead>
@@ -458,11 +502,22 @@ $types = ['global','routing','task','style','format','tool_policy','safety','out
               <?php
                 $state = $instructionAttachmentState[(string)$instruction['instruction_key']] ?? ['selected_targets' => [], 'bundle_keys' => [], 'intent_keys' => []];
                 $targetLabels = [];
+                $instructionKey = (string)$instruction['instruction_key'];
+                $isLatestInstruction = (
+                    isset($latestInstructionRows[$instructionKey])
+                    && (int)$latestInstructionRows[$instructionKey]['version'] === (int)$instruction['version']
+                    && (int)$latestInstructionRows[$instructionKey]['id'] === (int)$instruction['id']
+                );
                 foreach ($state['selected_targets'] as $targetKey) {
                     $targetLabels[] = $attachmentTargets[$targetKey]['label'] ?? $targetKey;
                 }
               ?>
-              <tr data-instruction-row data-filter="<?= h(strtolower($instruction['instruction_key'] . ' ' . $instruction['instruction_type'] . ' ' . implode(' ', $targetLabels) . ' ' . $instruction['body'])) ?>">
+              <tr
+                class="instruction-fragment-row"
+                data-instruction-row
+                data-filter="<?= h(strtolower($instruction['instruction_key'] . ' ' . $instruction['instruction_type'] . ' ' . implode(' ', $targetLabels) . ' ' . $instruction['body'])) ?>"
+                data-latest-version="<?= $isLatestInstruction ? '1' : '0' ?>"
+              >
                 <td><?= h($instruction['instruction_key']) ?></td>
                 <td><?= h($instruction['instruction_type']) ?></td>
                 <td><?= (int)$instruction['priority'] ?></td>
@@ -527,7 +582,7 @@ const instructionTemplates = {
     type: 'format',
     priority: '42',
     tags: 'format, brainstorming, ramble',
-    body: 'Describe exactly how the GPT should organize the user\\'s ramble into a brainstorming snapshot. Include required sections, naming/tagging conventions, how to preserve raw thoughts, how to separate decisions from open questions, and what must stay sandboxed.'
+    body: 'Describe exactly how the GPT should organize the user\'s ramble into a brainstorming snapshot. Include required sections, naming/tagging conventions, how to preserve raw thoughts, how to separate decisions from open questions, and what must stay sandboxed.'
   },
   tool_policy: {
     key: 'policy.',
@@ -597,12 +652,25 @@ document.querySelectorAll('[data-attach-preset]').forEach((button) => {
   });
 });
 
-document.getElementById('instruction-filter')?.addEventListener('input', (event) => {
-  const query = String(event.target.value || '').trim().toLowerCase();
-  document.querySelectorAll('[data-instruction-row]').forEach((row) => {
-    row.hidden = query !== '' && !String(row.dataset.filter || '').includes(query);
-  });
-});
+const instructionFilterInput = document.getElementById('instruction-filter');
+const instructionLatestOnly = document.getElementById('instruction-latest-only');
+
+  const applyInstructionFilter = () => {
+    const query = String(instructionFilterInput?.value || '').trim().toLowerCase();
+    const showLatestOnly = Boolean(instructionLatestOnly?.checked);
+    document.querySelectorAll('[data-instruction-row]').forEach((row) => {
+      const rowText = String(row.dataset.filter || '').toLowerCase();
+      const isMatch = query === '' || rowText.includes(query);
+      const isLatest = row.dataset.latestVersion === '1';
+      const shouldShow = isMatch && (!showLatestOnly || isLatest);
+      row.classList.toggle('is-hidden', !shouldShow);
+      row.hidden = !shouldShow;
+    });
+  };
+
+instructionFilterInput?.addEventListener('input', () => applyInstructionFilter());
+instructionLatestOnly?.addEventListener('change', () => applyInstructionFilter());
+applyInstructionFilter();
 </script>
 </body>
 </html>
