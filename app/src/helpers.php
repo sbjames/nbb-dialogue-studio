@@ -172,8 +172,18 @@ function require_action_auth(): void
         ]);
         json_response(['ok' => false, 'error' => 'Missing Action token.'], 401);
     }
-    $hash = setting('action_token_hash');
-    if (!$hash || !password_verify($token, $hash)) {
+    $hashes = array_filter([
+        setting('action_token_hash'),
+        setting('action_token_previous_hash'),
+    ]);
+    $tokenMatches = false;
+    foreach ($hashes as $hash) {
+        if (password_verify($token, $hash)) {
+            $tokenMatches = true;
+            break;
+        }
+    }
+    if (!$tokenMatches) {
         action_request_log('auth_failed', [
             'status' => 401,
             'reason' => 'invalid_action_token',
