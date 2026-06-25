@@ -5,6 +5,7 @@ require_once __DIR__ . '/test_helpers.php';
 
 $builder = read_repo_file('app/sister-site/prompt-builder.php');
 $bootstrap = read_repo_file('app/sister-site/includes/bootstrap.php');
+$layout = read_repo_file('app/sister-site/includes/layout.php');
 $schema = read_repo_file('app/sql/schema.sql');
 $repo = read_repo_file('app/src/Repository.php');
 $js = read_repo_file('app/sister-site/assets/js/sister-site.js');
@@ -21,7 +22,8 @@ assert_contains($builder, 'scene_lookup', 'Prompt builder can request scene fact
 assert_contains($builder, 'recipe_detail', 'Prompt builder can request one recipe directly');
 assert_contains($builder, 'exchange_plan_recipes', 'Prompt builder can request exchange plan recipes directly');
 assert_contains($builder, 'data-objective-field', 'Prompt builder can hide instructions until a module is selected');
-assert_contains($builder, 'assets/js/sister-site.js', 'Prompt builder page loads sister-site JavaScript');
+assert_contains($layout, 'assets/js/sister-site.js', 'Prompt builder page receives sister-site JavaScript through the shared layout');
+assert_not_contains($builder, 'assets/js/sister-site.js', 'Prompt builder page does not duplicate the shared sister-site JavaScript include');
 assert_contains($builder, 'save_prompt_builder_preset', 'Prompt builder page can save presets');
 assert_contains($builder, 'update_prompt_builder_preset', 'Prompt builder page can update presets');
 assert_contains($builder, 'archive_prompt_builder_preset', 'Prompt builder page can archive presets');

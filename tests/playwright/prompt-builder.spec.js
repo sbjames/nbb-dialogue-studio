@@ -163,6 +163,7 @@ test('saves updates and archives prompt builder presets', async ({ page }) => {
   const blocks = page.locator('[data-prompt-block]');
 
   await blocks.first().locator('[data-block-module]').selectOption('scene_lookup');
+  await expect(page.locator('[data-preset-config-input]')).toHaveValue(/scene_lookup/);
   await page.locator('[data-preset-name-input]').fill(presetName);
   await page.locator('[data-preset-description-input]').fill('Playwright prompt builder coverage');
   await page.getByRole('button', { name: 'Save new' }).click();
@@ -171,7 +172,13 @@ test('saves updates and archives prompt builder presets', async ({ page }) => {
   await expect(page.locator('[data-preset-form-select]')).toContainText(presetName);
   await expect(page.locator('.prompt-builder-topbar [data-preset-load-select]')).toBeVisible();
   await expect(page.locator('.prompt-builder-sticky [data-preset-load-select]')).toHaveCount(0);
-  await page.locator('.prompt-builder-topbar [data-preset-load-select]').selectOption({ label: presetName });
+  const savedPresetValue = await page.locator('.prompt-builder-topbar [data-preset-load-select]').evaluate((select, name) => {
+    const option = Array.from(select.options).find((item) => item.textContent === name);
+    return option ? option.value : '';
+  }, presetName);
+  expect(savedPresetValue).not.toBe('');
+  await page.locator('.prompt-builder-topbar [data-preset-load-select]').selectOption(savedPresetValue);
+  await expect(page.locator('[data-preset-config-input]')).toHaveValue(/scene_lookup/);
   await expect(blocks.first().locator('[data-block-module]')).toHaveValue('scene_lookup');
 
   await page.locator('[data-preset-form-select]').selectOption({ label: presetName });

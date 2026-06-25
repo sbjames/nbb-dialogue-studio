@@ -1092,6 +1092,11 @@ function ai_assist_button(string $fieldKey, string $label, ?int $entityId = null
         <label>Ad hoc instruction<textarea rows="3" data-ai-assist-ad-hoc></textarea></label>
       </section>
       <section class="ai-assist-section">
+        <h3>Substitution strings</h3>
+        <p class="muted">Use these placeholders in the system, user, and output-contract templates.</p>
+        <div data-ai-assist-placeholders class="history-list compact-history"></div>
+      </section>
+      <section class="ai-assist-section">
         <h3>Context</h3>
         <div class="ai-assist-context-list" data-ai-assist-context data-testid="ai-assist-context"></div>
       </section>

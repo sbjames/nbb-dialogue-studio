@@ -200,6 +200,7 @@
       bootstrapCache: new Map(),
       providerId: '',
       modelRequestId: 0,
+      activeConfigIndex: 0,
       busy: false,
     };
 
@@ -336,6 +337,58 @@
                 <button type="button" class="btn" data-ai-batch-close>Cancel</button>
               </div>
             </section>
+            <section class="ai-assist-section wide ai-batch-builder">
+              <h3>Prompt builder</h3>
+              <label class="field">Configure field
+                <select data-ai-batch-config-field></select>
+              </label>
+              <div class="ai-batch-builder-grid">
+                <label class="field">Prompt
+                  <select data-ai-batch-prompt></select>
+                </label>
+                <label class="field">Version
+                  <select data-ai-batch-version></select>
+                </label>
+                <label class="field">Context preset
+                  <select data-ai-batch-preset></select>
+                </label>
+              </div>
+              <div class="field">
+                <span>Context variables</span>
+                <div class="ai-assist-checklist compact" data-ai-batch-context-variables></div>
+              </div>
+              <div class="field">
+                <span>Reusable instructions</span>
+                <div class="ai-assist-checklist compact" data-ai-batch-instructions></div>
+              </div>
+              <label class="field">Ad hoc instruction
+                <textarea rows="3" data-ai-batch-ad-hoc>Return replacement text for this field only.</textarea>
+              </label>
+              <div class="field">
+                <span>Substitution strings</span>
+                <div class="history-list compact-history" data-ai-batch-placeholders></div>
+              </div>
+              <div class="ai-batch-builder-grid">
+                <label class="field">System template<textarea rows="6" data-ai-batch-system-template></textarea></label>
+                <label class="field">User template<textarea rows="7" data-ai-batch-user-template></textarea></label>
+              </div>
+              <label class="field">Output contract<textarea rows="3" data-ai-batch-output-contract></textarea></label>
+              <label class="field">Change note<input data-ai-batch-change-note placeholder="What changed in this section-specific prompt version?"></label>
+              <div class="dialogue-actions">
+                <button type="button" class="btn" data-ai-batch-preview>Preview configured request</button>
+                <button type="button" class="btn" data-ai-batch-save-version>Save as new version</button>
+              </div>
+            </section>
+            <section class="ai-assist-section wide">
+              <h3>Compiled request</h3>
+              <p class="muted" data-ai-batch-budget></p>
+              <div class="ai-assist-context-list" data-ai-batch-context></div>
+              <pre data-ai-batch-compiled></pre>
+            </section>
+            <section class="ai-assist-section wide">
+              <h3>Recent runs</h3>
+              <div class="history-list compact-history" data-ai-batch-history></div>
+            </section>
             <section class="ai-assist-section wide">
               <h3>Results</h3>
               <div data-ai-batch-results></div>
@@ -348,6 +401,20 @@
       });
       existing.querySelector('[data-ai-batch-provider]')?.addEventListener('change', syncBatchModels);
       existing.querySelector('[data-ai-batch-generate]')?.addEventListener('click', generateBatch);
+      existing.querySelector('[data-ai-batch-config-field]')?.addEventListener('change', syncActiveConfigField);
+      existing.querySelector('[data-ai-batch-prompt]')?.addEventListener('change', syncBatchPrompt);
+      existing.querySelector('[data-ai-batch-version]')?.addEventListener('change', syncBatchVersionFromSelect);
+      existing.querySelector('[data-ai-batch-preset]')?.addEventListener('change', syncBatchPreset);
+      existing.querySelector('[data-ai-batch-context-variables]')?.addEventListener('change', () => {
+        const field = activeConfigField();
+        if (!field?.batchConfig) return;
+        persistActiveConfigControls();
+        bootstrapFor(field)
+          .then((bootstrap) => renderBatchPlaceholders(field, bootstrap, field.batchConfig))
+          .catch((err) => setBatchStatus(err.message, 'danger'));
+      });
+      existing.querySelector('[data-ai-batch-preview]')?.addEventListener('click', previewBatchPrompt);
+      existing.querySelector('[data-ai-batch-save-version]')?.addEventListener('click', saveBatchPromptVersion);
       document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !existing.hidden) closeBatch();
       });
@@ -357,9 +424,9 @@
     function populateSelect(select, rows, labelFn, valueFn, defaultValue) {
       if (!select) return;
       select.innerHTML = '';
-      rows.forEach((row) => {
+      rows.forEach((row, index) => {
         const option = document.createElement('option');
-        option.value = String(valueFn(row));
+        option.value = String(valueFn(row, index));
         option.textContent = labelFn(row);
         if (String(option.value) === String(defaultValue || '')) option.selected = true;
         select.append(option);
@@ -418,9 +485,9 @@
       });
     }
 
-    function renderBatchResult(field, text, statusText, kind) {
+    function ensureBatchResultCard(field) {
       const list = modalQuery('[data-ai-batch-results]');
-      if (!list) return;
+      if (!list) return null;
       let item = list.querySelector(`[data-ai-batch-result="${CSS.escape(field.batchId)}"]`);
       if (!item) {
         item = document.createElement('article');
@@ -431,16 +498,28 @@
         const status = document.createElement('p');
         status.className = 'muted';
         status.setAttribute('data-ai-batch-result-status', '');
-        const pre = document.createElement('pre');
-        pre.setAttribute('data-ai-batch-result-text', '');
-        item.append(title, status, pre);
+        const body = document.createElement('div');
+        body.setAttribute('data-ai-batch-result-body', '');
+        item.append(title, status, body);
         list.append(item);
       }
-      item.classList.toggle('danger', kind === 'danger');
+      return item;
+    }
+
+    function renderBatchError(field, message) {
+      const item = ensureBatchResultCard(field);
+      if (!item) return;
+      item.classList.add('danger');
       const status = item.querySelector('[data-ai-batch-result-status]');
-      const pre = item.querySelector('[data-ai-batch-result-text]');
-      if (status) status.textContent = statusText || '';
-      if (pre) pre.textContent = text || '';
+      const body = item.querySelector('[data-ai-batch-result-body]');
+      if (status) status.textContent = message || '';
+      if (body) {
+        body.innerHTML = '';
+        const pre = document.createElement('pre');
+        pre.setAttribute('data-ai-batch-result-text', '');
+        pre.textContent = '';
+        body.append(pre);
+      }
     }
 
     function defaultPrompt(bootstrap) {
@@ -456,12 +535,262 @@
       return (bootstrap.context_presets || []).find((preset) => preset.preset_key === bootstrap.field.default_context_preset) || (bootstrap.context_presets || [])[0] || null;
     }
 
-    function payloadFor(field, bootstrap) {
+    function contextLabel(key) {
+      return String(key || '').replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+    }
+
+    function versionsForPrompt(bootstrap, promptId) {
+      return bootstrap.prompt_versions?.[promptId] || bootstrap.prompt_versions?.[String(promptId)] || [];
+    }
+
+    function promptById(bootstrap, promptId) {
+      return (bootstrap.prompts || []).find((prompt) => Number(prompt.id) === Number(promptId)) || null;
+    }
+
+    function versionById(bootstrap, promptId, versionId) {
+      return versionsForPrompt(bootstrap, promptId).find((version) => Number(version.id) === Number(versionId)) || null;
+    }
+
+    function presetById(bootstrap, presetId) {
+      return (bootstrap.context_presets || []).find((preset) => Number(preset.id) === Number(presetId)) || null;
+    }
+
+    function providerById(bootstrap, providerId) {
+      return (bootstrap.providers || []).find((provider) => Number(provider.id) === Number(providerId)) || null;
+    }
+
+    function activeConfigField() {
+      return state.fields[state.activeConfigIndex] || state.fields[0] || null;
+    }
+
+    function renderBatchPlaceholders(field, bootstrap, configData) {
+      const list = modalQuery('[data-ai-batch-placeholders]');
+      if (!list) return;
+      window.NBB_AI_ASSIST_UI?.renderTemplatePlaceholderList(list, bootstrap.field.allowed_context_keys || [], configData.contextKeys || []);
+    }
+
+    function renderBatchHistory(bootstrap) {
+      const list = modalQuery('[data-ai-batch-history]');
+      if (!list) return;
+      list.innerHTML = '';
+      (bootstrap.recent_runs || []).forEach((run) => {
+        const item = document.createElement('article');
+        item.className = 'history-item';
+        item.textContent = `${run.created_at} · ${run.prompt_name} v${run.version_number} · ${run.status}${run.accepted_action ? ` · ${run.accepted_action}` : ''}`;
+        list.append(item);
+      });
+      if (!list.childElementCount) {
+        const empty = document.createElement('p');
+        empty.className = 'muted';
+        empty.textContent = 'No recent runs for this field yet.';
+        list.append(empty);
+      }
+    }
+
+    function mergeRecentRun(field, bootstrap, run) {
+      const prompt = promptById(bootstrap, field.batchConfig?.promptId);
+      const version = versionById(bootstrap, field.batchConfig?.promptId, field.batchConfig?.versionId);
+      const provider = providerById(bootstrap, state.providerId);
+      const record = {
+        id: Number(run.id),
+        created_at: run.created_at || 'Just now',
+        prompt_name: prompt?.name || field.label,
+        version_number: version?.version_number || '?',
+        provider_name: provider?.name || '',
+        status: run.status || 'succeeded',
+        accepted_action: run.accepted_action || null,
+      };
+      const existing = (bootstrap.recent_runs || []).filter((item) => Number(item.id) !== Number(record.id));
+      bootstrap.recent_runs = [record, ...existing].slice(0, 8);
+    }
+
+    async function ensureFieldConfig(field) {
+      const bootstrap = await bootstrapFor(field);
+      if (field.batchConfig) return field.batchConfig;
       const prompt = defaultPrompt(bootstrap);
       const version = defaultVersion(bootstrap, prompt);
       const preset = defaultPreset(bootstrap);
       if (!prompt || !version || !preset) throw new Error(`${field.label} is missing a prompt, version, or context preset.`);
-      const contextKeys = Array.from(new Set(['field_value', ...(preset.items || []).map((item) => item.variable_key)]));
+      field.batchConfig = {
+        promptId: Number(prompt.id),
+        versionId: Number(version.id),
+        presetId: Number(preset.id),
+        contextKeys: Array.from(new Set(['field_value', ...(preset.items || []).map((item) => item.variable_key)])),
+        instructionBlockIds: [],
+        adHocInstruction: 'Return replacement text for this field only.',
+        systemTemplate: version.system_template || '',
+        userTemplate: version.user_template || '',
+        outputContract: version.output_contract || '',
+        changeNote: '',
+      };
+      return field.batchConfig;
+    }
+
+    function persistActiveConfigControls() {
+      const field = activeConfigField();
+      if (!field?.batchConfig) return;
+      const configData = field.batchConfig;
+      configData.promptId = Number(modalQuery('[data-ai-batch-prompt]')?.value || configData.promptId || 0);
+      configData.versionId = Number(modalQuery('[data-ai-batch-version]')?.value || configData.versionId || 0);
+      configData.presetId = Number(modalQuery('[data-ai-batch-preset]')?.value || configData.presetId || 0);
+      configData.contextKeys = Array.from(modal.querySelectorAll('[data-ai-batch-context-variable]:checked, [data-ai-batch-context-variable]:disabled')).map((input) => input.value);
+      configData.instructionBlockIds = Array.from(modal.querySelectorAll('[data-ai-batch-instruction]:checked')).map((input) => Number(input.value));
+      configData.adHocInstruction = modalQuery('[data-ai-batch-ad-hoc]')?.value || '';
+      configData.systemTemplate = modalQuery('[data-ai-batch-system-template]')?.value || '';
+      configData.userTemplate = modalQuery('[data-ai-batch-user-template]')?.value || '';
+      configData.outputContract = modalQuery('[data-ai-batch-output-contract]')?.value || '';
+      configData.changeNote = modalQuery('[data-ai-batch-change-note]')?.value || '';
+    }
+
+    function renderContextVariables(field, bootstrap, configData) {
+      const list = modalQuery('[data-ai-batch-context-variables]');
+      if (!list) return;
+      list.innerHTML = '';
+      const selected = new Set(configData.contextKeys || []);
+      (bootstrap.field.allowed_context_keys || []).forEach((key) => {
+        const label = document.createElement('label');
+        label.className = 'checkbox';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = key;
+        input.checked = selected.has(key);
+        input.disabled = key === 'field_value';
+        input.setAttribute('data-ai-batch-context-variable', '');
+        const span = document.createElement('span');
+        span.textContent = contextLabel(key);
+        label.append(input, span);
+        list.append(label);
+      });
+    }
+
+    function renderInstructionBlocks(bootstrap, configData) {
+      const list = modalQuery('[data-ai-batch-instructions]');
+      if (!list) return;
+      list.innerHTML = '';
+      const selected = new Set((configData.instructionBlockIds || []).map(Number));
+      (bootstrap.instruction_blocks || []).forEach((block) => {
+        const label = document.createElement('label');
+        label.className = 'checkbox';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = String(block.id);
+        input.checked = selected.has(Number(block.id));
+        input.setAttribute('data-ai-batch-instruction', '');
+        const span = document.createElement('span');
+        span.textContent = block.name;
+        label.append(input, span);
+        list.append(label);
+      });
+    }
+
+    async function renderBatchPromptBuilder() {
+      const field = activeConfigField();
+      if (!field) return;
+      const bootstrap = await bootstrapFor(field);
+      const configData = await ensureFieldConfig(field);
+      const prompt = promptById(bootstrap, configData.promptId) || defaultPrompt(bootstrap);
+      if (prompt && Number(prompt.id) !== Number(configData.promptId)) configData.promptId = Number(prompt.id);
+      const versions = prompt ? versionsForPrompt(bootstrap, prompt.id) : [];
+      let version = versionById(bootstrap, configData.promptId, configData.versionId) || defaultVersion(bootstrap, prompt) || versions[0];
+      if (version && Number(version.id) !== Number(configData.versionId)) {
+        configData.versionId = Number(version.id);
+        configData.systemTemplate = version.system_template || '';
+        configData.userTemplate = version.user_template || '';
+        configData.outputContract = version.output_contract || '';
+      }
+      const preset = presetById(bootstrap, configData.presetId) || defaultPreset(bootstrap);
+      if (preset && Number(preset.id) !== Number(configData.presetId)) configData.presetId = Number(preset.id);
+
+      populateSelect(modalQuery('[data-ai-batch-config-field]'), state.fields, (row) => `${row.label} (${row.fieldKey})`, (_row, index) => index, state.activeConfigIndex);
+      populateSelect(modalQuery('[data-ai-batch-prompt]'), bootstrap.prompts || [], (row) => row.name, (row) => row.id, configData.promptId);
+      populateSelect(modalQuery('[data-ai-batch-version]'), versions, (row) => `v${row.version_number} · ${row.status}`, (row) => row.id, configData.versionId);
+      populateSelect(modalQuery('[data-ai-batch-preset]'), bootstrap.context_presets || [], (row) => row.name, (row) => row.id, configData.presetId);
+      renderContextVariables(field, bootstrap, configData);
+      renderInstructionBlocks(bootstrap, configData);
+      renderBatchPlaceholders(field, bootstrap, configData);
+      renderBatchHistory(bootstrap);
+      modalQuery('[data-ai-batch-ad-hoc]').value = configData.adHocInstruction || '';
+      modalQuery('[data-ai-batch-system-template]').value = configData.systemTemplate || '';
+      modalQuery('[data-ai-batch-user-template]').value = configData.userTemplate || '';
+      modalQuery('[data-ai-batch-output-contract]').value = configData.outputContract || '';
+      modalQuery('[data-ai-batch-change-note]').value = configData.changeNote || '';
+      modalQuery('[data-ai-batch-budget]').textContent = '';
+      modalQuery('[data-ai-batch-context]').innerHTML = '';
+      modalQuery('[data-ai-batch-compiled]').textContent = '';
+    }
+
+    async function syncActiveConfigField() {
+      persistActiveConfigControls();
+      state.activeConfigIndex = Number(modalQuery('[data-ai-batch-config-field]')?.value || 0);
+      try {
+        await renderBatchPromptBuilder();
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
+    }
+
+    async function syncBatchPrompt() {
+      try {
+        const field = activeConfigField();
+        if (!field) return;
+        const bootstrap = await bootstrapFor(field);
+        const configData = await ensureFieldConfig(field);
+        configData.promptId = Number(modalQuery('[data-ai-batch-prompt]')?.value || 0);
+        const prompt = promptById(bootstrap, configData.promptId);
+        const version = defaultVersion(bootstrap, prompt);
+        if (version) {
+          configData.versionId = Number(version.id);
+          configData.systemTemplate = version.system_template || '';
+          configData.userTemplate = version.user_template || '';
+          configData.outputContract = version.output_contract || '';
+        }
+        await renderBatchPromptBuilder();
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
+    }
+
+    async function syncBatchVersionFromSelect() {
+      try {
+        const field = activeConfigField();
+        if (!field) return;
+        const bootstrap = await bootstrapFor(field);
+        const configData = await ensureFieldConfig(field);
+        configData.versionId = Number(modalQuery('[data-ai-batch-version]')?.value || 0);
+        const version = versionById(bootstrap, configData.promptId, configData.versionId);
+        if (version) {
+          configData.systemTemplate = version.system_template || '';
+          configData.userTemplate = version.user_template || '';
+          configData.outputContract = version.output_contract || '';
+        }
+        await renderBatchPromptBuilder();
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
+    }
+
+    async function syncBatchPreset() {
+      try {
+        const field = activeConfigField();
+        if (!field) return;
+        const bootstrap = await bootstrapFor(field);
+        const configData = await ensureFieldConfig(field);
+        configData.presetId = Number(modalQuery('[data-ai-batch-preset]')?.value || 0);
+        const preset = presetById(bootstrap, configData.presetId);
+        configData.contextKeys = Array.from(new Set(['field_value', ...((preset?.items || []).map((item) => item.variable_key))]));
+        await renderBatchPromptBuilder();
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
+    }
+
+    function payloadFor(field, bootstrap) {
+      const configData = field.batchConfig;
+      const prompt = promptById(bootstrap, configData.promptId);
+      const version = versionById(bootstrap, configData.promptId, configData.versionId);
+      const preset = presetById(bootstrap, configData.presetId);
+      if (!prompt || !version || !preset) throw new Error(`${field.label} is missing a prompt, version, or context preset.`);
+      const contextKeys = Array.from(new Set(['field_value', ...(configData.contextKeys || [])]));
       return {
         field_key: field.fieldKey,
         entity_id: field.entityId || null,
@@ -475,33 +804,84 @@
         context_variable_keys: contextKeys,
         output_mode: prompt.output_mode || 'replacement_text',
         goal: modalQuery('[data-ai-batch-goal]')?.value || '',
-        ad_hoc_instruction: 'Return replacement text for this field only.',
-        instruction_block_ids: [],
+        ad_hoc_instruction: configData.adHocInstruction || '',
+        instruction_block_ids: configData.instructionBlockIds || [],
         draft_prompt: {
-          system_template: version.system_template || '',
-          user_template: version.user_template || '',
-          output_contract: version.output_contract || '',
+          system_template: configData.systemTemplate || '',
+          user_template: configData.userTemplate || '',
+          output_contract: configData.outputContract || '',
         },
       };
     }
 
-    function resultFromRun(run) {
-      if (run.status === 'failed') {
-        throw new Error(`${run.error_code}: ${run.error_message}`);
+    function renderCompiled(compiled) {
+      const context = modalQuery('[data-ai-batch-context]');
+      if (context) {
+        context.innerHTML = '';
+        (compiled.context_values || []).forEach((value) => {
+          const item = document.createElement('div');
+          item.className = `ai-assist-context-item ${value.status}`;
+          const title = document.createElement('strong');
+          title.textContent = `${value.label} · ${value.status}${value.required ? ' · required' : ''}`;
+          const pre = document.createElement('pre');
+          pre.textContent = value.text || value.reason || '';
+          item.append(title, pre);
+          context.append(item);
+        });
       }
-      const result = (run.results || [])[0];
-      if (!result || !String(result.result_text || '').trim()) {
-        throw new Error('Provider returned no usable text.');
+      modalQuery('[data-ai-batch-budget]').textContent = `${compiled.character_count} chars · approx ${compiled.approx_tokens} tokens${compiled.warnings?.length ? ` · ${compiled.warnings.join(' ')}` : ''}`;
+      modalQuery('[data-ai-batch-compiled]').textContent = JSON.stringify(compiled.messages || [], null, 2);
+    }
+
+    async function previewBatchPrompt() {
+      try {
+        const field = activeConfigField();
+        if (!field) return;
+        persistActiveConfigControls();
+        setBatchStatus(`Compiling ${field.label} request...`, '');
+        const bootstrap = await bootstrapFor(field);
+        await ensureFieldConfig(field);
+        const compiled = await api(config.endpoints.compile, payloadFor(field, bootstrap));
+        renderCompiled(compiled);
+        setBatchStatus(compiled.can_generate ? `${field.label} request preview ready.` : `${field.label} has blocking missing context.`, compiled.can_generate ? 'success' : 'danger');
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
       }
-      return {
-        runId: Number(run.id),
-        resultIndex: Number(result.result_index || 0),
-        text: String(result.result_text || '').trim(),
-      };
+    }
+
+    async function saveBatchPromptVersion() {
+      try {
+        const field = activeConfigField();
+        if (!field) return;
+        persistActiveConfigControls();
+        const bootstrap = await bootstrapFor(field);
+        const configData = await ensureFieldConfig(field);
+        const data = await api(config.endpoints.savePromptVersion, {
+          prompt_id: Number(configData.promptId),
+          expected_current_version_id: Number(configData.versionId),
+          system_template: configData.systemTemplate || '',
+          user_template: configData.userTemplate || '',
+          output_contract: configData.outputContract || '',
+          change_note: configData.changeNote || '',
+        });
+        bootstrap.prompt_versions[configData.promptId] = data.versions;
+        const prompt = promptById(bootstrap, configData.promptId);
+        if (prompt) prompt.current_version_id = data.version.id;
+        configData.versionId = Number(data.version.id);
+        configData.systemTemplate = data.version.system_template || '';
+        configData.userTemplate = data.version.user_template || '';
+        configData.outputContract = data.version.output_contract || '';
+        configData.changeNote = '';
+        await renderBatchPromptBuilder();
+        setBatchStatus(`Saved ${field.label} prompt version v${data.version.version_number}.`, 'success');
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
     }
 
     async function generateOne(field) {
       const bootstrap = await bootstrapFor(field);
+      await ensureFieldConfig(field);
       const provider = (bootstrap.providers || []).find((item) => Number(item.id) === Number(state.providerId));
       if (!provider) throw new Error('Selected provider is not available.');
       const payload = payloadFor(field, bootstrap);
@@ -516,16 +896,106 @@
           });
           providerResponse = await response.json();
         } catch (err) {
-          const failed = await api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, error: `LM Studio unavailable or CORS blocked: ${err.message}` });
-          return resultFromRun(failed);
+          return api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, error: `LM Studio unavailable or CORS blocked: ${err.message}` });
         }
-        return resultFromRun(await api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse }));
+        return api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse });
       }
-      return resultFromRun(await api(config.endpoints.generate, payload));
+      return api(config.endpoints.generate, payload);
+    }
+
+    async function applyBatchDecision(field, run, result, action) {
+      const resultIndex = Number(result.result_index || 0);
+      const text = String(result.result_text || '').trim();
+      if (action !== 'copy' && action !== 'rejected' && field.snapshotHash !== hashText(field.target.value || '')) {
+        const proceed = window.confirm('The field changed since this batch result was generated. Apply it to the current field value anyway?');
+        if (!proceed) return;
+      }
+      if (action === 'replace') setFieldValue(field.target, text);
+      if (action === 'append') setFieldValue(field.target, `${field.target.value || ''}${field.target.value ? '\n' : ''}${text}`);
+      if (action === 'prepend') setFieldValue(field.target, `${text}${field.target.value ? '\n' : ''}${field.target.value || ''}`);
+      if (action === 'copy') {
+        try { await copyText(text); } catch (_err) {}
+      }
+      await api(config.endpoints.recordDecision, { run_id: Number(run.id), action_taken: action, selected_result_index: resultIndex });
+      run.accepted_action = action;
+      run.selected_result_index = resultIndex;
+      const bootstrap = await bootstrapFor(field);
+      mergeRecentRun(field, bootstrap, run);
+      if (field === activeConfigField()) renderBatchHistory(bootstrap);
+      if (action !== 'copy' && action !== 'rejected') {
+        field.snapshot = field.target.value || '';
+        field.snapshotHash = hashText(field.snapshot);
+        showToast('Applied to field. Save the form to persist.');
+      }
+      setBatchStatus(
+        action === 'rejected'
+          ? `${field.label} result rejected.`
+          : action === 'copy'
+            ? `${field.label} result copied.`
+            : `${field.label} updated. Save the surrounding form to persist.`,
+        'success'
+      );
+      renderBatchRun(field, run);
+    }
+
+    function renderBatchRun(field, run) {
+      const item = ensureBatchResultCard(field);
+      if (!item) return;
+      item.classList.toggle('danger', run.status === 'failed');
+      const status = item.querySelector('[data-ai-batch-result-status]');
+      const body = item.querySelector('[data-ai-batch-result-body]');
+      if (!status || !body) return;
+      if (run.status === 'failed') {
+        status.textContent = `${run.error_code}: ${run.error_message}`;
+        body.innerHTML = '';
+        return;
+      }
+      const acceptedIndex = run.accepted_action ? Number(run.selected_result_index || 0) : null;
+      status.textContent = run.accepted_action
+        ? `Last decision: ${run.accepted_action}${acceptedIndex !== null ? ` · option ${acceptedIndex + 1}` : ''}.`
+        : `${(run.results || []).length} option${(run.results || []).length === 1 ? '' : 's'} ready. Apply, copy, or reject each result.`;
+      body.innerHTML = '';
+      (run.results || []).forEach((result) => {
+        const option = document.createElement('section');
+        if (body.childElementCount > 0) option.style.borderTop = '1px solid rgba(0,0,0,.08)';
+        if (body.childElementCount > 0) option.style.paddingTop = '.75rem';
+        option.style.marginTop = body.childElementCount > 0 ? '.75rem' : '0';
+        const comparison = document.createElement('div');
+        comparison.className = 'ai-assist-comparison';
+        const before = document.createElement('div');
+        const beforeTitle = document.createElement('strong');
+        beforeTitle.textContent = 'Current';
+        const beforePre = document.createElement('pre');
+        beforePre.textContent = String(run.current_value_snapshot || field.snapshot || '');
+        before.append(beforeTitle, beforePre);
+        const after = document.createElement('div');
+        const afterTitle = document.createElement('strong');
+        afterTitle.textContent = (run.results || []).length > 1 ? `Option ${Number(result.result_index || 0) + 1}` : 'Result';
+        const afterPre = document.createElement('pre');
+        afterPre.setAttribute('data-ai-batch-result-text', '');
+        afterPre.textContent = String(result.result_text || '');
+        after.append(afterTitle, afterPre);
+        comparison.append(before, after);
+        const actions = document.createElement('div');
+        actions.className = 'dialogue-actions';
+        ['replace', 'append', 'prepend', 'copy', 'rejected'].forEach((action) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = action === 'replace' ? 'btn primary' : 'btn';
+          button.textContent = action === 'rejected' ? 'Reject' : action[0].toUpperCase() + action.slice(1);
+          button.addEventListener('click', () => {
+            applyBatchDecision(field, run, result, action).catch((err) => setBatchStatus(err.message, 'danger'));
+          });
+          actions.append(button);
+        });
+        option.append(comparison, actions);
+        body.append(option);
+      });
     }
 
     async function generateBatch() {
       if (state.busy) return;
+      persistActiveConfigControls();
       const selectedIndexes = Array.from(modal.querySelectorAll('[data-ai-batch-field]:checked')).map((input) => Number(input.value));
       const selectedFields = selectedIndexes.map((index) => state.fields[index]).filter(Boolean);
       if (!selectedFields.length) {
@@ -538,20 +1008,32 @@
       setBatchStatus(`Generating ${selectedFields.length} fields...`, '');
       try {
         for (const field of selectedFields) {
-          renderBatchResult(field, '', 'Generating...', '');
+          const item = ensureBatchResultCard(field);
+          const status = item?.querySelector('[data-ai-batch-result-status]');
+          const body = item?.querySelector('[data-ai-batch-result-body]');
+          if (item) item.classList.remove('danger');
+          if (status) status.textContent = 'Generating...';
+          if (body) body.innerHTML = '';
           try {
             if (field.snapshotHash !== hashText(field.target.value || '')) {
               throw new Error('Field changed after this batch opened. Close and reopen the batch.');
             }
-            const result = await generateOne(field);
-            setFieldValue(field.target, result.text);
-            await api(config.endpoints.recordDecision, { run_id: result.runId, action_taken: 'replace', selected_result_index: result.resultIndex });
-            renderBatchResult(field, result.text, 'Applied to field. Save the surrounding form to persist.', 'success');
+            const run = await generateOne(field);
+            if (run.status === 'failed') {
+              throw new Error(`${run.error_code}: ${run.error_message}`);
+            }
+            if (!(run.results || []).length) {
+              throw new Error('Provider returned no usable text.');
+            }
+            const bootstrap = await bootstrapFor(field);
+            mergeRecentRun(field, bootstrap, run);
+            if (field === activeConfigField()) renderBatchHistory(bootstrap);
+            renderBatchRun(field, run);
           } catch (err) {
-            renderBatchResult(field, '', err.message, 'danger');
+            renderBatchError(field, err.message);
           }
         }
-        setBatchStatus('Batch complete. Review the fields, then save the form to persist.', 'success');
+        setBatchStatus('Batch complete. Review the generated results, apply or reject each field, then save the form to persist.', 'success');
       } finally {
         state.busy = false;
         if (button) button.disabled = false;
@@ -562,9 +1044,13 @@
       state.container = container;
       state.fields = fieldRows(container).map((field, index) => ({ ...field, batchId: `field-${index}` }));
       if (state.fields.length < 2) return;
+      state.activeConfigIndex = 0;
       modalQuery('[data-ai-batch-title]').textContent = containerTitle(container);
       modalQuery('[data-ai-batch-results]').innerHTML = '';
       modalQuery('[data-ai-batch-goal]').value = '';
+      modalQuery('[data-ai-batch-budget]').textContent = '';
+      modalQuery('[data-ai-batch-context]').innerHTML = '';
+      modalQuery('[data-ai-batch-compiled]').textContent = '';
       renderFieldChecklist(state.fields);
       setBatchStatus('Loading providers...', '');
       modal.hidden = false;
@@ -584,6 +1070,8 @@
         });
         state.providerId = providerSelect?.value || '';
         syncBatchModels();
+        await ensureFieldConfig(state.fields[0]);
+        await renderBatchPromptBuilder();
         setBatchStatus(`${state.fields.length} fields ready.`, 'success');
         modalQuery('[data-ai-batch-goal]')?.focus();
       } catch (err) {
@@ -1590,8 +2078,10 @@
     modeSelect?.addEventListener('change', refreshPrompt);
     presetLoadSelects.forEach((select) => {
       select.addEventListener('change', () => syncPresetFields(select.value));
+      select.addEventListener('input', () => syncPresetFields(select.value));
     });
     presetFormSelect?.addEventListener('change', () => syncPresetFields(presetFormSelect.value));
+    presetFormSelect?.addEventListener('input', () => syncPresetFields(presetFormSelect.value));
 
     promptBuilder.querySelectorAll('[data-copy-generated-prompt]').forEach((button) => {
       button.addEventListener('click', async () => {
@@ -1629,6 +2119,11 @@
       }
     });
 
-    applyConfig({ scene_id: selectedSceneId(), mode: selectedMode(), blocks: defaultBlocks() });
+    const initialPresetId = (presetLoadSelects.find((select) => select.value)?.value || presetFormSelect?.value || '').trim();
+    if (initialPresetId) {
+      syncPresetFields(initialPresetId);
+    } else {
+      applyConfig({ scene_id: selectedSceneId(), mode: selectedMode(), blocks: defaultBlocks() });
+    }
   }
 })();

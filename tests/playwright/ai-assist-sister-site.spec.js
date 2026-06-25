@@ -105,6 +105,15 @@ test.describe('AI Assist sister site', () => {
     await expect(page.locator('[data-ai-batch-modal]')).toBeVisible();
     await expect(page.locator('[data-ai-batch-title]')).toContainText('Pressure engine');
     await expect(page.locator('[data-ai-batch-field]')).toHaveCount(5);
+    await expect(page.locator('[data-ai-batch-config-field]')).toContainText('Summary (scene.summary)');
+    await expect(page.locator('[data-ai-batch-prompt]')).not.toHaveValue('');
+    await expect(page.locator('[data-ai-batch-version]')).not.toHaveValue('');
+    await expect(page.locator('[data-ai-batch-context-variables]')).toContainText('Field Value');
+    await expect(page.locator('[data-ai-batch-placeholders]')).toContainText('{{field_value}}');
+    await page.locator('[data-ai-batch-ad-hoc]').fill('Use the section-specific prompt builder controls.');
+    await page.locator('[data-ai-batch-preview]').click();
+    await expect(page.locator('[data-ai-batch-compiled]')).toContainText('Use the section-specific prompt builder controls.');
+    await expect(page.locator('[data-ai-batch-compiled]')).toContainText(resultText);
     await page.locator('[data-ai-batch-field]').nth(2).uncheck();
     await page.locator('[data-ai-batch-field]').nth(3).uncheck();
     await page.locator('[data-ai-batch-field]').nth(4).uncheck();
@@ -113,15 +122,18 @@ test.describe('AI Assist sister site', () => {
     await page.locator('[data-ai-batch-generate]').click();
     await expect(page.locator('[data-ai-batch-status]')).toContainText('Batch complete', { timeout: 30000 });
     await expect(page.locator('[data-ai-batch-result]')).toHaveCount(2);
+    await expect(page.locator('[data-ai-batch-history]')).toContainText('Scene Summary - Dramatic Spine');
+    const batchResultCards = page.locator('[data-ai-batch-result]');
+    await batchResultCards.nth(0).getByRole('button', { name: 'Replace' }).first().click();
+    await batchResultCards.nth(1).getByRole('button', { name: 'Replace' }).first().click();
     const batchSummary = await page.locator('textarea[name="summary"]').inputValue();
     const batchPressure = await page.locator('textarea[name="pressure"]').inputValue();
     expect(batchSummary).toContain('[AI Assist scene.summary]');
     expect(batchPressure).toContain('[AI Assist scene.pressure]');
     expect(sceneFields(sceneId).summary).toBe(resultText);
 
-    const runs = latestSceneBatchRuns(sceneId);
-    expect(runs.slice(0, 2).map((run) => run.accepted_action)).toEqual(['replace', 'replace']);
-    expect(runs.slice(0, 2).map((run) => Number(run.selected_result_index))).toEqual([0, 0]);
+    await expect.poll(() => latestSceneBatchRuns(sceneId).slice(0, 2).map((run) => run.accepted_action)).toEqual(['replace', 'replace']);
+    await expect.poll(() => latestSceneBatchRuns(sceneId).slice(0, 2).map((run) => Number(run.selected_result_index))).toEqual([0, 0]);
 
     await page.locator('[data-ai-batch-close]').first().click();
     await page.getByRole('button', { name: 'Save scene' }).click();

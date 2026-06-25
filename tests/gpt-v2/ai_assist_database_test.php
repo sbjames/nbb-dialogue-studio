@@ -113,6 +113,13 @@ foreach (array_keys($fields) as $fieldKey) {
     ai_assist_assert_same(1, $defaultCount, 'exactly one default prompt link for ' . $fieldKey);
 }
 
+$genericDefaultCount = ai_assist_scalar(
+    'SELECT COUNT(*) FROM ai_assist_prompt_field_links pfl
+     JOIN ai_assist_prompts p ON p.id = pfl.prompt_id
+     WHERE pfl.is_default = 1 AND p.prompt_key = "universal_rewrite"'
+);
+ai_assist_assert_same(0, $genericDefaultCount, 'creative defaults do not point at the generic universal rewrite prompt');
+
 $badDefaultRows = ai_assist_scalar(
     'SELECT COUNT(*) FROM ai_assist_prompts p
      LEFT JOIN ai_assist_prompt_versions v ON v.id = p.current_version_id

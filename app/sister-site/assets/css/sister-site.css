@@ -3415,7 +3415,7 @@
   }
 
   .ai-assist-batch-dialog {
-    width: min(58rem, 100%);
+    width: min(74rem, 100%);
   }
 
   .ai-assist-header {
@@ -3526,6 +3526,15 @@
     overflow-wrap: anywhere;
   }
 
+  .ai-batch-builder {
+    align-content: start;
+  }
+
+  .ai-batch-builder-grid {
+    display: grid;
+    gap: var(--space-3);
+  }
+
   .compact-history .history-item {
     border-radius: var(--radius-md);
     padding: var(--space-3);
@@ -3548,7 +3557,8 @@
     }
 
     .ai-assist-checklist,
-    .ai-assist-comparison {
+    .ai-assist-comparison,
+    .ai-batch-builder-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }

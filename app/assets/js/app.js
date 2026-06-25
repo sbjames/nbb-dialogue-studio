@@ -6,6 +6,84 @@
     toast.classList.add('visible');
     setTimeout(() => toast.classList.remove('visible'), 1600);
   }
+  function humanizeAiAssistKey(key) {
+    return String(key || '').replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+  const aiAssistBasePlaceholders = [
+    { key: 'field_value', label: 'Current field value', description: 'The current unsaved text in the field.', selected: true },
+    { key: 'field_label', label: 'Field label', description: 'The human-readable field name.', selected: true },
+    { key: 'goal', label: 'Goal', description: 'The run-specific change request entered in the modal.', selected: true },
+    { key: 'additional_instructions', label: 'Additional instructions', description: 'Selected reusable instructions plus the ad hoc instruction.', selected: true },
+    { key: 'context_block', label: 'Context block', description: 'All selected context variables rendered into one block.', selected: true },
+    { key: 'output_contract', label: 'Output contract', description: 'The current output contract text, useful inside the system template.', selected: true },
+  ];
+  const aiAssistContextDescriptions = {
+    entity_type: 'The registered entity type for the field.',
+    character_name: 'The current character name.',
+    character_description: 'Saved character description or core identity.',
+    character_want: 'Saved character want or scene want.',
+    character_need: 'Saved character need or state.',
+    character_fear: 'Saved character fear.',
+    character_voice: 'Saved character voice notes.',
+    character_relationships: 'Scene character roles, wants, and tactics.',
+    scene_title: 'The current scene title.',
+    scene_summary: 'Saved scene summary.',
+    scene_pressure: 'Saved scene pressure text.',
+    scene_entry_state: 'Scene-entry state across participating characters.',
+    scene_exit_state: 'Saved scene exit state.',
+    scene_characters: 'Scene character roster and current dynamics.',
+    exchange_recipe: 'Current exchange recipe text.',
+    exchange_goal: 'Saved exchange summary or goal text.',
+    exchange_pressure: 'Saved exchange pressure.',
+    exchange_variables: 'Saved exchange variables.',
+    exchange_dialogue: 'Current exchange dialogue.',
+    speaker_name: 'Speaker tied to the current dialogue line.',
+    current_dialogue_line: 'The current unsaved dialogue line text.',
+    previous_dialogue_lines: 'Nearby previous dialogue lines.',
+    next_dialogue_lines: 'Nearby next dialogue lines.',
+    full_exchange_dialogue: 'The full dialogue inside the current exchange.',
+    full_scene_dialogue: 'The full dialogue inside the current scene.',
+    active_writing_rules: 'The active ruleset text.',
+    active_recipe: 'The active scene recipe.',
+    canon_notes: 'Relevant canon and reference notes.',
+  };
+  function aiAssistTemplatePlaceholders(allowedKeys, selectedKeys) {
+    const selected = new Set((selectedKeys || []).map((key) => String(key)));
+    const seen = new Set(aiAssistBasePlaceholders.map((item) => item.key));
+    const contextItems = Array.from(allowedKeys || [])
+      .map((key) => String(key))
+      .filter((key) => !seen.has(key))
+      .map((key) => ({
+        key,
+        label: humanizeAiAssistKey(key),
+        description: aiAssistContextDescriptions[key] || `${humanizeAiAssistKey(key)} resolved from the selected context.`,
+        selected: selected.has(key),
+      }));
+    return [...aiAssistBasePlaceholders, ...contextItems];
+  }
+  function renderAiAssistPlaceholderList(container, allowedKeys, selectedKeys) {
+    if (!container) return;
+    container.innerHTML = '';
+    aiAssistTemplatePlaceholders(allowedKeys, selectedKeys).forEach((item) => {
+      const article = document.createElement('article');
+      article.className = 'history-item';
+      const strong = document.createElement('strong');
+      const code = document.createElement('code');
+      code.textContent = `{{${item.key}}}`;
+      strong.append(code);
+      const meta = document.createElement('p');
+      meta.className = 'muted';
+      meta.textContent = item.selected ? 'Available in the current request.' : 'Available for this field. Add the matching context variable to use it.';
+      const body = document.createElement('p');
+      body.textContent = `${item.label}. ${item.description}`;
+      article.append(strong, meta, body);
+      container.append(article);
+    });
+  }
+  window.NBB_AI_ASSIST_UI = {
+    humanizeKey: humanizeAiAssistKey,
+    renderTemplatePlaceholderList: renderAiAssistPlaceholderList,
+  };
   function autoSizeTextarea(textarea) {
     if (!textarea) return;
     textarea.style.height = 'auto';
@@ -485,6 +563,7 @@
       contract: $('[data-ai-assist-output-contract]'),
       note: $('[data-ai-assist-change-note]'),
       instructions: $('[data-ai-assist-instructions]'),
+      placeholders: $('[data-ai-assist-placeholders]'),
       context: $('[data-ai-assist-context]'),
       budget: $('[data-ai-assist-budget]'),
       compiled: $('[data-ai-assist-compiled]'),
@@ -578,7 +657,14 @@
       return (state.bootstrap?.context_presets || []).find((preset) => Number(preset.id) === id) || null;
     }
     function contextLabel(key) {
-      return key.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+      return window.NBB_AI_ASSIST_UI?.humanizeKey(key) || key.replaceAll('_', ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+    }
+    function selectedContextKeys() {
+      return Array.from(modal.querySelectorAll('[data-ai-assist-context-variable]:checked, [data-ai-assist-context-variable]:disabled')).map((input) => input.value);
+    }
+    function renderTemplatePlaceholders() {
+      if (!els.placeholders || !state.bootstrap?.field) return;
+      window.NBB_AI_ASSIST_UI?.renderTemplatePlaceholderList(els.placeholders, state.bootstrap.field.allowed_context_keys || [], selectedContextKeys());
     }
     function syncContextVariables() {
       if (!els.contextVariables || !state.bootstrap?.field) return;
@@ -599,6 +685,7 @@
         label.append(input, span);
         els.contextVariables.append(label);
       });
+      renderTemplatePlaceholders();
     }
     function syncModels() {
       const provider = selectedProvider();
@@ -676,6 +763,7 @@
         els.history.append(item);
       });
       syncVersions();
+      renderTemplatePlaceholders();
     }
     function payloadBase() {
       const instructionIds = Array.from(modal.querySelectorAll('[data-ai-assist-instruction]:checked')).map((input) => Number(input.value));
@@ -899,6 +987,7 @@
     });
     els.prompt.addEventListener('change', syncVersions);
     els.preset.addEventListener('change', syncContextVariables);
+    els.contextVariables?.addEventListener('change', renderTemplatePlaceholders);
     els.provider.addEventListener('change', syncModels);
     els.preview.addEventListener('click', preview);
     els.generate.addEventListener('click', generate);

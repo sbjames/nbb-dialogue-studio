@@ -53,7 +53,7 @@ execute_sql(
 );
 
 $service = new AiAssistService();
-$characterPromptId = ai_assist_id("SELECT id FROM ai_assist_prompts WHERE prompt_key = 'character_want_refiner'");
+$characterPromptId = ai_assist_id("SELECT id FROM ai_assist_prompts WHERE prompt_key = 'character_want_playable_objective'");
 $characterPresetId = ai_assist_id("SELECT id FROM ai_assist_context_presets WHERE preset_key = 'character_aware'");
 $mockProviderId = ai_assist_id("SELECT id FROM ai_assist_provider_profiles WHERE provider_key = 'ai_assist_mock_server'");
 $browserProviderId = ai_assist_id("SELECT id FROM ai_assist_provider_profiles WHERE provider_key = 'lm_studio_browser_local'");
