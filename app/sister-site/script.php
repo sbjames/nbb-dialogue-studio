@@ -1129,6 +1129,4 @@ sister_site_page_start('Script', 'script');
     </section>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="../assets/js/app.js"></script>
-  <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
 <?php sister_site_page_end(); ?>

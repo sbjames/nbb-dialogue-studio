@@ -414,6 +414,4 @@ sister_site_page_start($isEditing ? 'Edit Scene' : 'New Scene', 'scene-setup');
     <?php endif; ?>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="../assets/js/app.js"></script>
-  <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
 <?php sister_site_page_end(); ?>

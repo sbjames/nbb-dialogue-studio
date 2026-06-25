@@ -26,6 +26,7 @@ function sister_site_sidebar(string $activeKey): void
 
 function sister_site_page_start(string $pageTitle, string $activeKey = 'home'): void
 {
+    \App\AiAssist\Database::ensureSchema();
     ?>
     <!doctype html>
     <html lang="en">
@@ -50,6 +51,92 @@ function sister_site_page_end(): void
 {
     ?>
     </div>
+    <div class="ai-assist-modal" data-ai-assist-modal hidden role="dialog" aria-modal="true" aria-labelledby="ai-assist-title">
+      <section class="ai-assist-dialog">
+        <header class="ai-assist-header">
+          <div>
+            <p class="eyebrow">AI Field Assist</p>
+            <h2 id="ai-assist-title" data-ai-assist-field-title>Field</h2>
+          </div>
+          <button type="button" class="btn ghost ai-assist-close" data-ai-assist-close aria-label="Close AI Assist">Close</button>
+        </header>
+        <div class="ai-assist-status" data-ai-assist-status></div>
+        <div class="ai-assist-grid">
+          <section class="ai-assist-section">
+            <h3>Quick</h3>
+            <label class="field">Prompt
+              <select data-ai-assist-prompt data-testid="ai-assist-prompt"></select>
+            </label>
+            <label class="field">Version
+              <select data-ai-assist-version data-testid="ai-assist-version"></select>
+            </label>
+            <label class="field">Goal / What should change?
+              <textarea rows="3" data-ai-assist-goal data-testid="ai-assist-goal" placeholder="Keep the meaning but make it more playable and concise."></textarea>
+            </label>
+            <label class="field">Context preset
+              <select data-ai-assist-preset data-testid="ai-assist-preset"></select>
+            </label>
+            <div class="field">
+              <span>Context variables</span>
+              <div data-ai-assist-context-variables class="ai-assist-checklist compact"></div>
+            </div>
+            <label class="field">Provider
+              <select data-ai-assist-provider data-testid="ai-assist-provider"></select>
+            </label>
+            <label class="field">Model
+              <select data-ai-assist-model data-testid="ai-assist-model"></select>
+            </label>
+            <div class="dialogue-actions">
+              <button type="button" class="btn" data-ai-assist-preview data-testid="ai-assist-preview">Preview request</button>
+              <button type="button" class="btn primary" data-ai-assist-generate data-testid="ai-assist-generate">Generate</button>
+              <button type="button" class="btn" data-ai-assist-test-provider>Test provider</button>
+            </div>
+          </section>
+          <section class="ai-assist-section">
+            <h3>Prompt</h3>
+            <label class="field">System template<textarea rows="7" data-ai-assist-system-template data-testid="ai-assist-system-template"></textarea></label>
+            <label class="field">User template<textarea rows="8" data-ai-assist-user-template data-testid="ai-assist-user-template"></textarea></label>
+            <label class="field">Output contract<textarea rows="4" data-ai-assist-output-contract data-testid="ai-assist-output-contract"></textarea></label>
+            <label class="field">Change note<input data-ai-assist-change-note data-testid="ai-assist-change-note" placeholder="What changed in this version?"></label>
+            <button type="button" class="btn" data-ai-assist-save-version data-testid="ai-assist-save-version">Save as new version</button>
+          </section>
+          <section class="ai-assist-section">
+            <h3>Instructions</h3>
+            <div data-ai-assist-instructions class="ai-assist-checklist"></div>
+            <label class="field">Ad hoc instruction<textarea rows="3" data-ai-assist-ad-hoc></textarea></label>
+          </section>
+          <section class="ai-assist-section">
+            <h3>Context</h3>
+            <div class="ai-assist-context-list" data-ai-assist-context data-testid="ai-assist-context"></div>
+          </section>
+          <section class="ai-assist-section wide">
+            <h3>Compiled request</h3>
+            <p class="muted" data-ai-assist-budget></p>
+            <pre data-ai-assist-compiled data-testid="ai-assist-compiled"></pre>
+          </section>
+          <section class="ai-assist-section wide">
+            <h3>Result and history</h3>
+            <div data-ai-assist-results data-testid="ai-assist-results"></div>
+            <div data-ai-assist-history class="history-list compact-history"></div>
+          </section>
+        </div>
+      </section>
+    </div>
+    <script>
+      window.NBB_AI_ASSIST = {
+        csrfToken: <?= json_encode(csrf_token(), JSON_UNESCAPED_SLASHES) ?>,
+        endpoints: {
+          bootstrap: '../api/ai-assist/bootstrap.php',
+          compile: '../api/ai-assist/compile.php',
+          generate: '../api/ai-assist/generate.php',
+          startLocalRun: '../api/ai-assist/start-local-run.php',
+          completeLocalRun: '../api/ai-assist/complete-local-run.php',
+          recordDecision: '../api/ai-assist/record-decision.php',
+          savePromptVersion: '../api/ai-assist/save-prompt-version.php',
+          testProvider: '../api/ai-assist/test-provider.php'
+        }
+      };
+    </script>
     <script>
       (function () {
         const shell = document.getElementById('sister-app-shell');
@@ -152,6 +239,7 @@ function sister_site_page_end(): void
         syncSidebarState();
       })();
     </script>
+    <script src="../assets/js/app.js"></script>
     <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
     </body>
     </html>

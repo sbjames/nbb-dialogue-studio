@@ -30,6 +30,607 @@
     return Promise.resolve();
   }
 
+  function setupSisterAiAssistFields(root) {
+    if (!window.NBB_AI_ASSIST || !document.querySelector('[data-ai-assist-modal]')) return;
+    const scope = root && root.querySelectorAll ? root : document;
+    const fields = scope.querySelectorAll('textarea, input:not([type]), input[type="text"]');
+
+    function terminalName(name) {
+      const matches = String(name || '').match(/\[([^\]]+)\]$/);
+      return matches ? matches[1] : String(name || '');
+    }
+
+    function hiddenValue(form, name) {
+      return form?.querySelector(`input[name="${name}"]`)?.value || '';
+    }
+
+    function positiveId(value) {
+      const text = String(value || '').trim();
+      return /^\d+$/.test(text) && Number(text) > 0 ? text : '';
+    }
+
+    function selectedCharacterId(field) {
+      const row = field.closest('[data-scene-character-row]');
+      return row?.querySelector('[data-scene-character-select]')?.value || '';
+    }
+
+    function lineIndex(field) {
+      const match = String(field.name || '').match(/^lines\[(\d+)\]/);
+      if (match) return match[1];
+      const row = field.closest('[data-dialogue-row]');
+      const editor = row?.closest('[data-dialogue-editor]');
+      if (!row || !editor) return '';
+      return String(Array.from(editor.querySelectorAll('[data-dialogue-row]')).indexOf(row));
+    }
+
+    function speaker(field) {
+      const row = field.closest('[data-dialogue-row]');
+      return row?.querySelector('.script-speaker-select')?.value || row?.querySelector('[name$="[speaker]"]')?.value || '';
+    }
+
+    function labelText(label, fallback) {
+      if (!label) return fallback;
+      const clone = label.cloneNode(true);
+      clone.querySelectorAll('input, textarea, select, button').forEach((node) => node.remove());
+      return clone.textContent.trim() || fallback;
+    }
+
+    function inferField(field) {
+      const form = field.closest('form');
+      const action = hiddenValue(form, 'action');
+      const name = terminalName(field.name);
+      const sceneId = positiveId(hiddenValue(form, 'scene_id') || hiddenValue(form, 'id') || new URLSearchParams(window.location.search).get('scene_id'));
+      const exchangeId = positiveId(hiddenValue(form, 'exchange_id') || field.closest('[data-exchange-id]')?.getAttribute('data-exchange-id'));
+      const characterId = positiveId(selectedCharacterId(field));
+      const hasExchangeContext = exchangeId !== '' || action.toLowerCase().includes('exchange');
+      const isDialogueLine = field.classList.contains('script-line-text') || String(field.name || '').match(/^lines\[\d+\]\[body\]$/);
+      const meta = { fieldKey: 'note.content', entityId: '', parent: {}, label: '' };
+      if (sceneId) meta.parent.scene_id = sceneId;
+      if (exchangeId) meta.parent.exchange_id = exchangeId;
+
+      if (isDialogueLine) {
+        meta.fieldKey = 'dialogue.text';
+        meta.parent.line_index = lineIndex(field);
+        const rowSpeaker = speaker(field);
+        if (rowSpeaker) meta.parent.speaker = rowSpeaker;
+        meta.label = 'Dialogue line';
+        return meta;
+      }
+
+      if (name === 'summary') {
+        meta.fieldKey = hasExchangeContext ? 'exchange.summary' : 'scene.summary';
+        meta.entityId = hasExchangeContext ? exchangeId : sceneId;
+      } else if (name === 'pressure') {
+        meta.fieldKey = 'scene.pressure';
+        meta.entityId = sceneId;
+      } else if (name === 'local_pressure' || name === 'song_pressure') {
+        meta.fieldKey = 'exchange.pressure';
+        meta.entityId = exchangeId;
+      } else if (name === 'emotional_core') {
+        meta.fieldKey = hasExchangeContext ? 'exchange.pressure' : 'scene.emotional_core';
+        meta.entityId = hasExchangeContext ? exchangeId : sceneId;
+      } else if (name === 'exit_state') {
+        meta.fieldKey = hasExchangeContext ? 'exchange.summary' : 'scene.exit_state';
+        meta.entityId = hasExchangeContext ? exchangeId : sceneId;
+      } else if (name === 'song_trigger') {
+        meta.fieldKey = 'scene.song_trigger';
+        meta.entityId = sceneId;
+      } else if (name === 'public_witnesses') {
+        meta.fieldKey = hasExchangeContext ? 'exchange.summary' : 'scene.public_witnesses';
+        meta.entityId = hasExchangeContext ? exchangeId : sceneId;
+      } else if (['scene_want', 'current_want', 'central_want'].includes(name)) {
+        meta.fieldKey = characterId ? 'character.want' : 'note.content';
+        meta.entityId = characterId;
+      } else if (['current_state', 'turning_point'].includes(name)) {
+        meta.fieldKey = characterId ? 'character.state' : 'note.content';
+        meta.entityId = characterId;
+      } else if (['core_identity', 'description'].includes(name)) {
+        meta.fieldKey = 'character.description';
+        meta.entityId = characterId;
+      } else if (['voice_notes'].includes(name)) {
+        meta.fieldKey = 'character.voice';
+        meta.entityId = characterId;
+      } else if (['do_not_write'].includes(name)) {
+        meta.fieldKey = 'character.boundaries';
+        meta.entityId = characterId;
+      } else if (['use_for', 'beats', 'required_pivot', 'tailored_beats', 'pressure_path', 'risk_notes', 'default_a_act', 'default_b_response'].includes(name)) {
+        meta.fieldKey = hasExchangeContext ? 'exchange.recipe' : 'recipe.content';
+        meta.entityId = hasExchangeContext ? exchangeId : '';
+      } else if (['dramatic_function', 'musical_style', 'chord_language', 'per_song_instructions', 'rhyme_palette'].includes(name)) {
+        meta.fieldKey = 'recipe.content';
+      } else if (['obstacle', 'leverage_notes', 'tactic', 'raw_capture', 'organized_notes', 'open_questions', 'decisions_text', 'source_prompt', 'notes', 'placement_note', 'evidence_object', 'deadline', 'hook_phrase', 'tempo_feel', 'label'].includes(name)) {
+        meta.fieldKey = hasExchangeContext ? 'exchange.summary' : 'note.content';
+        meta.entityId = hasExchangeContext ? exchangeId : '';
+      } else {
+        meta.fieldKey = field.tagName.toLowerCase() === 'textarea' ? 'note.content' : '';
+      }
+
+      const label = field.closest('label');
+      meta.label = labelText(label, meta.fieldKey.replace('.', ' '));
+      return meta;
+    }
+
+    function shouldEnhance(field) {
+      if (field.dataset.aiAssistEnhanced === '1' || field.closest('[data-ai-assist-modal]')) return false;
+      if (field.disabled || field.readOnly || field.type === 'hidden' || field.type === 'password') return false;
+      const name = terminalName(field.name);
+      if (!name || ['csrf_token', 'action', 'id', 'scene_id', 'exchange_id', 'song_id', 'recipe_id', 'version_id', 'slug', 'status', 'search', 'tags'].includes(name)) return false;
+      return Boolean(field.closest('label'));
+    }
+
+    function enhance(field) {
+      if (!shouldEnhance(field)) return;
+      const meta = inferField(field);
+      if (!meta.fieldKey) return;
+      const label = field.closest('label');
+      if (!label || label.querySelector('[data-ai-assist-trigger]')) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ai-assist-trigger sister-ai-assist-trigger';
+      button.textContent = 'AI Assist';
+      button.setAttribute('data-ai-assist-trigger', '');
+      button.setAttribute('data-ai-field-key', meta.fieldKey);
+      button.setAttribute('data-ai-field-label', meta.label);
+      button.setAttribute('aria-label', `AI Assist for ${meta.label}`);
+      button.setAttribute('data-testid', `sister-ai-assist-${meta.fieldKey.replace(/[^a-z0-9]+/gi, '-')}`);
+      if (meta.entityId) button.setAttribute('data-ai-entity-id', meta.entityId);
+      Object.entries(meta.parent).forEach(([key, value]) => {
+        if (value !== '') button.setAttribute(`data-ai-parent-${key.replaceAll('_', '-')}`, String(value));
+      });
+      field.dataset.aiAssistEnhanced = '1';
+      label.append(button);
+    }
+
+    fields.forEach(enhance);
+  }
+
+  function setupSisterAiAssistBatches(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config || !document.querySelector('[data-ai-assist-modal]')) return;
+    const scope = root && root.querySelectorAll ? root : document;
+    const containerSelector = '.scene-setup-section, .scene-character-card, [data-exchange-recipe-form], [data-dialogue-editor], [data-brainstorming-editor]';
+    const containers = [
+      ...(scope.matches && scope.matches(containerSelector) ? [scope] : []),
+      ...Array.from(scope.querySelectorAll(containerSelector)),
+    ];
+    const modal = ensureBatchModal();
+    const state = {
+      container: null,
+      fields: [],
+      bootstrapCache: new Map(),
+      providerId: '',
+      modelRequestId: 0,
+      busy: false,
+    };
+
+    function hashText(text) {
+      let hash = 2166136261;
+      for (let i = 0; i < text.length; i += 1) {
+        hash ^= text.charCodeAt(i);
+        hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+      }
+      return String(hash >>> 0);
+    }
+
+    function targetForTrigger(trigger) {
+      const label = trigger.closest('label');
+      if (!label) return null;
+      const targets = Array.from(label.querySelectorAll('textarea, input[type="text"], input:not([type])')).filter((field) => !field.matches('[type="hidden"], [type="password"]'));
+      const before = targets.filter((field) => field.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return before[before.length - 1] || targets[0] || null;
+    }
+
+    function parentContext(trigger) {
+      const parent = {};
+      Array.from(trigger.attributes).forEach((attr) => {
+        if (!attr.name.startsWith('data-ai-parent-')) return;
+        const key = attr.name.replace('data-ai-parent-', '').replaceAll('-', '_');
+        if (attr.value && attr.value !== '__INDEX__') parent[key] = attr.value;
+      });
+      const row = trigger.closest('[data-dialogue-row]');
+      if (row) {
+        const editor = row.closest('[data-dialogue-editor]');
+        const rows = Array.from(editor?.querySelectorAll('[data-dialogue-row]') || []);
+        const index = rows.indexOf(row);
+        if (index >= 0) parent.line_index = String(index);
+        const speakerSelect = row.querySelector('.script-speaker-select');
+        if (speakerSelect) parent.speaker = speakerSelect.value;
+        const exchangeId = row.getAttribute('data-exchange-id') || row.querySelector('[data-exchange-id-input]')?.value || parent.exchange_id;
+        if (exchangeId) parent.exchange_id = exchangeId;
+      }
+      return parent;
+    }
+
+    async function api(url, payload, method) {
+      const options = { method: method || 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': config.csrfToken } };
+      if (options.method !== 'GET') options.body = JSON.stringify({ csrf_token: config.csrfToken, ...payload });
+      const response = await fetch(url, options);
+      const json = await response.json();
+      if (!json.ok) throw new Error(json.error || 'AI Assist request failed.');
+      return json.data;
+    }
+
+    function modalQuery(selector) {
+      return modal.querySelector(selector);
+    }
+
+    function setBatchStatus(text, kind) {
+      const status = modalQuery('[data-ai-batch-status]');
+      if (!status) return;
+      status.textContent = text || '';
+      status.className = `ai-assist-status ${kind || ''}`;
+    }
+
+    function containerTitle(container) {
+      const summary = container.querySelector(':scope > summary');
+      if (summary) return summary.textContent.trim();
+      const heading = container.querySelector('h1, h2, h3, legend');
+      return heading ? heading.textContent.trim() : 'Section';
+    }
+
+    function fieldLabel(trigger, index) {
+      return trigger.getAttribute('data-ai-field-label') || trigger.getAttribute('aria-label') || `Field ${index + 1}`;
+    }
+
+    function fieldRows(container) {
+      return Array.from(container.querySelectorAll('[data-ai-assist-trigger]'))
+        .map((trigger, index) => ({ trigger, target: targetForTrigger(trigger), index }))
+        .filter((row) => row.target && !row.target.disabled && !row.target.readOnly)
+        .map((row) => ({
+          trigger: row.trigger,
+          target: row.target,
+          label: fieldLabel(row.trigger, row.index),
+          fieldKey: row.trigger.dataset.aiFieldKey || '',
+          entityId: row.trigger.dataset.aiEntityId || '',
+          parentContext: parentContext(row.trigger),
+          snapshot: row.target.value || '',
+          snapshotHash: hashText(row.target.value || ''),
+        }))
+        .filter((row) => row.fieldKey);
+    }
+
+    function setFieldValue(field, value) {
+      field.value = value || '';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function ensureBatchModal() {
+      let existing = document.querySelector('[data-ai-batch-modal]');
+      if (existing) return existing;
+      existing = document.createElement('div');
+      existing.className = 'ai-assist-modal ai-assist-batch-modal';
+      existing.setAttribute('data-ai-batch-modal', '');
+      existing.setAttribute('role', 'dialog');
+      existing.setAttribute('aria-modal', 'true');
+      existing.setAttribute('aria-labelledby', 'ai-batch-title');
+      existing.hidden = true;
+      existing.innerHTML = `
+        <section class="ai-assist-dialog ai-assist-batch-dialog">
+          <header class="ai-assist-header">
+            <div>
+              <p class="eyebrow">AI Section Assist</p>
+              <h2 id="ai-batch-title" data-ai-batch-title>Section</h2>
+            </div>
+            <button type="button" class="btn ghost ai-assist-close" data-ai-batch-close aria-label="Close AI Section Assist">Close</button>
+          </header>
+          <div class="ai-assist-status" data-ai-batch-status></div>
+          <div class="ai-assist-grid">
+            <section class="ai-assist-section">
+              <h3>Fields</h3>
+              <div class="ai-assist-checklist" data-ai-batch-fields></div>
+            </section>
+            <section class="ai-assist-section">
+              <h3>Run</h3>
+              <label class="field">Goal / What should change?
+                <textarea rows="4" data-ai-batch-goal placeholder="Generate strong, usable replacements for the selected fields."></textarea>
+              </label>
+              <label class="field">Provider
+                <select data-ai-batch-provider></select>
+              </label>
+              <label class="field">Model
+                <select data-ai-batch-model></select>
+              </label>
+              <div class="dialogue-actions">
+                <button type="button" class="btn primary" data-ai-batch-generate>Generate selected fields</button>
+                <button type="button" class="btn" data-ai-batch-close>Cancel</button>
+              </div>
+            </section>
+            <section class="ai-assist-section wide">
+              <h3>Results</h3>
+              <div data-ai-batch-results></div>
+            </section>
+          </div>
+        </section>`;
+      document.body.append(existing);
+      existing.querySelectorAll('[data-ai-batch-close]').forEach((button) => {
+        button.addEventListener('click', closeBatch);
+      });
+      existing.querySelector('[data-ai-batch-provider]')?.addEventListener('change', syncBatchModels);
+      existing.querySelector('[data-ai-batch-generate]')?.addEventListener('click', generateBatch);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !existing.hidden) closeBatch();
+      });
+      return existing;
+    }
+
+    function populateSelect(select, rows, labelFn, valueFn, defaultValue) {
+      if (!select) return;
+      select.innerHTML = '';
+      rows.forEach((row) => {
+        const option = document.createElement('option');
+        option.value = String(valueFn(row));
+        option.textContent = labelFn(row);
+        if (String(option.value) === String(defaultValue || '')) option.selected = true;
+        select.append(option);
+      });
+    }
+
+    async function bootstrapFor(field) {
+      const cacheKey = `${field.fieldKey}:${field.entityId || ''}`;
+      if (state.bootstrapCache.has(cacheKey)) return state.bootstrapCache.get(cacheKey);
+      const params = new URLSearchParams({ field_key: field.fieldKey, entity_id: field.entityId || '' });
+      const data = await api(`${config.endpoints.bootstrap}?${params.toString()}`, {}, 'GET');
+      state.bootstrapCache.set(cacheKey, data);
+      return data;
+    }
+
+    function syncBatchModels() {
+      const providerSelect = modalQuery('[data-ai-batch-provider]');
+      const modelSelect = modalQuery('[data-ai-batch-model]');
+      state.providerId = providerSelect?.value || '';
+      const selected = providerSelect?.selectedOptions[0];
+      const baseModel = String(selected?.dataset.model || '').trim();
+      const baseUrl = String(selected?.dataset.baseUrl || '').replace(/\/+$/, '');
+      populateSelect(modelSelect, baseModel ? [{ id: baseModel }] : [], (model) => model.id, (model) => model.id, baseModel);
+      if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?::\d+)?(?:\/|$)/i.test(baseUrl)) return;
+      const requestId = state.modelRequestId + 1;
+      state.modelRequestId = requestId;
+      fetch(`${baseUrl}/models`, { headers: { Accept: 'application/json' } })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+        .then((json) => {
+          if (state.modelRequestId !== requestId) return;
+          const ids = Array.from(new Set((Array.isArray(json.data) ? json.data : []).map((model) => String(model.id || '').trim()).filter(Boolean)));
+          if (baseModel && !ids.includes(baseModel)) ids.unshift(baseModel);
+          populateSelect(modelSelect, ids.map((id) => ({ id })), (model) => model.id, (model) => model.id, baseModel || ids[0]);
+        })
+        .catch(() => {
+          if (baseModel) populateSelect(modelSelect, [{ id: baseModel }], (model) => model.id, (model) => model.id, baseModel);
+        });
+    }
+
+    function renderFieldChecklist(fields) {
+      const list = modalQuery('[data-ai-batch-fields]');
+      if (!list) return;
+      list.innerHTML = '';
+      fields.forEach((field, index) => {
+        const label = document.createElement('label');
+        label.className = 'checkbox ai-batch-field-row';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.value = String(index);
+        input.checked = true;
+        input.setAttribute('data-ai-batch-field', '');
+        const span = document.createElement('span');
+        span.textContent = `${field.label} · ${field.fieldKey}`;
+        label.append(input, span);
+        list.append(label);
+      });
+    }
+
+    function renderBatchResult(field, text, statusText, kind) {
+      const list = modalQuery('[data-ai-batch-results]');
+      if (!list) return;
+      let item = list.querySelector(`[data-ai-batch-result="${CSS.escape(field.batchId)}"]`);
+      if (!item) {
+        item = document.createElement('article');
+        item.className = 'ai-assist-result ai-batch-result';
+        item.setAttribute('data-ai-batch-result', field.batchId);
+        const title = document.createElement('strong');
+        title.textContent = field.label;
+        const status = document.createElement('p');
+        status.className = 'muted';
+        status.setAttribute('data-ai-batch-result-status', '');
+        const pre = document.createElement('pre');
+        pre.setAttribute('data-ai-batch-result-text', '');
+        item.append(title, status, pre);
+        list.append(item);
+      }
+      item.classList.toggle('danger', kind === 'danger');
+      const status = item.querySelector('[data-ai-batch-result-status]');
+      const pre = item.querySelector('[data-ai-batch-result-text]');
+      if (status) status.textContent = statusText || '';
+      if (pre) pre.textContent = text || '';
+    }
+
+    function defaultPrompt(bootstrap) {
+      return (bootstrap.prompts || []).find((prompt) => Number(prompt.is_default) === 1) || (bootstrap.prompts || [])[0] || null;
+    }
+
+    function defaultVersion(bootstrap, prompt) {
+      const versions = prompt ? bootstrap.prompt_versions[prompt.id] || [] : [];
+      return versions.find((version) => Number(version.id) === Number(prompt.current_version_id)) || versions[0] || null;
+    }
+
+    function defaultPreset(bootstrap) {
+      return (bootstrap.context_presets || []).find((preset) => preset.preset_key === bootstrap.field.default_context_preset) || (bootstrap.context_presets || [])[0] || null;
+    }
+
+    function payloadFor(field, bootstrap) {
+      const prompt = defaultPrompt(bootstrap);
+      const version = defaultVersion(bootstrap, prompt);
+      const preset = defaultPreset(bootstrap);
+      if (!prompt || !version || !preset) throw new Error(`${field.label} is missing a prompt, version, or context preset.`);
+      const contextKeys = Array.from(new Set(['field_value', ...(preset.items || []).map((item) => item.variable_key)]));
+      return {
+        field_key: field.fieldKey,
+        entity_id: field.entityId || null,
+        parent_context: field.parentContext || {},
+        current_value: field.target.value || '',
+        prompt_id: Number(prompt.id),
+        prompt_version_id: Number(version.id),
+        context_preset_id: Number(preset.id),
+        provider_profile_id: Number(state.providerId || 0),
+        model: modalQuery('[data-ai-batch-model]')?.value || '',
+        context_variable_keys: contextKeys,
+        output_mode: prompt.output_mode || 'replacement_text',
+        goal: modalQuery('[data-ai-batch-goal]')?.value || '',
+        ad_hoc_instruction: 'Return replacement text for this field only.',
+        instruction_block_ids: [],
+        draft_prompt: {
+          system_template: version.system_template || '',
+          user_template: version.user_template || '',
+          output_contract: version.output_contract || '',
+        },
+      };
+    }
+
+    function resultFromRun(run) {
+      if (run.status === 'failed') {
+        throw new Error(`${run.error_code}: ${run.error_message}`);
+      }
+      const result = (run.results || [])[0];
+      if (!result || !String(result.result_text || '').trim()) {
+        throw new Error('Provider returned no usable text.');
+      }
+      return {
+        runId: Number(run.id),
+        resultIndex: Number(result.result_index || 0),
+        text: String(result.result_text || '').trim(),
+      };
+    }
+
+    async function generateOne(field) {
+      const bootstrap = await bootstrapFor(field);
+      const provider = (bootstrap.providers || []).find((item) => Number(item.id) === Number(state.providerId));
+      if (!provider) throw new Error('Selected provider is not available.');
+      const payload = payloadFor(field, bootstrap);
+      if (String(provider.execution_mode) === 'browser_local') {
+        const start = await api(config.endpoints.startLocalRun, payload);
+        let providerResponse;
+        try {
+          const response = await fetch(start.local_request.url, {
+            method: 'POST',
+            headers: start.local_request.headers,
+            body: JSON.stringify(start.local_request.body),
+          });
+          providerResponse = await response.json();
+        } catch (err) {
+          const failed = await api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, error: `LM Studio unavailable or CORS blocked: ${err.message}` });
+          return resultFromRun(failed);
+        }
+        return resultFromRun(await api(config.endpoints.completeLocalRun, { run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse }));
+      }
+      return resultFromRun(await api(config.endpoints.generate, payload));
+    }
+
+    async function generateBatch() {
+      if (state.busy) return;
+      const selectedIndexes = Array.from(modal.querySelectorAll('[data-ai-batch-field]:checked')).map((input) => Number(input.value));
+      const selectedFields = selectedIndexes.map((index) => state.fields[index]).filter(Boolean);
+      if (!selectedFields.length) {
+        setBatchStatus('Select at least one field.', 'danger');
+        return;
+      }
+      state.busy = true;
+      const button = modalQuery('[data-ai-batch-generate]');
+      if (button) button.disabled = true;
+      setBatchStatus(`Generating ${selectedFields.length} fields...`, '');
+      try {
+        for (const field of selectedFields) {
+          renderBatchResult(field, '', 'Generating...', '');
+          try {
+            if (field.snapshotHash !== hashText(field.target.value || '')) {
+              throw new Error('Field changed after this batch opened. Close and reopen the batch.');
+            }
+            const result = await generateOne(field);
+            setFieldValue(field.target, result.text);
+            await api(config.endpoints.recordDecision, { run_id: result.runId, action_taken: 'replace', selected_result_index: result.resultIndex });
+            renderBatchResult(field, result.text, 'Applied to field. Save the surrounding form to persist.', 'success');
+          } catch (err) {
+            renderBatchResult(field, '', err.message, 'danger');
+          }
+        }
+        setBatchStatus('Batch complete. Review the fields, then save the form to persist.', 'success');
+      } finally {
+        state.busy = false;
+        if (button) button.disabled = false;
+      }
+    }
+
+    async function openBatch(container) {
+      state.container = container;
+      state.fields = fieldRows(container).map((field, index) => ({ ...field, batchId: `field-${index}` }));
+      if (state.fields.length < 2) return;
+      modalQuery('[data-ai-batch-title]').textContent = containerTitle(container);
+      modalQuery('[data-ai-batch-results]').innerHTML = '';
+      modalQuery('[data-ai-batch-goal]').value = '';
+      renderFieldChecklist(state.fields);
+      setBatchStatus('Loading providers...', '');
+      modal.hidden = false;
+      document.body.classList.add('has-open-modal');
+      try {
+        const bootstrap = await bootstrapFor(state.fields[0]);
+        const providers = bootstrap.providers || [];
+        const defaultProvider = providers.find((provider) => provider.execution_mode === 'browser_local') || providers.find((provider) => Number(provider.is_default) === 1) || providers[0];
+        const providerSelect = modalQuery('[data-ai-batch-provider]');
+        populateSelect(providerSelect, providers, (provider) => `${provider.name} (${provider.execution_mode})`, (provider) => provider.id, defaultProvider?.id);
+        providers.forEach((provider) => {
+          const option = providerSelect?.querySelector(`option[value="${provider.id}"]`);
+          if (!option) return;
+          option.dataset.executionMode = provider.execution_mode;
+          option.dataset.model = provider.model || '';
+          option.dataset.baseUrl = provider.base_url || '';
+        });
+        state.providerId = providerSelect?.value || '';
+        syncBatchModels();
+        setBatchStatus(`${state.fields.length} fields ready.`, 'success');
+        modalQuery('[data-ai-batch-goal]')?.focus();
+      } catch (err) {
+        setBatchStatus(err.message, 'danger');
+      }
+    }
+
+    function closeBatch() {
+      modal.hidden = true;
+      document.body.classList.remove('has-open-modal');
+    }
+
+    function addBatchButton(container) {
+      if (container.dataset.aiBatchEnhanced === '1') return;
+      const rows = fieldRows(container);
+      if (rows.length < 2) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn ai-batch-trigger';
+      button.setAttribute('data-ai-batch-trigger', '');
+      button.textContent = `AI Generate section (${rows.length})`;
+      button.addEventListener('click', () => openBatch(container));
+      const target = container.querySelector(':scope > .scene-setup-section-body, :scope > .scene-character-fields, :scope > .dialogue-actions, :scope > .toolbar') || container;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'ai-batch-toolbar';
+      wrapper.append(button);
+      target.prepend(wrapper);
+      container.dataset.aiBatchEnhanced = '1';
+    }
+
+    containers.forEach(addBatchButton);
+  }
+
+  setupSisterAiAssistFields(document);
+  setupSisterAiAssistBatches(document);
+  const aiAssistObserver = new MutationObserver((mutations) => {
+    mutations.forEach((mutation) => {
+      mutation.addedNodes.forEach((node) => {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          setupSisterAiAssistFields(node);
+          setupSisterAiAssistBatches(node);
+        }
+      });
+    });
+  });
+  aiAssistObserver.observe(document.body, { childList: true, subtree: true });
+
   document.querySelectorAll('[data-copy-target]').forEach((button) => {
     button.addEventListener('click', () => {
       const selector = button.getAttribute('data-copy-target');

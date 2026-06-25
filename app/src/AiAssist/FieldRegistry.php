@@ -1,0 +1,207 @@
+<?php
+declare(strict_types=1);
+
+namespace App\AiAssist;
+
+final class FieldRegistry
+{
+    /** @return array<string,array<string,mixed>> */
+    public static function definitions(): array
+    {
+        $common = [
+            'output_modes' => ['replacement_text'],
+            'prompt_intents' => ['rewrite', 'shorten'],
+            'current_value_rules' => ['single_line' => false],
+            'accepted_parent_ids' => ['scene_id', 'exchange_id', 'line_index'],
+            'max_output_length' => 12000,
+        ];
+        $definitions = [
+            'character.description' => $common + [
+                'field_key' => 'character.description',
+                'label' => 'Character description',
+                'entity_type' => 'character',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_fear', 'character_voice', 'character_relationships', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'character_aware',
+            ],
+            'character.want' => $common + [
+                'field_key' => 'character.want',
+                'label' => 'Character want',
+                'entity_type' => 'character',
+                'prompt_intents' => ['character_want', 'rewrite', 'shorten'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_need', 'character_fear', 'character_voice', 'character_relationships', 'scene_title', 'scene_summary', 'scene_pressure', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'character_aware',
+            ],
+            'character.fear' => $common + [
+                'field_key' => 'character.fear',
+                'label' => 'Character fear',
+                'entity_type' => 'character',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_fear', 'character_voice', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'character_aware',
+            ],
+            'character.state' => $common + [
+                'field_key' => 'character.state',
+                'label' => 'Character state',
+                'entity_type' => 'character',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_fear', 'character_voice', 'scene_title', 'scene_pressure', 'canon_notes'],
+                'default_context_preset' => 'character_aware',
+            ],
+            'character.voice' => $common + [
+                'field_key' => 'character.voice',
+                'label' => 'Character voice notes',
+                'entity_type' => 'character',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_fear', 'character_voice', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'canon_safe',
+            ],
+            'character.boundaries' => $common + [
+                'field_key' => 'character.boundaries',
+                'label' => 'Character do-not-write notes',
+                'entity_type' => 'character',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_voice', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'canon_safe',
+            ],
+            'scene.summary' => $common + [
+                'field_key' => 'scene.summary',
+                'label' => 'Scene summary',
+                'entity_type' => 'scene',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_entry_state', 'scene_exit_state', 'scene_characters', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'scene.pressure' => $common + [
+                'field_key' => 'scene.pressure',
+                'label' => 'Scene pressure',
+                'entity_type' => 'scene',
+                'prompt_intents' => ['scene_pressure', 'rewrite', 'shorten'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'scene.emotional_core' => $common + [
+                'field_key' => 'scene.emotional_core',
+                'label' => 'Scene emotional core',
+                'entity_type' => 'scene',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'scene.exit_state' => $common + [
+                'field_key' => 'scene.exit_state',
+                'label' => 'Scene exit state',
+                'entity_type' => 'scene',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_entry_state', 'scene_characters', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'scene.song_trigger' => $common + [
+                'field_key' => 'scene.song_trigger',
+                'label' => 'Scene song trigger',
+                'entity_type' => 'scene',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'scene.public_witnesses' => $common + [
+                'field_key' => 'scene.public_witnesses',
+                'label' => 'Scene public witnesses',
+                'entity_type' => 'scene',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'exchange.summary' => $common + [
+                'field_key' => 'exchange.summary',
+                'label' => 'Exchange summary',
+                'entity_type' => 'exchange',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_pressure', 'exchange_goal', 'exchange_pressure', 'exchange_recipe', 'exchange_variables', 'exchange_dialogue', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'exchange_aware',
+            ],
+            'exchange.plan_outline' => $common + [
+                'field_key' => 'exchange.plan_outline',
+                'label' => 'Exchange plan outline',
+                'entity_type' => 'scene',
+                'prompt_intents' => ['exchange_plan_outline', 'rewrite', 'shorten'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+            ],
+            'exchange.pressure' => $common + [
+                'field_key' => 'exchange.pressure',
+                'label' => 'Exchange pressure',
+                'entity_type' => 'exchange',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_pressure', 'exchange_goal', 'exchange_pressure', 'exchange_recipe', 'exchange_variables', 'exchange_dialogue', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'exchange_aware',
+            ],
+            'exchange.recipe' => $common + [
+                'field_key' => 'exchange.recipe',
+                'label' => 'Exchange recipe',
+                'entity_type' => 'exchange',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_pressure', 'exchange_goal', 'exchange_pressure', 'exchange_recipe', 'exchange_variables', 'exchange_dialogue', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'exchange_aware',
+            ],
+            'dialogue.text' => $common + [
+                'field_key' => 'dialogue.text',
+                'label' => 'Dialogue line',
+                'entity_type' => 'dialogue_line',
+                'output_modes' => ['replacement_text', 'alternatives'],
+                'prompt_intents' => ['dialogue_alternatives', 'rewrite', 'shorten'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'speaker_name', 'current_dialogue_line', 'previous_dialogue_lines', 'next_dialogue_lines', 'full_exchange_dialogue', 'full_scene_dialogue', 'scene_title', 'scene_pressure', 'exchange_recipe', 'exchange_variables', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'dialogue_nearby',
+                'max_output_length' => 3000,
+            ],
+            'note.content' => $common + [
+                'field_key' => 'note.content',
+                'label' => 'Bible note',
+                'entity_type' => 'context_item',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'character_name', 'character_description', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'canon_safe',
+            ],
+            'canon.content' => $common + [
+                'field_key' => 'canon.content',
+                'label' => 'Canon value',
+                'entity_type' => 'canon_item',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes', 'scene_title', 'scene_pressure'],
+                'default_context_preset' => 'canon_safe',
+            ],
+            'recipe.content' => $common + [
+                'field_key' => 'recipe.content',
+                'label' => 'Recipe prose',
+                'entity_type' => 'recipe',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'minimal',
+            ],
+            'rule.content' => $common + [
+                'field_key' => 'rule.content',
+                'label' => 'Writing rules',
+                'entity_type' => 'rule_set',
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'minimal',
+            ],
+        ];
+        $definitions['character.want']['prompt_intents'] = ['character_want', 'rewrite', 'shorten'];
+        $definitions['scene.pressure']['prompt_intents'] = ['scene_pressure', 'rewrite', 'shorten'];
+        $definitions['dialogue.text']['output_modes'] = ['replacement_text', 'alternatives'];
+        $definitions['dialogue.text']['prompt_intents'] = ['dialogue_alternatives', 'rewrite', 'shorten'];
+        $definitions['dialogue.text']['max_output_length'] = 3000;
+        return $definitions;
+    }
+
+    /** @return array<string,mixed> */
+    public static function get(string $fieldKey): array
+    {
+        $definitions = self::definitions();
+        if (!isset($definitions[$fieldKey])) {
+            throw new \RuntimeException('Unknown AI Assist field: ' . $fieldKey);
+        }
+        return $definitions[$fieldKey];
+    }
+
+    /** @return array<int,array<string,mixed>> */
+    public static function safeDefinitions(): array
+    {
+        return array_values(array_map(static function (array $definition): array {
+            return [
+                'field_key' => $definition['field_key'],
+                'label' => $definition['label'],
+                'entity_type' => $definition['entity_type'],
+                'output_modes' => $definition['output_modes'],
+                'default_context_preset' => $definition['default_context_preset'],
+                'allowed_context_keys' => $definition['allowed_context_keys'],
+                'current_value_rules' => $definition['current_value_rules'],
+                'max_output_length' => $definition['max_output_length'],
+            ];
+        }, self::definitions()));
+    }
+}

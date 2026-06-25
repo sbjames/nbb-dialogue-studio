@@ -12,6 +12,9 @@ function should_start_session(): bool
         return false;
     }
     $scriptName = (string)($_SERVER['SCRIPT_NAME'] ?? '');
+    if (str_contains($scriptName, '/api/ai-assist/')) {
+        return true;
+    }
     if (str_contains($scriptName, '/api/')) {
         return false;
     }

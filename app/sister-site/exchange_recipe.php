@@ -383,5 +383,4 @@ sister_site_page_start('Exchange Recipe', 'exchange-recipe');
     <?php endif; ?>
   </main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script src="../assets/js/app.js"></script>
 <?php sister_site_page_end(); ?>

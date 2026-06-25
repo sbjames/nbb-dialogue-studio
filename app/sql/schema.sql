@@ -864,3 +864,194 @@ CREATE TABLE IF NOT EXISTS record_revisions (
   INDEX idx_record_revisions_batch (batch_id),
   CONSTRAINT fk_record_revisions_batch FOREIGN KEY (batch_id) REFERENCES change_batches(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_prompts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  prompt_key VARCHAR(160) NOT NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  intent_key VARCHAR(80) NOT NULL,
+  output_mode VARCHAR(60) NOT NULL DEFAULT 'replacement_text',
+  status ENUM('active','archived') NOT NULL DEFAULT 'active',
+  current_version_id INT NULL,
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_prompts_intent (intent_key, status),
+  INDEX idx_ai_assist_prompts_current_version (current_version_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_prompt_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  prompt_id INT NOT NULL,
+  version_number INT NOT NULL,
+  system_template LONGTEXT NOT NULL,
+  user_template LONGTEXT NOT NULL,
+  output_contract LONGTEXT NOT NULL,
+  model_params_json LONGTEXT NULL,
+  change_note LONGTEXT NOT NULL,
+  status ENUM('draft','published','archived') NOT NULL DEFAULT 'published',
+  checksum CHAR(64) NOT NULL,
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_assist_prompt_versions_number (prompt_id, version_number),
+  INDEX idx_ai_assist_prompt_versions_prompt (prompt_id, status),
+  CONSTRAINT fk_ai_assist_prompt_versions_prompt FOREIGN KEY (prompt_id) REFERENCES ai_assist_prompts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_prompt_field_links (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  prompt_id INT NOT NULL,
+  field_key VARCHAR(160) NOT NULL,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  sort_order INT NOT NULL DEFAULT 100,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_assist_prompt_field (prompt_id, field_key),
+  INDEX idx_ai_assist_prompt_field_lookup (field_key, enabled, sort_order),
+  CONSTRAINT fk_ai_assist_prompt_field_prompt FOREIGN KEY (prompt_id) REFERENCES ai_assist_prompts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_context_presets (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  preset_key VARCHAR(160) NOT NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  field_key VARCHAR(160) NULL,
+  status ENUM('active','archived') NOT NULL DEFAULT 'active',
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_context_presets_field (field_key, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_context_preset_items (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  context_preset_id INT NOT NULL,
+  variable_key VARCHAR(160) NOT NULL,
+  sort_order INT NOT NULL DEFAULT 100,
+  required TINYINT(1) NOT NULL DEFAULT 0,
+  options_json LONGTEXT NULL,
+  UNIQUE KEY uq_ai_assist_context_preset_item (context_preset_id, variable_key),
+  INDEX idx_ai_assist_context_preset_items_preset (context_preset_id, sort_order),
+  CONSTRAINT fk_ai_assist_context_preset_items_preset FOREIGN KEY (context_preset_id) REFERENCES ai_assist_context_presets(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_instruction_blocks (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  instruction_key VARCHAR(160) NOT NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  body LONGTEXT NOT NULL,
+  scope_type VARCHAR(80) NOT NULL DEFAULT 'global',
+  scope_key VARCHAR(160) NULL,
+  status ENUM('active','archived') NOT NULL DEFAULT 'active',
+  sort_order INT NOT NULL DEFAULT 100,
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_instruction_scope (scope_type, scope_key, status, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_prompt_instruction_links (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  prompt_id INT NOT NULL,
+  instruction_block_id INT NOT NULL,
+  required TINYINT(1) NOT NULL DEFAULT 0,
+  sort_order INT NOT NULL DEFAULT 100,
+  UNIQUE KEY uq_ai_assist_prompt_instruction (prompt_id, instruction_block_id),
+  INDEX idx_ai_assist_prompt_instruction_prompt (prompt_id, sort_order),
+  CONSTRAINT fk_ai_assist_prompt_instruction_prompt FOREIGN KEY (prompt_id) REFERENCES ai_assist_prompts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ai_assist_prompt_instruction_block FOREIGN KEY (instruction_block_id) REFERENCES ai_assist_instruction_blocks(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_provider_profiles (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  provider_key VARCHAR(160) NOT NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  driver VARCHAR(80) NOT NULL DEFAULT 'openai_compatible',
+  execution_mode ENUM('server','browser_local','mock') NOT NULL DEFAULT 'server',
+  base_url VARCHAR(255) NULL,
+  model VARCHAR(190) NOT NULL,
+  secret_ref VARCHAR(160) NULL,
+  settings_json LONGTEXT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_provider_lookup (execution_mode, enabled, is_default)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_field_settings (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  field_key VARCHAR(160) NOT NULL UNIQUE,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  default_prompt_id INT NULL,
+  default_context_preset_id INT NULL,
+  default_provider_profile_id INT NULL,
+  ui_settings_json LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_field_settings_enabled (enabled),
+  CONSTRAINT fk_ai_assist_field_default_prompt FOREIGN KEY (default_prompt_id) REFERENCES ai_assist_prompts(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ai_assist_field_default_context FOREIGN KEY (default_context_preset_id) REFERENCES ai_assist_context_presets(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ai_assist_field_default_provider FOREIGN KEY (default_provider_profile_id) REFERENCES ai_assist_provider_profiles(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_runs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  request_uuid CHAR(36) NOT NULL UNIQUE,
+  user_id INT NULL,
+  field_key VARCHAR(160) NOT NULL,
+  entity_type VARCHAR(80) NOT NULL,
+  entity_id INT NULL,
+  parent_context_json LONGTEXT NULL,
+  prompt_id INT NOT NULL,
+  prompt_version_id INT NOT NULL,
+  context_preset_id INT NULL,
+  provider_profile_id INT NOT NULL,
+  output_mode VARCHAR(60) NOT NULL DEFAULT 'replacement_text',
+  current_value_snapshot LONGTEXT NOT NULL,
+  current_value_hash CHAR(64) NOT NULL,
+  goal LONGTEXT NULL,
+  ad_hoc_instruction LONGTEXT NULL,
+  instruction_snapshot_json LONGTEXT NULL,
+  context_snapshot_json LONGTEXT NULL,
+  compiled_messages_json LONGTEXT NOT NULL,
+  provider_request_json LONGTEXT NULL,
+  provider_response_metadata_json LONGTEXT NULL,
+  status ENUM('compiled','pending_local','running','succeeded','failed','cancelled') NOT NULL DEFAULT 'compiled',
+  error_code VARCHAR(80) NULL,
+  error_message LONGTEXT NULL,
+  duration_ms INT NULL,
+  input_tokens INT NULL,
+  output_tokens INT NULL,
+  accepted_action ENUM('replace','append','prepend','copy','rejected') NULL,
+  selected_result_index INT NULL,
+  accepted_at TIMESTAMP NULL,
+  browser_local_nonce_hash CHAR(64) NULL,
+  browser_local_expires_at TIMESTAMP NULL,
+  browser_local_consumed_at TIMESTAMP NULL,
+  started_at TIMESTAMP NULL,
+  completed_at TIMESTAMP NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_runs_field_status (field_key, status, created_at),
+  INDEX idx_ai_assist_runs_entity (entity_type, entity_id, created_at),
+  INDEX idx_ai_assist_runs_user_created (user_id, created_at),
+  INDEX idx_ai_assist_runs_pending_local (status, browser_local_expires_at),
+  CONSTRAINT fk_ai_assist_runs_prompt FOREIGN KEY (prompt_id) REFERENCES ai_assist_prompts(id),
+  CONSTRAINT fk_ai_assist_runs_prompt_version FOREIGN KEY (prompt_version_id) REFERENCES ai_assist_prompt_versions(id),
+  CONSTRAINT fk_ai_assist_runs_context_preset FOREIGN KEY (context_preset_id) REFERENCES ai_assist_context_presets(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ai_assist_runs_provider FOREIGN KEY (provider_profile_id) REFERENCES ai_assist_provider_profiles(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_run_results (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  run_id INT NOT NULL,
+  result_index INT NOT NULL,
+  result_text LONGTEXT NOT NULL,
+  result_metadata_json LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_assist_run_result (run_id, result_index),
+  CONSTRAINT fk_ai_assist_run_results_run FOREIGN KEY (run_id) REFERENCES ai_assist_runs(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
