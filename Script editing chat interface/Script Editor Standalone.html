@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Script Editor - Celeste & Victor</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
+    
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { 
+      width: 100%;
+      height: 100%;
+      font-family: 'Courier Prime', monospace; 
+      background: #0a0e27;
+      color: #e4e6eb;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @keyframes popIn {
+      from {
+        opacity: 0;
+        transform: scale(0.8);
+      }
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    body > div {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0a0e27;
+      overflow: hidden;
+    }
+
+    .header {
+      padding: 12px 16px;
+      background: linear-gradient(135deg, #1a1f3a 0%, #141829 100%);
+      border-bottom: 1px solid #2a2f4a;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .header-title h1 {
+      font-size: 16px;
+      font-weight: 700;
+      color: #fff;
+      margin: 0;
+    }
+
+    .header-title p {
+      font-size: 11px;
+      color: #8a8d99;
+      margin-top: 2px;
+    }
+
+    .header-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .header-buttons button {
+      width: 32px;
+      height: 32px;
+      border-radius: 6px;
+      background: #2a2f4a;
+      border: none;
+      color: #00d4ff;
+      cursor: pointer;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+
+    .header-buttons button:hover {
+      background: #3a3f4a;
+    }
+
+    .script-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      scroll-behavior: smooth;
+    }
+
+    .script-line {
+      position: relative;
+    }
+
+    .character-name {
+      font-weight: 700;
+      font-size: 11px;
+      margin-bottom: 3px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .dialog-text {
+      font-size: 13px;
+      line-height: 1.5;
+      color: #e4e6eb;
+      margin: 0;
+      cursor: pointer;
+      transition: all 0.15s;
+      padding: 0;
+      background: transparent;
+      border: none;
+      font-family: 'Courier Prime', monospace;
+    }
+
+    .dialog-text.selected {
+      padding: 6px 8px;
+      background: rgba(0,212,255,0.08);
+      border-left: 2px solid #00d4ff;
+      border-radius: 2px;
+    }
+
+    .edit-area {
+      display: none;
+    }
+
+    .edit-area.active {
+      display: block;
+    }
+
+    .edit-textarea {
+      width: 100%;
+      padding: 8px;
+      background: rgba(0,0,0,0.2);
+      border: 1px solid #00d4ff;
+      border-radius: 4px;
+      color: #e4e6eb;
+      font-size: 13px;
+      font-family: 'Courier Prime', monospace;
+      resize: none;
+      min-height: 60px;
+      box-sizing: border-box;
+      margin-bottom: 8px;
+    }
+
+    .edit-buttons {
+      display: flex;
+      gap: 6px;
+    }
+
+    .edit-buttons button {
+      flex: 1;
+      padding: 6px;
+      border: none;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .save-btn {
+      background: #00d4ff;
+      color: #0a0e27;
+    }
+
+    .save-btn:hover {
+      background: #00b8d4;
+    }
+
+    .cancel-btn {
+      background: #2a2f4a;
+      color: #e4e6eb;
+    }
+
+    .cancel-btn:hover {
+      background: #3a3f4a;
+    }
+
+    .menu-buttons {
+      display: none;
+      gap: 4px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+      animation: popIn 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+
+    .menu-buttons.active {
+      display: flex;
+    }
+
+    .menu-btn {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: none;
+      border-radius: 3px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .menu-btn:hover {
+      transform: scale(1.1);
+    }
+
+    .menu-btn.edit {
+      background: #00d4ff;
+      color: #0a0e27;
+    }
+
+    .menu-btn.edit:hover {
+      background: #00b8d4;
+    }
+
+    .menu-btn.move, .menu-btn.add {
+      background: #2a2f4a;
+      color: #00d4ff;
+    }
+
+    .menu-btn.move:hover, .menu-btn.add:hover {
+      background: #3a3f4a;
+    }
+
+    .menu-btn.delete {
+      background: #8a3a3a;
+      color: #fff;
+    }
+
+    .menu-btn.delete:hover {
+      background: #9a4a4a;
+    }
+
+    .add-button-container {
+      display: flex;
+      justify-content: center;
+      margin-top: 16px;
+    }
+
+    .add-button {
+      padding: 10px 20px;
+      background: linear-gradient(135deg, #00d4ff 0%, #0088ff 100%);
+      color: #0a0e27;
+      border: none;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .add-button:hover {
+      transform: translateY(-1px);
+    }
+  </style>
+  <template id="__bundler_thumbnail" data-bg-color="#0a0e27">
+    <svg viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg">
+      <rect width="1200" height="800" fill="#0a0e27"/>
+      <text x="600" y="350" font-size="120" font-weight="bold" text-anchor="middle" fill="#00d4ff" font-family="'Courier Prime', monospace">SCRIPT</text>
+      <text x="600" y="470" font-size="48" text-anchor="middle" fill="#ff6b9d" font-family="'Courier Prime', monospace">Celeste & Victor</text>
+      <circle cx="150" cy="700" r="40" fill="#ff6b9d" opacity="0.6"/>
+      <circle cx="1050" cy="700" r="40" fill="#00d4ff" opacity="0.6"/>
+    </svg>
+  </template>
+</head>
+<body>
+  <div id="root">
+    <div class="header">
+      <div class="header-title">
+        <h1>Celeste & Victor</h1>
+        <p id="lineCount">25 lines</p>
+      </div>
+      <div class="header-buttons">
+        <button id="undoBtn" title="Undo">↶</button>
+        <button id="redoBtn" title="Redo">↷</button>
+      </div>
+    </div>
+    <div class="script-area" id="scriptArea"></div>
+    <div class="add-button-container">
+      <button class="add-button" id="addLineBtn">✚ Add Line</button>
+    </div>
+  </div>
+
+  <script>
+    const app = {
+      state: {
+        messages: [
+          { id: 1, character: 'CELESTE', text: 'You lost this one slower than the first time.', isStageDirection: false },
+          { id: 2, character: 'VICTOR', text: 'Say it.', isStageDirection: false },
+          { id: 3, character: 'CELESTE', text: 'You climaxed before I had finished deciding whether to be impressed.', isStageDirection: false },
+          { id: 4, character: 'VICTOR', text: 'I know.', isStageDirection: false },
+          { id: 5, character: 'CELESTE', text: 'That is usually where men blame wine, nerves, or a cruelly talented woman.', isStageDirection: false },
+          { id: 6, character: 'VICTOR', text: 'It was you.', isStageDirection: false },
+          { id: 7, character: 'CELESTE', text: 'Lazy. Try again.', isStageDirection: false },
+          { id: 8, character: 'VICTOR', text: 'It was wanting you for too long.', isStageDirection: false },
+          { id: 9, character: 'CELESTE', text: 'Better. More embarrassing.', isStageDirection: false },
+          { id: 10, character: 'VICTOR', text: 'I kept coming here for your music and pretending it was the room.', isStageDirection: false },
+          { id: 11, character: 'CELESTE', text: 'It was not the room.', isStageDirection: false },
+          { id: 12, character: 'VICTOR', text: 'No.', isStageDirection: false },
+          { id: 13, character: 'CELESTE', text: 'It was not the women.', isStageDirection: false },
+          { id: 14, character: 'VICTOR', text: 'No.', isStageDirection: false },
+          { id: 15, character: 'CELESTE', text: 'It was not the game.', isStageDirection: false },
+          { id: 16, character: 'VICTOR', text: 'No. It was you.', isStageDirection: false },
+          { id: 17, character: 'CELESTE', text: 'Then why did you make me feel like one more woman you could win?', isStageDirection: false },
+          { id: 18, character: 'VICTOR', text: 'Because wanting you made me stupid, and being wanted makes me feel safe.', isStageDirection: false },
+          { id: 19, character: 'CELESTE', text: 'That one hurt.', isStageDirection: false },
+          { id: 20, character: 'VICTOR', text: 'When you finally wanted me back, I stopped performing and had nothing left.', isStageDirection: false },
+          { id: 21, character: 'CELESTE', text: 'Except the quickest compliment I\'ve ever received.', isStageDirection: false },
+          { id: 22, character: 'VICTOR', text: 'I\'m sorry I made that funny before I made it honest.', isStageDirection: false },
+          { id: 23, character: 'STAGE DIRECTIONS', text: 'Victor moves closer to celeste', isStageDirection: true },
+          { id: 24, character: 'CELESTE', text: 'And now?', isStageDirection: false },
+          { id: 25, character: 'VICTOR', text: 'Now I want to listen until you believe I mean you.', isStageDirection: false },
+        ],
+        nextId: 26,
+        selectedMsgId: null,
+        editingMsgId: null,
+        history: [],
+        historyIndex: -1,
+      },
+
+      characterColors: {
+        'CELESTE': '#ff6b9d',
+        'VICTOR': '#00d4ff',
+        'STAGE DIRECTIONS': '#ffd700',
+      },
+
+      init() {
+        this.saveToHistory();
+        this.render();
+        this.attachEventListeners();
+      },
+
+      saveToHistory() {
+        const newHistory = this.state.history.slice(0, this.state.historyIndex + 1);
+        newHistory.push(JSON.stringify(this.state.messages));
+        this.state.history = newHistory;
+        this.state.historyIndex = newHistory.length - 1;
+      },
+
+      render() {
+        const scriptArea = document.getElementById('scriptArea');
+        scriptArea.innerHTML = '';
+        
+        this.state.messages.forEach((msg, idx) => {
+          const lineDiv = document.createElement('div');
+          lineDiv.className = 'script-line';
+          lineDiv.dataset.msgId = msg.id;
+
+          const charColor = this.characterColors[msg.character] || '#8a8d99';
+          const charName = document.createElement('div');
+          charName.className = 'character-name';
+          charName.style.color = charColor;
+          charName.textContent = msg.character;
+
+          const dialogDiv = document.createElement('div');
+          const isSelected = this.state.selectedMsgId === msg.id;
+          const isEditing = this.state.editingMsgId === msg.id;
+
+          if (isEditing) {
+            const textarea = document.createElement('textarea');
+            textarea.className = 'edit-textarea';
+            textarea.value = msg.text;
+            textarea.dataset.msgId = msg.id;
+
+            const buttonsDiv = document.createElement('div');
+            buttonsDiv.className = 'edit-buttons';
+
+            const saveBtn = document.createElement('button');
+            saveBtn.className = 'save-btn';
+            saveBtn.textContent = '✓ Save';
+            saveBtn.dataset.action = 'save';
+            saveBtn.dataset.msgId = msg.id;
+
+            const cancelBtn = document.createElement('button');
+            cancelBtn.className = 'cancel-btn';
+            cancelBtn.textContent = '✕ Cancel';
+            cancelBtn.dataset.action = 'cancel';
+            cancelBtn.dataset.msgId = msg.id;
+
+            buttonsDiv.appendChild(saveBtn);
+            buttonsDiv.appendChild(cancelBtn);
+
+            dialogDiv.appendChild(textarea);
+            dialogDiv.appendChild(buttonsDiv);
+          } else {
+            const displayText = (msg.isStageDirection ? '[' : '') + msg.text + (msg.isStageDirection ? ']' : '');
+            const p = document.createElement('p');
+            p.className = 'dialog-text';
+            if (isSelected) p.classList.add('selected');
+            p.textContent = displayText;
+            p.dataset.msgId = msg.id;
+
+            dialogDiv.appendChild(p);
+
+            if (isSelected) {
+              const menuDiv = document.createElement('div');
+              menuDiv.className = 'menu-buttons active';
+
+              const actions = [
+                { icon: '✎', action: 'edit', class: 'edit' },
+                { icon: '↑', action: 'move-up', class: 'move' },
+                { icon: '↓', action: 'move-down', class: 'move' },
+                { icon: '⬆', action: 'add-above', class: 'add' },
+                { icon: '⬇', action: 'add-below', class: 'add' },
+                { icon: '🗑', action: 'delete', class: 'delete' },
+              ];
+
+              actions.forEach(btn => {
+                const button = document.createElement('button');
+                button.className = `menu-btn ${btn.class}`;
+                button.textContent = btn.icon;
+                button.dataset.action = btn.action;
+                button.dataset.msgId = msg.id;
+                button.title = btn.action;
+                menuDiv.appendChild(button);
+              });
+
+              dialogDiv.appendChild(menuDiv);
+            }
+          }
+
+          lineDiv.appendChild(charName);
+          lineDiv.appendChild(dialogDiv);
+          scriptArea.appendChild(lineDiv);
+        });
+
+        document.getElementById('lineCount').textContent = this.state.messages.length + ' lines';
+      },
+
+      attachEventListeners() {
+        document.getElementById('scriptArea').addEventListener('click', (e) => {
+          const saveBtn = e.target.closest('[data-action="save"]');
+          if (saveBtn) {
+            const msgId = parseInt(saveBtn.dataset.msgId);
+            const textarea = document.querySelector(`.edit-textarea[data-msg-id="${msgId}"]`);
+            this.state.messages = this.state.messages.map(m => 
+              m.id === msgId ? { ...m, text: textarea.value } : m
+            );
+            this.state.editingMsgId = null;
+            this.saveToHistory();
+            this.render();
+            this.attachEventListeners();
+            return;
+          }
+
+          const cancelBtn = e.target.closest('[data-action="cancel"]');
+          if (cancelBtn) {
+            this.state.editingMsgId = null;
+            this.render();
+            this.attachEventListeners();
+            return;
+          }
+
+          const menuBtn = e.target.closest('[data-action]');
+          if (menuBtn && !menuBtn.dataset.action.match(/save|cancel/)) {
+            const action = menuBtn.dataset.action;
+            const msgId = parseInt(menuBtn.dataset.msgId);
+
+            if (action === 'edit') {
+              this.state.editingMsgId = msgId;
+              this.render();
+              this.attachEventListeners();
+              document.querySelector(`.edit-textarea[data-msg-id="${msgId}"]`)?.focus();
+            } else if (action === 'move-up') {
+              const idx = this.state.messages.findIndex(m => m.id === msgId);
+              if (idx > 0) {
+                [this.state.messages[idx], this.state.messages[idx - 1]] = [this.state.messages[idx - 1], this.state.messages[idx]];
+                this.saveToHistory();
+                this.render();
+                this.attachEventListeners();
+              }
+            } else if (action === 'move-down') {
+              const idx = this.state.messages.findIndex(m => m.id === msgId);
+              if (idx < this.state.messages.length - 1) {
+                [this.state.messages[idx], this.state.messages[idx + 1]] = [this.state.messages[idx + 1], this.state.messages[idx]];
+                this.saveToHistory();
+                this.render();
+                this.attachEventListeners();
+              }
+            } else if (action === 'add-above' || action === 'add-below') {
+              const idx = this.state.messages.findIndex(m => m.id === msgId);
+              const insertIdx = action === 'add-above' ? idx : idx + 1;
+              const newMsg = { id: this.state.nextId, character: 'CELESTE', text: '', isStageDirection: false };
+              this.state.messages.splice(insertIdx, 0, newMsg);
+              this.state.nextId++;
+              this.saveToHistory();
+              this.render();
+              this.attachEventListeners();
+            } else if (action === 'delete') {
+              this.state.messages = this.state.messages.filter(m => m.id !== msgId);
+              this.state.selectedMsgId = null;
+              this.saveToHistory();
+              this.render();
+              this.attachEventListeners();
+            }
+            return;
+          }
+
+          const dialogText = e.target.closest('.dialog-text');
+          if (dialogText) {
+            const msgId = parseInt(dialogText.dataset.msgId);
+            this.state.selectedMsgId = this.state.selectedMsgId === msgId ? null : msgId;
+            this.render();
+            this.attachEventListeners();
+          }
+        });
+
+        document.getElementById('undoBtn').onclick = () => {
+          if (this.state.historyIndex > 0) {
+            this.state.historyIndex--;
+            this.state.messages = JSON.parse(this.state.history[this.state.historyIndex]);
+            this.render();
+            this.attachEventListeners();
+          }
+        };
+
+        document.getElementById('redoBtn').onclick = () => {
+          if (this.state.historyIndex < this.state.history.length - 1) {
+            this.state.historyIndex++;
+            this.state.messages = JSON.parse(this.state.history[this.state.historyIndex]);
+            this.render();
+            this.attachEventListeners();
+          }
+        };
+
+        document.getElementById('addLineBtn').onclick = () => {
+          const newMsg = { id: this.state.nextId, character: 'CELESTE', text: '', isStageDirection: false };
+          this.state.messages.push(newMsg);
+          this.state.nextId++;
+          this.saveToHistory();
+          this.render();
+          this.attachEventListeners();
+        };
+      }
+    };
+
+    app.init();
+  </script>
+</body>
+</html>

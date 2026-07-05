@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Courier Prime', monospace; background: #0a0e27; color: #e4e6eb; -webkit-font-smoothing: antialiased; }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.8); }
+      to   { opacity: 1; transform: scale(1); }
+    }
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.95); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+  </style>
+</helmet>
+
+<div style="display: flex; flex-direction: column; height: 100vh; background: #0a0e27; overflow: hidden;">
+
+  <!-- Header -->
+  <div style="padding: 12px 16px; background: linear-gradient(135deg, #1a1f3a 0%, #141829 100%); border-bottom: 1px solid #2a2f4a; display: flex; align-items: center; justify-content: space-between;">
+    <div>
+      <h1 style="font-size: 16px; font-weight: 700; color: #fff; margin: 0;">Celeste &amp; Victor</h1>
+      <p style="font-size: 11px; color: #8a8d99; margin-top: 2px;">{{ messageCount }} lines</p>
+    </div>
+    <div style="display: flex; gap: 6px;">
+      <button onClick="{{ handleUndo }}" title="Undo" style="width: 32px; height: 32px; border-radius: 6px; background: #2a2f4a; border: none; color: #00d4ff; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a;">↶</button>
+      <button onClick="{{ handleRedo }}" title="Redo" style="width: 32px; height: 32px; border-radius: 6px; background: #2a2f4a; border: none; color: #00d4ff; cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a;">↷</button>
+    </div>
+  </div>
+
+  <!-- Lock toolbar -->
+  <div style="padding: 8px 16px; background: #111629; border-bottom: 1px solid #2a2f4a; display: flex; gap: 8px; align-items: center;">
+    <button onClick="{{ handleLockAll }}" title="Lock all lines" style="height: 28px; padding: 0 10px; border-radius: 5px; background: transparent; border: 1px solid #3a3f5a; color: #ffd700; cursor: pointer; font-size: 11px; font-weight: 700; font-family: 'Courier Prime', monospace; display: flex; align-items: center; gap: 5px; letter-spacing: 0.5px;" style-hover="background: #2a2f4a;">
+      <svg width="10" height="12" viewBox="0 0 12 14" fill="none"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="#ffd700"></rect><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"></path></svg>
+      Lock All
+    </button>
+    <button onClick="{{ handleUnlockAll }}" title="Unlock all lines" style="height: 28px; padding: 0 10px; border-radius: 5px; background: transparent; border: 1px solid #3a3f5a; color: #8a8d99; cursor: pointer; font-size: 11px; font-weight: 700; font-family: 'Courier Prime', monospace; display: flex; align-items: center; gap: 5px; letter-spacing: 0.5px;" style-hover="background: #2a2f4a;">
+      <svg width="10" height="12" viewBox="0 0 12 14" fill="none"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="#8a8d99"></rect><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0" stroke="#8a8d99" stroke-width="1.5" stroke-linecap="round"></path></svg>
+      Unlock All
+    </button>
+  </div>
+
+  <!-- Script Area -->
+  <div style="flex: 1; overflow-y: auto; padding: 20px 16px 20px 12px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth;">
+    <sc-for list="{{ messages }}" as="msg" hint-placeholder-count="5">
+      <div style="display: flex; gap: 8px; align-items: flex-start; position: relative;" data-msg-id="{{ msg.id }}">
+
+        <!-- Lock gutter -->
+        <button class="lock-btn" data-msg-id="{{ msg.id }}" title="{{ msg.lockTitle }}" style="flex-shrink: 0; margin-top: 2px; width: 20px; height: 20px; background: transparent; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: opacity 0.15s; padding: 0; opacity: {{ msg.lockOpacity }};" style-hover="opacity: 1 !important;">
+          <sc-if value="{{ msg.isLocked }}" hint-placeholder-val="{{ false }}">
+            <svg width="12" height="14" viewBox="0 0 12 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="1" y="6" width="10" height="8" rx="1.5" fill="#ffd700"></rect>
+              <path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"></path>
+            </svg>
+          </sc-if>
+          <sc-if value="{{ !msg.isLocked }}" hint-placeholder-val="{{ true }}">
+            <svg width="12" height="14" viewBox="0 0 12 14" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="1" y="6" width="10" height="8" rx="1.5" fill="#4a5070"></rect>
+              <path d="M3.5 6V4a2.5 2.5 0 0 1 5 0" stroke="#4a5070" stroke-width="1.5" stroke-linecap="round"></path>
+            </svg>
+          </sc-if>
+        </button>
+
+        <!-- Content -->
+        <div style="flex: 1; min-width: 0;">
+
+          <!-- Speaker Name — click to change character -->
+          <div style="position: relative; display: inline-block; margin-bottom: 3px;">
+            <button class="char-name-btn" data-msg-id="{{ msg.id }}" style="font-weight: 700; font-size: 11px; color: {{ msg.nameColor }}; text-transform: uppercase; letter-spacing: 1px; background: transparent; border: none; padding: 0; cursor: pointer; font-family: 'Courier Prime', monospace; display: flex; align-items: center; gap: 4px;" style-hover="opacity: 0.75;">
+              {{ msg.character }}<span style="font-size: 9px; opacity: 0.5;">▾</span>
+            </button>
+            <sc-if value="{{ msg.isEditingChar }}" hint-placeholder-val="{{ false }}">
+              <div class="char-dropdown" data-msg-id="{{ msg.id }}" style="position: absolute; top: 100%; left: 0; z-index: 100; background: #1a1f3a; border: 1px solid #2a2f4a; border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); min-width: 160px; overflow: hidden; animation: popIn 0.15s cubic-bezier(0.34,1.56,0.64,1) forwards; margin-top: 4px;">
+                <sc-for list="{{ msg.charOptions }}" as="opt" hint-placeholder-count="3">
+                  <button class="char-option-btn" data-msg-id="{{ msg.id }}" data-char="{{ opt.name }}" style="display: block; width: 100%; padding: 8px 12px; background: transparent; border: none; text-align: left; font-family: 'Courier Prime', monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; color: {{ opt.color }}; cursor: pointer; transition: background 0.1s;" style-hover="background: rgba(255,255,255,0.07);">
+                    {{ opt.name }}
+                  </button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+
+          <!-- Dialog/Action Text -->
+          <div class="message-bubble" data-msg-id="{{ msg.id }}" data-selected="{{ msg.isSelected }}" data-editing="{{ msg.isEditing }}" style="background: transparent; border: none; padding: 0; cursor: pointer; position: relative; transition: all 0.15s; word-wrap: break-word;">
+
+            <!-- Inline Edit Mode -->
+            <sc-if value="{{ msg.isEditing }}" hint-placeholder-val="{{ false }}">
+              <textarea class="inline-edit" data-msg-id="{{ msg.id }}" style="width: 100%; padding: 8px; background: rgba(0,0,0,0.2); border: 1px solid #00d4ff; border-radius: 4px; color: #e4e6eb; font-size: 13px; font-family: 'Courier Prime', monospace; resize: none; min-height: 60px; box-sizing: border-box;"></textarea>
+              <div style="display: flex; gap: 6px; margin-top: 8px;">
+                <button class="save-edit" data-msg-id="{{ msg.id }}" style="flex: 1; padding: 6px; background: #00d4ff; color: #0a0e27; border: none; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer;" style-hover="background: #00b8d4;">✓ Save</button>
+                <button class="cancel-edit" data-msg-id="{{ msg.id }}" style="flex: 1; padding: 6px; background: #2a2f4a; color: #e4e6eb; border: none; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer;" style-hover="background: #3a3f4a;">✕ Cancel</button>
+              </div>
+            </sc-if>
+
+            <!-- Display Mode -->
+            <sc-if value="{{ !msg.isEditing }}" hint-placeholder-val="{{ true }}">
+              <p class="text-edit-trigger" data-msg-id="{{ msg.id }}" data-locked="{{ msg.isLocked }}" title="{{ msg.editHint }}" style="font-size: 13px; line-height: 1.5; color: {{ msg.textColor }}; margin: 0; padding: {{ msg.isSelected ? '6px 8px' : '2px 0' }}; background: {{ msg.isSelected ? 'rgba(0,212,255,0.08)' : 'transparent' }}; border-left: {{ msg.isSelected ? '2px solid #00d4ff' : 'none' }}; border-radius: 2px; cursor: default;">
+                {{ msg.displayText }}
+              </p>
+            </sc-if>
+
+            <!-- Action Menu (appears on selection) -->
+            <sc-if value="{{ msg.isSelected }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; animation: popIn 0.2s cubic-bezier(0.34,1.56,0.64,1) forwards;">
+
+                <!-- Locked state: just unlock -->
+                <sc-if value="{{ msg.isLocked }}" hint-placeholder-val="{{ false }}">
+                  <span style="font-size: 10px; color: #ffd700; padding: 0 6px; line-height: 26px; opacity: 0.8;">Line locked</span>
+                </sc-if>
+
+                <!-- Unlocked state: full controls -->
+                <sc-if value="{{ !msg.isLocked }}" hint-placeholder-val="{{ true }}">
+                  <button class="menu-btn" data-action="edit" data-msg-id="{{ msg.id }}" title="Edit" style="width: 26px; height: 26px; padding: 0; background: #00d4ff; color: #0a0e27; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #00b8d4; transform: scale(1.1);">✎</button>
+                  <button class="menu-btn" data-action="move-up" data-msg-id="{{ msg.id }}" title="Move up" style="width: 26px; height: 26px; padding: 0; background: #2a2f4a; color: #00d4ff; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a; transform: scale(1.1);">↑</button>
+                  <button class="menu-btn" data-action="move-down" data-msg-id="{{ msg.id }}" title="Move down" style="width: 26px; height: 26px; padding: 0; background: #2a2f4a; color: #00d4ff; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a; transform: scale(1.1);">↓</button>
+                  <button class="menu-btn" data-action="add-above" data-msg-id="{{ msg.id }}" title="Add above" style="width: 26px; height: 26px; padding: 0; background: #2a2f4a; color: #00d4ff; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a; transform: scale(1.1);">⬆</button>
+                  <button class="menu-btn" data-action="add-below" data-msg-id="{{ msg.id }}" title="Add below" style="width: 26px; height: 26px; padding: 0; background: #2a2f4a; color: #00d4ff; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a3f4a; transform: scale(1.1);">⬇</button>
+                  <button class="menu-btn" data-action="delete" data-msg-id="{{ msg.id }}" title="Delete" style="width: 26px; height: 26px; padding: 0; background: #8a3a3a; color: #fff; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #9a4a4a; transform: scale(1.1);">🗑</button>
+                </sc-if>
+
+                <!-- Always: AI Assist + Alt Versions -->
+                <div style="width: 1px; background: #2a2f4a; margin: 2px 2px;"></div>
+                <button class="menu-btn" data-action="ai-assist" data-msg-id="{{ msg.id }}" title="AI assist" style="width: 26px; height: 26px; padding: 0; background: #2a1f4a; color: #b57aff; border: 1px solid #4a2f8a; border-radius: 3px; font-size: 13px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #3a2f6a; transform: scale(1.1);">✦</button>
+                <button class="menu-btn" data-action="alt-versions" data-msg-id="{{ msg.id }}" title="Alternative versions" style="width: 26px; height: 26px; padding: 0; background: #1f3a2a; color: #4dffb0; border: 1px solid #2a6a4a; border-radius: 3px; font-size: 12px; cursor: pointer; transition: all 0.15s; display: flex; align-items: center; justify-content: center;" style-hover="background: #2a4a3a; transform: scale(1.1);">⎇</button>
+
+              </div>
+            </sc-if>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+
+    <!-- Add New Line -->
+    <div style="display: flex; justify-content: center; margin-top: 16px; padding-left: 28px;">
+      <button onClick="{{ handleAddNew }}" style="padding: 10px 20px; background: linear-gradient(135deg, #00d4ff 0%, #0088ff 100%); color: #0a0e27; border: none; border-radius: 6px; font-weight: 700; font-size: 12px; cursor: pointer; transition: all 0.15s;" style-hover="transform: translateY(-1px);">✚ Add Line</button>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <sc-if value="{{ toast.visible }}" hint-placeholder-val="{{ false }}">
+    <div style="position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1a1f3a; border: 1px solid #3a3f6a; border-radius: 8px; padding: 10px 18px; font-size: 12px; color: #e4e6eb; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); animation: toastIn 0.25s cubic-bezier(0.34,1.56,0.64,1) forwards; z-index: 200; white-space: nowrap;">
+      <span style="color: {{ toast.color }};">{{ toast.icon }}</span> {{ toast.message }}
+    </div>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;: {&quot;width&quot;: &quot;375px&quot;, &quot;height&quot;: &quot;812px&quot;}}">
+class Component extends DCLogic {
+  state = {
+    editingCharId: null,
+    messages: [
+      { id: 1,  character: 'CELESTE',          text: 'You lost this one slower than the first time.',                                      isStageDirection: false, isLocked: false },
+      { id: 2,  character: 'VICTOR',           text: 'Say it.',                                                                            isStageDirection: false, isLocked: false },
+      { id: 3,  character: 'CELESTE',          text: 'You climaxed before I had finished deciding whether to be impressed.',               isStageDirection: false, isLocked: false },
+      { id: 4,  character: 'VICTOR',           text: 'I know.',                                                                            isStageDirection: false, isLocked: false },
+      { id: 5,  character: 'CELESTE',          text: 'That is usually where men blame wine, nerves, or a cruelly talented woman.',         isStageDirection: false, isLocked: false },
+      { id: 6,  character: 'VICTOR',           text: 'It was you.',                                                                        isStageDirection: false, isLocked: false },
+      { id: 7,  character: 'CELESTE',          text: 'Lazy. Try again.',                                                                   isStageDirection: false, isLocked: false },
+      { id: 8,  character: 'VICTOR',           text: 'It was wanting you for too long.',                                                   isStageDirection: false, isLocked: false },
+      { id: 9,  character: 'CELESTE',          text: 'Better. More embarrassing.',                                                         isStageDirection: false, isLocked: false },
+      { id: 10, character: 'VICTOR',           text: 'I kept coming here for your music and pretending it was the room.',                  isStageDirection: false, isLocked: false },
+      { id: 11, character: 'CELESTE',          text: 'It was not the room.',                                                               isStageDirection: false, isLocked: false },
+      { id: 12, character: 'VICTOR',           text: 'No.',                                                                                isStageDirection: false, isLocked: false },
+      { id: 13, character: 'CELESTE',          text: 'It was not the women.',                                                              isStageDirection: false, isLocked: false },
+      { id: 14, character: 'VICTOR',           text: 'No.',                                                                                isStageDirection: false, isLocked: false },
+      { id: 15, character: 'CELESTE',          text: 'It was not the game.',                                                               isStageDirection: false, isLocked: false },
+      { id: 16, character: 'VICTOR',           text: 'No. It was you.',                                                                    isStageDirection: false, isLocked: false },
+      { id: 17, character: 'CELESTE',          text: 'Then why did you make me feel like one more woman you could win?',                   isStageDirection: false, isLocked: false },
+      { id: 18, character: 'VICTOR',           text: 'Because wanting you made me stupid, and being wanted makes me feel safe.',           isStageDirection: false, isLocked: false },
+      { id: 19, character: 'CELESTE',          text: 'That one hurt.',                                                                     isStageDirection: false, isLocked: false },
+      { id: 20, character: 'VICTOR',           text: 'When you finally wanted me back, I stopped performing and had nothing left.',        isStageDirection: false, isLocked: false },
+      { id: 21, character: 'CELESTE',          text: "Except the quickest compliment I've ever received.",                                 isStageDirection: false, isLocked: false },
+      { id: 22, character: 'VICTOR',           text: "I'm sorry I made that funny before I made it honest.",                              isStageDirection: false, isLocked: false },
+      { id: 23, character: 'STAGE DIRECTIONS', text: 'Victor moves closer to celeste',                                                     isStageDirection: true,  isLocked: false },
+      { id: 24, character: 'CELESTE',          text: 'And now?',                                                                          isStageDirection: false, isLocked: false },
+      { id: 25, character: 'VICTOR',           text: 'Now I want to listen until you believe I mean you.',                                 isStageDirection: false, isLocked: false },
+    ],
+    nextId: 26,
+    selectedMsgId: null,
+    editingMsgId: null,
+    history: [],
+    historyIndex: -1,
+    toast: { visible: false, message: '', icon: '', color: '' },
+  };
+
+  characterData = {
+    'CELESTE':          { nameColor: '#ff6b9d' },
+    'VICTOR':           { nameColor: '#00d4ff' },
+    'STAGE DIRECTIONS': { nameColor: '#ffd700' },
+  };
+
+  // SVG icons
+  LOCK_CLOSED = `<svg width="12" height="14" viewBox="0 0 12 14" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="#ffd700"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2" stroke="#ffd700" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  LOCK_OPEN   = `<svg width="12" height="14" viewBox="0 0 12 14" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="6" width="10" height="8" rx="1.5" fill="#4a5070"/><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0" stroke="#4a5070" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+
+  toastTimer = null;
+
+  showToast(message, icon, color) {
+    clearTimeout(this.toastTimer);
+    this.setState({ toast: { visible: true, message, icon, color } });
+    this.toastTimer = setTimeout(() => {
+      this.setState({ toast: { visible: false, message: '', icon: '', color: '' } });
+    }, 2500);
+  }
+
+  componentDidMount() {
+    this.saveToHistory();
+    this.clickHandler = (e) => {
+
+      // Lock toggle
+      if (e.target.closest('.lock-btn')) {
+        const btn = e.target.closest('.lock-btn');
+        const msgId = parseInt(btn.getAttribute('data-msg-id'));
+        this.setState(s => ({
+          messages: s.messages.map(m => m.id === msgId ? { ...m, isLocked: !m.isLocked } : m),
+          selectedMsgId: null,
+          editingMsgId: s.editingMsgId === msgId ? null : s.editingMsgId,
+        }), () => this.saveToHistory());
+        return;
+      }
+
+      // Character name button — open dropdown
+      if (e.target.closest('.char-name-btn')) {
+        const btn = e.target.closest('.char-name-btn');
+        const msgId = parseInt(btn.getAttribute('data-msg-id'));
+        const msg = this.state.messages.find(m => m.id === msgId);
+        if (msg && msg.isLocked) return;
+        e.stopPropagation();
+        this.setState(s => ({ editingCharId: s.editingCharId === msgId ? null : msgId, selectedMsgId: null }));
+        return;
+      }
+
+      // Character option selected
+      if (e.target.closest('.char-option-btn')) {
+        const btn = e.target.closest('.char-option-btn');
+        const msgId = parseInt(btn.getAttribute('data-msg-id'));
+        const char = btn.getAttribute('data-char');
+        this.setState(s => ({
+          messages: s.messages.map(m => m.id === msgId ? { ...m, character: char } : m),
+          editingCharId: null,
+        }), () => this.saveToHistory());
+        return;
+      }
+
+      // Close char dropdown on outside click
+      if (!e.target.closest('.char-dropdown') && this.state.editingCharId !== null) {
+        this.setState({ editingCharId: null });
+      }
+
+      // Save edit
+      if (e.target.classList.contains('save-edit')) {
+        const msgId = parseInt(e.target.getAttribute('data-msg-id'));
+        const textarea = document.querySelector(`.inline-edit[data-msg-id="${msgId}"]`);
+        const newText = textarea.value;
+        this.setState(s => ({
+          messages: s.messages.map(m => m.id === msgId ? { ...m, text: newText } : m),
+          editingMsgId: null,
+        }), () => this.saveToHistory());
+        return;
+      }
+
+      // Cancel edit
+      if (e.target.classList.contains('cancel-edit')) {
+        this.setState({ editingMsgId: null });
+        return;
+      }
+
+      // Menu button clicks
+      if (e.target.classList.contains('menu-btn')) {
+        const action = e.target.getAttribute('data-action');
+        const msgId = parseInt(e.target.getAttribute('data-msg-id'));
+        const msg = this.state.messages.find(m => m.id === msgId);
+
+        if (action === 'ai-assist') {
+          this.showToast('AI rewrite suggestions coming soon', '✦', '#b57aff');
+          return;
+        }
+
+        if (action === 'alt-versions') {
+          this.showToast('Alternative versions coming soon', '⎇', '#4dffb0');
+          return;
+        }
+
+        if (msg && msg.isLocked) return;
+
+        if (action === 'edit') {
+          this.setState({ editingMsgId: msgId, selectedMsgId: null }, () => {
+            setTimeout(() => {
+              const textarea = document.querySelector(`.inline-edit[data-msg-id="${msgId}"]`);
+              if (textarea) {
+                textarea.value = msg.text;
+                textarea.focus();
+              }
+            }, 50);
+          });
+        } else if (action === 'move-up') {
+          const idx = this.state.messages.findIndex(m => m.id === msgId);
+          if (idx > 0 && !this.state.messages[idx - 1].isLocked) {
+            const newMessages = [...this.state.messages];
+            [newMessages[idx], newMessages[idx - 1]] = [newMessages[idx - 1], newMessages[idx]];
+            this.setState({ messages: newMessages }, () => this.saveToHistory());
+          }
+        } else if (action === 'move-down') {
+          const idx = this.state.messages.findIndex(m => m.id === msgId);
+          if (idx < this.state.messages.length - 1 && !this.state.messages[idx + 1].isLocked) {
+            const newMessages = [...this.state.messages];
+            [newMessages[idx], newMessages[idx + 1]] = [newMessages[idx + 1], newMessages[idx]];
+            this.setState({ messages: newMessages }, () => this.saveToHistory());
+          }
+        } else if (action === 'add-above' || action === 'add-below') {
+          const idx = this.state.messages.findIndex(m => m.id === msgId);
+          const insertIdx = action === 'add-above' ? idx : idx + 1;
+          const newMsg = { id: this.state.nextId, character: 'CELESTE', text: '', isStageDirection: false, isLocked: false };
+          const newMessages = [...this.state.messages];
+          newMessages.splice(insertIdx, 0, newMsg);
+          this.setState(s => ({ messages: newMessages, nextId: s.nextId + 1 }), () => this.saveToHistory());
+        } else if (action === 'delete') {
+          this.setState(s => ({ messages: s.messages.filter(m => m.id !== msgId), selectedMsgId: null }), () => this.saveToHistory());
+        }
+        return;
+      }
+
+      // Bubble selection
+      const bubble = e.target.closest('.message-bubble');
+      if (!bubble) return;
+      const msgId = parseInt(bubble.getAttribute('data-msg-id'));
+      this.setState(s => ({
+        selectedMsgId: s.selectedMsgId === msgId ? null : msgId,
+        editingCharId: null,
+      }));
+    };
+
+    document.addEventListener('click', this.clickHandler, true);
+  }
+
+  componentWillUnmount() {
+    document.removeEventListener('click', this.clickHandler, true);
+    clearTimeout(this.toastTimer);
+  }
+
+  saveToHistory() {
+    const { history, historyIndex } = this.state;
+    const newHistory = history.slice(0, historyIndex + 1);
+    newHistory.push(JSON.stringify(this.state.messages));
+    this.setState({ history: newHistory, historyIndex: newHistory.length - 1 });
+  }
+
+  renderVals() {
+    const { messages, selectedMsgId, editingMsgId, editingCharId, toast } = this.state;
+
+    const allCharOptions = Object.entries(this.characterData).map(([name, data]) => ({
+      name,
+      color: data.nameColor,
+    }));
+
+    const enrichedMessages = messages.map(msg => {
+      const charData = this.characterData[msg.character] || { nameColor: '#8a8d99' };
+      return {
+        ...msg,
+        ...charData,
+        displayText: (msg.isStageDirection ? '[' : '') + msg.text + (msg.isStageDirection ? ']' : ''),
+        textColor: msg.isLocked ? 'rgba(228,230,235,0.45)' : '#e4e6eb',
+        isSelected: msg.id === selectedMsgId,
+        isEditing: msg.id === editingMsgId,
+        isEditingChar: msg.id === editingCharId,
+        charOptions: allCharOptions,
+        lockSvg: msg.isLocked ? this.LOCK_CLOSED : this.LOCK_OPEN,
+        lockOpacity: msg.isLocked ? '1' : '0.25',
+        lockTitle: msg.isLocked ? 'Unlock line' : 'Lock line',
+        editHint: msg.isLocked ? 'Line is locked' : '',
+      };
+    });
+
+    return {
+      messageCount: messages.length,
+      messages: enrichedMessages,
+      toast,
+
+      handleUndo: () => {
+        const { history, historyIndex } = this.state;
+        if (historyIndex > 0) {
+          const newIndex = historyIndex - 1;
+          this.setState({ messages: JSON.parse(history[newIndex]), historyIndex: newIndex });
+        }
+      },
+
+      handleRedo: () => {
+        const { history, historyIndex } = this.state;
+        if (historyIndex < history.length - 1) {
+          const newIndex = historyIndex + 1;
+          this.setState({ messages: JSON.parse(history[newIndex]), historyIndex: newIndex });
+        }
+      },
+
+      handleLockAll: () => {
+        this.setState(s => ({
+          messages: s.messages.map(m => ({ ...m, isLocked: true })),
+          selectedMsgId: null,
+          editingMsgId: null,
+        }), () => this.saveToHistory());
+      },
+
+      handleUnlockAll: () => {
+        this.setState(s => ({
+          messages: s.messages.map(m => ({ ...m, isLocked: false })),
+        }), () => this.saveToHistory());
+      },
+
+      handleAddNew: () => {
+        const newMsg = { id: this.state.nextId, character: 'CELESTE', text: '', isStageDirection: false, isLocked: false };
+        this.setState(s => ({
+          messages: [...s.messages, newMsg],
+          nextId: s.nextId + 1,
+        }), () => this.saveToHistory());
+      },
+    };
+  }
+}
+</script>
+</body>
+</html>
