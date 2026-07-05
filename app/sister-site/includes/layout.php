@@ -61,6 +61,77 @@ function sister_site_page_end(): void
           <button type="button" class="btn ghost ai-assist-close" data-ai-assist-close aria-label="Close AI Assist">Close</button>
         </header>
         <div class="ai-assist-status" data-ai-assist-status></div>
+        <div class="ai-assist-toolbar" aria-label="AI Assist tools">
+          <button type="button" class="btn" data-ai-assist-open-prompt-editor data-testid="ai-assist-open-prompt-editor">Prompt templates</button>
+          <details class="ai-assist-tool-panel">
+            <summary class="btn">Substitution strings</summary>
+            <div class="ai-assist-tool-body">
+              <p class="muted">Use these placeholders in the system, user, and output-contract templates.</p>
+              <div data-ai-assist-placeholders class="history-list compact-history"></div>
+            </div>
+          </details>
+          <details class="ai-assist-tool-panel">
+            <summary class="btn">Compiled request</summary>
+            <div class="ai-assist-tool-body">
+              <p class="muted" data-ai-assist-budget></p>
+              <pre data-ai-assist-compiled data-testid="ai-assist-compiled"></pre>
+            </div>
+          </details>
+        </div>
+        <div class="ai-assist-prompt-editor" data-ai-assist-prompt-editor hidden role="dialog" aria-modal="true" aria-labelledby="ai-assist-prompt-editor-title">
+          <section class="ai-assist-editor-panel">
+            <header class="ai-assist-header">
+              <div>
+                <p class="eyebrow">Prompt Templates</p>
+                <h3 id="ai-assist-prompt-editor-title">Template editor</h3>
+              </div>
+              <button type="button" class="btn ghost ai-assist-close" data-ai-assist-close-prompt-editor aria-label="Close prompt template editor">Close</button>
+            </header>
+            <div class="ai-assist-status" data-ai-assist-prompt-editor-status></div>
+            <div class="ai-assist-editor-grid">
+              <section class="ai-assist-editor-sidebar">
+                <label class="field">Prompt
+                  <select data-ai-assist-editor-prompt data-testid="ai-assist-editor-prompt"></select>
+                </label>
+                <label class="field">Active version
+                  <select data-ai-assist-editor-version data-testid="ai-assist-editor-version"></select>
+                </label>
+                <div class="dialogue-actions">
+                  <button type="button" class="btn primary" data-ai-assist-editor-use-version>Use selected version</button>
+                  <button type="button" class="btn" data-ai-assist-editor-set-default>Make field default</button>
+                </div>
+                <div class="dialogue-actions">
+                  <button type="button" class="btn" data-ai-assist-editor-new-prompt>New prompt</button>
+                  <button type="button" class="btn danger" data-ai-assist-editor-delete-prompt>Delete prompt</button>
+                  <button type="button" class="btn danger" data-ai-assist-editor-delete-version>Delete version</button>
+                </div>
+              </section>
+              <section class="ai-assist-editor-main">
+                <div class="form-grid">
+                  <label class="field">Prompt name
+                    <input data-ai-assist-editor-name data-testid="ai-assist-editor-name">
+                  </label>
+                  <label class="field">Output mode
+                    <input data-ai-assist-editor-output-mode data-testid="ai-assist-editor-output-mode">
+                  </label>
+                </div>
+                <label class="field">Description
+                  <textarea rows="2" data-ai-assist-editor-description></textarea>
+                </label>
+                <div class="form-grid">
+                  <label class="field">System template<textarea rows="10" data-ai-assist-system-template data-testid="ai-assist-system-template"></textarea></label>
+                  <label class="field">User template<textarea rows="10" data-ai-assist-user-template data-testid="ai-assist-user-template"></textarea></label>
+                </div>
+                <label class="field">Output contract<textarea rows="4" data-ai-assist-output-contract data-testid="ai-assist-output-contract"></textarea></label>
+                <label class="field">Change note<input data-ai-assist-change-note data-testid="ai-assist-change-note" placeholder="What changed in this version?"></label>
+                <div class="dialogue-actions">
+                  <button type="button" class="btn" data-ai-assist-editor-save-settings>Save prompt settings</button>
+                  <button type="button" class="btn primary" data-ai-assist-save-version data-testid="ai-assist-save-version">Save as new version</button>
+                </div>
+              </section>
+            </div>
+          </section>
+        </div>
         <div class="ai-assist-grid">
           <section class="ai-assist-section">
             <h3>Quick</h3>
@@ -86,6 +157,11 @@ function sister_site_page_end(): void
             <label class="field">Model
               <select data-ai-assist-model data-testid="ai-assist-model"></select>
             </label>
+            <div class="field">
+              <span>Instructions</span>
+              <div data-ai-assist-instructions class="ai-assist-checklist compact"></div>
+            </div>
+            <label class="field">Ad hoc instruction<textarea rows="3" data-ai-assist-ad-hoc></textarea></label>
             <div class="dialogue-actions">
               <button type="button" class="btn" data-ai-assist-preview data-testid="ai-assist-preview">Preview request</button>
               <button type="button" class="btn primary" data-ai-assist-generate data-testid="ai-assist-generate">Generate</button>
@@ -93,31 +169,8 @@ function sister_site_page_end(): void
             </div>
           </section>
           <section class="ai-assist-section">
-            <h3>Prompt</h3>
-            <label class="field">System template<textarea rows="7" data-ai-assist-system-template data-testid="ai-assist-system-template"></textarea></label>
-            <label class="field">User template<textarea rows="8" data-ai-assist-user-template data-testid="ai-assist-user-template"></textarea></label>
-            <label class="field">Output contract<textarea rows="4" data-ai-assist-output-contract data-testid="ai-assist-output-contract"></textarea></label>
-            <label class="field">Change note<input data-ai-assist-change-note data-testid="ai-assist-change-note" placeholder="What changed in this version?"></label>
-            <button type="button" class="btn" data-ai-assist-save-version data-testid="ai-assist-save-version">Save as new version</button>
-          </section>
-          <section class="ai-assist-section">
-            <h3>Instructions</h3>
-            <div data-ai-assist-instructions class="ai-assist-checklist"></div>
-            <label class="field">Ad hoc instruction<textarea rows="3" data-ai-assist-ad-hoc></textarea></label>
-          </section>
-          <section class="ai-assist-section">
-            <h3>Substitution strings</h3>
-            <p class="muted">Use these placeholders in the system, user, and output-contract templates.</p>
-            <div data-ai-assist-placeholders class="history-list compact-history"></div>
-          </section>
-          <section class="ai-assist-section">
             <h3>Context</h3>
             <div class="ai-assist-context-list" data-ai-assist-context data-testid="ai-assist-context"></div>
-          </section>
-          <section class="ai-assist-section wide">
-            <h3>Compiled request</h3>
-            <p class="muted" data-ai-assist-budget></p>
-            <pre data-ai-assist-compiled data-testid="ai-assist-compiled"></pre>
           </section>
           <section class="ai-assist-section wide">
             <h3>Result and history</h3>
@@ -138,6 +191,7 @@ function sister_site_page_end(): void
           completeLocalRun: '../api/ai-assist/complete-local-run.php',
           recordDecision: '../api/ai-assist/record-decision.php',
           savePromptVersion: '../api/ai-assist/save-prompt-version.php',
+          managePrompt: '../api/ai-assist/manage-prompt.php',
           testProvider: '../api/ai-assist/test-provider.php'
         }
       };

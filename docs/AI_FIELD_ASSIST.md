@@ -11,7 +11,8 @@ AI Field Assist is an authenticated internal authoring tool. It does not change 
 - Provider execution goes through `Providers/ProviderInterface.php` with mock and OpenAI-compatible adapters.
 - The main UI renders one modal and uses `app/assets/js/app.js` to bootstrap, compile, generate, apply-to-DOM, and record decisions.
 - Main Studio authoring forms also expose `AI Generate section` controls when a character, scene, exchange, recipe, or dialogue section contains multiple registered fields.
-- The sister-site UI reuses the same single-field modal and adds section-level batch controls in `app/sister-site/assets/js/sister-site.js`.
+- The sister-site UI reuses the same single-field modal, adds section-level batch controls in `app/sister-site/assets/js/sister-site.js`, and keeps script-page AI controls hidden in existing line/exchange toolbars until hover or focus.
+- Prompt template editing is exposed from the modal toolbar as a reusable editor, backed by `app/api/ai-assist/manage-prompt.php`.
 - Management readback is at `app/admin/ai-assist.php`.
 
 ## Registering A Field
@@ -26,6 +27,17 @@ Add the variable key to `ContextRegistry::keys()`, implement a resolver branch i
 
 Seed prompts live in `Database::seedPrompts()`. UI edits can be saved as a new immutable prompt version from the AI Assist modal. The previous version remains selectable and stored runs keep compiled-message snapshots.
 
+The prompt-template editor can:
+
+- create a prompt linked to the active field,
+- edit prompt name, description, and output mode,
+- save a new immutable version,
+- choose which version is active for that prompt,
+- mark a prompt as the field default,
+- delete prompts or versions by archiving them.
+
+Deletes are soft deletes. Prompt rows, versions, compiled run snapshots, and run history remain available for audit and foreign-key integrity; archived prompts/versions are hidden from normal selectors.
+
 ## Providers
 
 Provider profiles store endpoint, model, execution mode, and `secret_ref`, never raw secrets.
@@ -38,7 +50,7 @@ The modal also has a context-variable checklist. It defaults from the chosen pre
 
 Generated result cards show the current field snapshot beside the candidate result, then expose replace, append, prepend, copy, reject, and regenerate actions. Applying a result changes only the DOM field; the surrounding form remains responsible for persistence.
 
-Section-level controls such as `AI Generate section` group registered fields inside main Studio forms and sister-site scene setup sections/character cards. A batch run still generates one auditable AI Assist run per field, records the replace decision, applies text only to the DOM, and relies on the existing page save/reload flow for persistence.
+Section-level controls such as `AI Generate section` group registered fields inside main Studio forms and sister-site scene setup sections/character cards. On the sister-site script page, line-level AI lives in the hidden line action strip next to the speaker selector, and exchange-level section AI lives in the exchange control row rather than the script body. A batch run still generates one auditable AI Assist run per field, records the replace decision, applies text only to the DOM, and relies on the existing page save/reload flow for persistence.
 
 Browser-local LM Studio defaults to:
 

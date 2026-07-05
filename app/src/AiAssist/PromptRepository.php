@@ -39,7 +39,7 @@ final class PromptRepository
     /** @return array<int,array<string,mixed>> */
     public function versionsForPrompt(int $promptId): array
     {
-        return \rows('SELECT * FROM ai_assist_prompt_versions WHERE prompt_id = ? ORDER BY version_number DESC', [$promptId]);
+        return \rows('SELECT * FROM ai_assist_prompt_versions WHERE prompt_id = ? AND status <> "archived" ORDER BY version_number DESC', [$promptId]);
     }
 
     /** @return array<string,mixed> */
@@ -210,5 +210,103 @@ final class PromptRepository
         \execute_sql('UPDATE ai_assist_prompt_field_links SET is_default = 0 WHERE field_key = ?', [$fieldKey]);
         \execute_sql('UPDATE ai_assist_prompt_field_links SET is_default = 1 WHERE field_key = ? AND prompt_id = ?', [$fieldKey, $promptId]);
         \execute_sql('UPDATE ai_assist_field_settings SET default_prompt_id = ? WHERE field_key = ?', [$promptId, $fieldKey]);
+    }
+
+    /** @return array<string,mixed> */
+    public function createPromptForField(string $fieldKey, string $name, string $description, string $outputMode, string $system, string $user, string $contract, string $note, string $createdBy): array
+    {
+        $name = trim($name);
+        if ($name === '') {
+            throw new \RuntimeException('Prompt name is required.');
+        }
+        $note = trim($note);
+        if ($note === '') {
+            throw new \RuntimeException('Change note is required.');
+        }
+        $outputMode = trim($outputMode) !== '' ? trim($outputMode) : 'replacement_text';
+        $pdo = \db();
+        try {
+            $pdo->beginTransaction();
+            $baseKey = strtolower((string)preg_replace('/[^a-z0-9]+/i', '_', $fieldKey . '_' . $name));
+            $baseKey = trim($baseKey, '_') ?: 'ai_assist_prompt';
+            $promptKey = substr($baseKey, 0, 130) . '_' . bin2hex(random_bytes(5));
+            \execute_sql(
+                'INSERT INTO ai_assist_prompts (prompt_key, name, description, intent_key, output_mode, status, created_by)
+                 VALUES (?, ?, ?, ?, ?, "active", ?)',
+                [$promptKey, $name, $description, $fieldKey, $outputMode, $createdBy]
+            );
+            $promptId = (int)$pdo->lastInsertId();
+            $paramsJson = '{}';
+            $checksum = hash('sha256', $system . "\n--\n" . $user . "\n--\n" . $contract . "\n--\n" . $paramsJson);
+            \execute_sql(
+                'INSERT INTO ai_assist_prompt_versions (prompt_id, version_number, system_template, user_template, output_contract, model_params_json, change_note, status, checksum, created_by)
+                 VALUES (?, 1, ?, ?, ?, ?, ?, "published", ?, ?)',
+                [$promptId, $system, $user, $contract, $paramsJson, $note, $checksum, $createdBy]
+            );
+            $versionId = (int)$pdo->lastInsertId();
+            \execute_sql('UPDATE ai_assist_prompts SET current_version_id = ? WHERE id = ?', [$versionId, $promptId]);
+            $sort = \row('SELECT COALESCE(MAX(sort_order), 0) + 10 AS next_sort FROM ai_assist_prompt_field_links WHERE field_key = ?', [$fieldKey]);
+            \execute_sql(
+                'INSERT INTO ai_assist_prompt_field_links (prompt_id, field_key, is_default, sort_order, enabled)
+                 VALUES (?, ?, 0, ?, 1)',
+                [$promptId, $fieldKey, (int)($sort['next_sort'] ?? 100)]
+            );
+            $pdo->commit();
+            return $this->requirePromptForField($promptId, $fieldKey);
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /** @return array<string,mixed> */
+    public function updatePromptForField(int $promptId, string $fieldKey, string $name, string $description, string $outputMode): array
+    {
+        $this->requirePromptForField($promptId, $fieldKey);
+        $name = trim($name);
+        if ($name === '') {
+            throw new \RuntimeException('Prompt name is required.');
+        }
+        $outputMode = trim($outputMode) !== '' ? trim($outputMode) : 'replacement_text';
+        \execute_sql(
+            'UPDATE ai_assist_prompts SET name = ?, description = ?, output_mode = ? WHERE id = ?',
+            [$name, $description, $outputMode, $promptId]
+        );
+        return $this->requirePromptForField($promptId, $fieldKey);
+    }
+
+    public function setCurrentVersionForField(int $promptId, string $fieldKey, int $versionId): void
+    {
+        $this->requirePromptForField($promptId, $fieldKey);
+        $version = $this->requireVersion($promptId, $versionId);
+        \execute_sql('UPDATE ai_assist_prompts SET current_version_id = ? WHERE id = ?', [(int)$version['id'], $promptId]);
+    }
+
+    public function archivePromptForField(int $promptId, string $fieldKey): void
+    {
+        $prompt = $this->requirePromptForField($promptId, $fieldKey);
+        if ((int)($prompt['is_default'] ?? 0) === 1) {
+            throw new \RuntimeException('Choose another default before deleting this prompt.');
+        }
+        \execute_sql('UPDATE ai_assist_prompt_field_links SET enabled = 0 WHERE prompt_id = ? AND field_key = ?', [$promptId, $fieldKey]);
+        $activeLinks = \row('SELECT COUNT(*) AS count FROM ai_assist_prompt_field_links WHERE prompt_id = ? AND enabled = 1', [$promptId]);
+        if ((int)($activeLinks['count'] ?? 0) === 0) {
+            \execute_sql('UPDATE ai_assist_prompts SET status = "archived" WHERE id = ?', [$promptId]);
+        }
+    }
+
+    public function archiveVersionForField(int $promptId, string $fieldKey, int $versionId): void
+    {
+        $prompt = $this->requirePromptForField($promptId, $fieldKey);
+        if ((int)($prompt['current_version_id'] ?? 0) === $versionId) {
+            throw new \RuntimeException('Choose another active version before deleting this version.');
+        }
+        $activeVersions = \row('SELECT COUNT(*) AS count FROM ai_assist_prompt_versions WHERE prompt_id = ? AND status <> "archived"', [$promptId]);
+        if ((int)($activeVersions['count'] ?? 0) <= 1) {
+            throw new \RuntimeException('Keep at least one prompt version.');
+        }
+        \execute_sql('UPDATE ai_assist_prompt_versions SET status = "archived" WHERE id = ? AND prompt_id = ?', [$versionId, $promptId]);
     }
 }

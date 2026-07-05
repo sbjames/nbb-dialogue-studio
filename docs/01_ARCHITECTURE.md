@@ -57,6 +57,17 @@ For UI development, the MacBook local environment runs the same PHP app against 
 | `exchange_dialogue_versions` | Saved drafts for one exchange. |
 | `exchange_dialogue_lines` | Lines inside one exchange draft. |
 | `exchange_variables` | Exchange-only callbacks, pivots, pressure debts, and constraints. |
+| `ai_assist_prompts` | Internal AI Field Assist prompt definitions and current active version pointer. |
+| `ai_assist_prompt_versions` | Immutable prompt template versions, including archived versions. |
+| `ai_assist_prompt_field_links` | Which prompts are available for which field and which one is default. |
+| `ai_assist_context_presets` | Named context bundles for AI Field Assist requests. |
+| `ai_assist_context_preset_items` | Context variables included in each preset. |
+| `ai_assist_instruction_blocks` | Reusable instruction snippets for AI Field Assist. |
+| `ai_assist_prompt_instruction_links` | Required/default instructions attached to prompts. |
+| `ai_assist_provider_profiles` | Mock, browser-local, or server provider configuration without raw browser-exposed secrets. |
+| `ai_assist_field_settings` | Field-level default prompt, preset, provider, and UI settings. |
+| `ai_assist_runs` | Audited compiled requests, context snapshots, field snapshots, provider metadata, and decisions. |
+| `ai_assist_run_results` | Normalized candidate results for each AI Assist run. |
 
 ## Context levels
 
@@ -84,3 +95,9 @@ Explicit-only saves:
 - line locks,
 - canon status changes,
 - deprecated/locked items.
+
+## Internal AI Field Assist
+
+AI Field Assist is an authenticated browser-authoring tool. It is separate from the legacy Custom GPT Action contract and does not change `/api/get-current-writing-packet.php` or `/api/get-writing-packet.php`.
+
+The browser calls `app/api/ai-assist/*` endpoints to bootstrap field metadata, compile prompts, run mock/server/browser-local providers, record decisions, and manage prompt templates. Field definitions and context variables are code-owned in `app/src/AiAssist/FieldRegistry.php` and `app/src/AiAssist/ContextRegistry.php`; prompt and run persistence is handled by `app/src/AiAssist/PromptRepository.php` and `app/src/AiAssist/RunRepository.php`.

@@ -571,11 +571,40 @@
       history: $('[data-ai-assist-history]'),
       generate: $('[data-ai-assist-generate]'),
       preview: $('[data-ai-assist-preview]'),
+      promptEditor: $('[data-ai-assist-prompt-editor]'),
+      promptEditorStatus: $('[data-ai-assist-prompt-editor-status]'),
+      editorPrompt: $('[data-ai-assist-editor-prompt]'),
+      editorVersion: $('[data-ai-assist-editor-version]'),
+      editorName: $('[data-ai-assist-editor-name]'),
+      editorDescription: $('[data-ai-assist-editor-description]'),
+      editorOutputMode: $('[data-ai-assist-editor-output-mode]'),
     };
+    const llmPreferenceKey = 'nbb_ai_assist_llm_selection';
+    function llmPreference() {
+      try {
+        return JSON.parse(window.localStorage.getItem(llmPreferenceKey) || '{}') || {};
+      } catch (_err) {
+        return {};
+      }
+    }
+    function saveLlmPreference() {
+      if (!els.provider || !els.model) return;
+      try {
+        window.localStorage.setItem(llmPreferenceKey, JSON.stringify({
+          providerId: els.provider.value || '',
+          model: els.model.value || '',
+        }));
+      } catch (_err) {}
+    }
     function setStatus(text, kind) {
       if (!els.status) return;
       els.status.textContent = text || '';
       els.status.className = `ai-assist-status ${kind || ''}`;
+    }
+    function setPromptEditorStatus(text, kind) {
+      if (!els.promptEditorStatus) return;
+      els.promptEditorStatus.textContent = text || '';
+      els.promptEditorStatus.className = `ai-assist-status ${kind || ''}`;
     }
     function hashText(text) {
       // Synchronous non-cryptographic UI guard; server stores SHA-256 for audit.
@@ -602,6 +631,10 @@
         const fields = Array.from(label.querySelectorAll('textarea, input[type="text"], input:not([type]), [contenteditable="true"]')).filter((field) => !field.matches('[type="hidden"], [type="password"]'));
         const before = fields.filter((field) => field.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING);
         return before[before.length - 1] || fields[0] || null;
+      }
+      const row = trigger.closest('[data-dialogue-row]');
+      if (row) {
+        return row.querySelector('.script-line-text, textarea[name$="[body]"]');
       }
       return null;
     }
@@ -648,6 +681,10 @@
       const id = Number(els.prompt.value || 0);
       return (state.bootstrap?.prompts || []).find((prompt) => Number(prompt.id) === id) || null;
     }
+    function selectedEditorPrompt() {
+      const id = Number(els.editorPrompt?.value || els.prompt.value || 0);
+      return (state.bootstrap?.prompts || []).find((prompt) => Number(prompt.id) === id) || null;
+    }
     function selectedProvider() {
       const id = Number(els.provider.value || 0);
       return (state.bootstrap?.providers || []).find((provider) => Number(provider.id) === id) || null;
@@ -690,10 +727,14 @@
     function syncModels() {
       const provider = selectedProvider();
       if (!provider || !els.model) return;
+      const preference = llmPreference();
+      const preferredModel = String(preference.providerId || '') === String(provider.id) ? String(preference.model || '').trim() : '';
       const baseModel = String(provider.model || '').trim();
-      populateSelect(els.model, baseModel ? [{ id: baseModel }] : [], (model) => model.id, (model) => model.id, baseModel);
+      const initialModel = preferredModel || baseModel;
+      populateSelect(els.model, initialModel ? [{ id: initialModel }] : [], (model) => model.id, (model) => model.id, initialModel);
       const baseUrl = String(provider.base_url || '').replace(/\/+$/, '');
       if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?::\d+)?(?:\/|$)/i.test(baseUrl)) {
+        saveLlmPreference();
         return;
       }
       const requestId = state.modelRequestId + 1;
@@ -703,11 +744,14 @@
         .then((json) => {
           if (state.modelRequestId !== requestId) return;
           const ids = Array.from(new Set((Array.isArray(json.data) ? json.data : []).map((model) => String(model.id || '').trim()).filter(Boolean)));
+          if (preferredModel && !ids.includes(preferredModel)) ids.unshift(preferredModel);
           if (baseModel && !ids.includes(baseModel)) ids.unshift(baseModel);
-          populateSelect(els.model, ids.map((id) => ({ id })), (model) => model.id, (model) => model.id, baseModel || ids[0]);
+          populateSelect(els.model, ids.map((id) => ({ id })), (model) => model.id, (model) => model.id, preferredModel || baseModel || ids[0]);
+          saveLlmPreference();
         })
         .catch(() => {
-          if (baseModel) populateSelect(els.model, [{ id: baseModel }], (model) => model.id, (model) => model.id, baseModel);
+          if (initialModel) populateSelect(els.model, [{ id: initialModel }], (model) => model.id, (model) => model.id, initialModel);
+          saveLlmPreference();
         });
     }
     function selectedVersion() {
@@ -716,24 +760,58 @@
       const versions = prompt ? state.bootstrap.prompt_versions[prompt.id] || [] : [];
       return versions.find((version) => Number(version.id) === id) || null;
     }
+    function selectedEditorVersion() {
+      const id = Number(els.editorVersion?.value || els.version.value || 0);
+      const prompt = selectedEditorPrompt();
+      const versions = prompt ? state.bootstrap.prompt_versions[prompt.id] || [] : [];
+      return versions.find((version) => Number(version.id) === id) || null;
+    }
+    function loadVersionIntoEditor(version) {
+      if (!version) return;
+      if (els.version) els.version.value = String(version.id);
+      els.system.value = version.system_template || '';
+      els.user.value = version.user_template || '';
+      els.contract.value = version.output_contract || '';
+    }
+    function applyPromptLibrary(data, selectedPromptId) {
+      if (!state.bootstrap) return;
+      state.bootstrap.prompts = data.prompts || [];
+      state.bootstrap.prompt_versions = data.prompt_versions || {};
+      const promptId = Number(selectedPromptId || data.selected_prompt_id || els.prompt.value || 0);
+      const fallbackPrompt = state.bootstrap.prompts.find((prompt) => Number(prompt.id) === promptId) || state.bootstrap.prompts.find((prompt) => Number(prompt.is_default) === 1) || state.bootstrap.prompts[0];
+      populateSelect(els.prompt, state.bootstrap.prompts, (prompt) => prompt.name, (prompt) => prompt.id, fallbackPrompt?.id);
+      syncVersions();
+      renderPromptEditor();
+    }
     function syncVersions() {
       const prompt = selectedPrompt();
       const versions = prompt ? state.bootstrap.prompt_versions[prompt.id] || [] : [];
       populateSelect(els.version, versions, (version) => `v${version.version_number} · ${version.status}`, (version) => version.id, prompt?.current_version_id);
       const version = selectedVersion() || versions[0];
-      if (version) {
-        els.system.value = version.system_template || '';
-        els.user.value = version.user_template || '';
-        els.contract.value = version.output_contract || '';
-      }
+      if (version) loadVersionIntoEditor(version);
+      renderPromptEditor();
+    }
+    function renderPromptEditor() {
+      if (!els.promptEditor || !state.bootstrap) return;
+      const prompt = selectedPrompt();
+      populateSelect(els.editorPrompt, state.bootstrap.prompts || [], (row) => `${row.name}${Number(row.is_default) === 1 ? ' · default' : ''}`, (row) => row.id, prompt?.id);
+      const editorPrompt = selectedEditorPrompt() || prompt;
+      const versions = editorPrompt ? state.bootstrap.prompt_versions[editorPrompt.id] || [] : [];
+      populateSelect(els.editorVersion, versions, (row) => `v${row.version_number} · ${row.status}${Number(row.id) === Number(editorPrompt?.current_version_id) ? ' · active' : ''}`, (row) => row.id, els.version.value || editorPrompt?.current_version_id);
+      if (els.editorName) els.editorName.value = editorPrompt?.name || '';
+      if (els.editorDescription) els.editorDescription.value = editorPrompt?.description || '';
+      if (els.editorOutputMode) els.editorOutputMode.value = editorPrompt?.output_mode || 'replacement_text';
     }
     function renderBootstrap(data) {
       state.bootstrap = data;
       const defaultPrompt = data.prompts.find((prompt) => Number(prompt.is_default) === 1) || data.prompts[0];
+      const preference = llmPreference();
+      const preferredProvider = data.providers.find((provider) => String(provider.id) === String(preference.providerId || ''));
+      const defaultProvider = preferredProvider || data.providers.find((provider) => Number(provider.is_default) === 1) || data.providers[0];
       populateSelect(els.prompt, data.prompts, (prompt) => prompt.name, (prompt) => prompt.id, defaultPrompt?.id);
       populateSelect(els.preset, data.context_presets, (preset) => preset.name, (preset) => preset.id, data.context_presets.find((preset) => preset.preset_key === data.field.default_context_preset)?.id);
       syncContextVariables();
-      populateSelect(els.provider, data.providers, (provider) => `${provider.name} (${provider.execution_mode})`, (provider) => provider.id, data.providers.find((provider) => Number(provider.is_default) === 1)?.id);
+      populateSelect(els.provider, data.providers, (provider) => `${provider.name} (${provider.execution_mode})`, (provider) => provider.id, defaultProvider?.id);
       data.providers.forEach((provider) => {
         const option = els.provider.querySelector(`option[value="${provider.id}"]`);
         if (option) {
@@ -764,6 +842,7 @@
       });
       syncVersions();
       renderTemplatePlaceholders();
+      renderPromptEditor();
     }
     function payloadBase() {
       const instructionIds = Array.from(modal.querySelectorAll('[data-ai-assist-instruction]:checked')).map((input) => Number(input.value));
@@ -928,7 +1007,116 @@
       state.bootstrap.prompt_versions[prompt.id] = data.versions;
       prompt.current_version_id = data.version.id;
       syncVersions();
+      renderPromptEditor();
       setStatus(`Saved prompt version v${data.version.version_number}.`, 'success');
+      setPromptEditorStatus(`Saved prompt version v${data.version.version_number}.`, 'success');
+    }
+    async function managePrompt(promptAction, extraPayload) {
+      if (!state.field) return null;
+      const data = await api(config.endpoints.managePrompt, {
+        field_key: state.field.fieldKey,
+        prompt_action: promptAction,
+        ...(extraPayload || {}),
+      });
+      applyPromptLibrary(data, extraPayload?.prompt_id);
+      return data;
+    }
+    function openPromptEditor() {
+      if (!els.promptEditor) return;
+      renderPromptEditor();
+      setPromptEditorStatus('', '');
+      els.promptEditor.hidden = false;
+      els.editorName?.focus();
+    }
+    function closePromptEditor() {
+      if (!els.promptEditor) return;
+      els.promptEditor.hidden = true;
+    }
+    async function savePromptSettings() {
+      const prompt = selectedEditorPrompt();
+      if (!prompt) return;
+      try {
+        setPromptEditorStatus('Saving prompt settings...', '');
+        await managePrompt('update_prompt', {
+          prompt_id: Number(prompt.id),
+          name: els.editorName?.value || '',
+          description: els.editorDescription?.value || '',
+          output_mode: els.editorOutputMode?.value || 'replacement_text',
+        });
+        setPromptEditorStatus('Prompt settings saved.', 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
+    async function createPrompt() {
+      try {
+        setPromptEditorStatus('Creating prompt...', '');
+        const prompt = selectedEditorPrompt() || selectedPrompt();
+        const name = (els.editorName?.value || '').trim() || `New ${state.field.label || 'field'} prompt`;
+        const note = (els.note?.value || '').trim() || 'Created from prompt template editor.';
+        const data = await managePrompt('create_prompt', {
+          name,
+          description: els.editorDescription?.value || '',
+          output_mode: els.editorOutputMode?.value || prompt?.output_mode || 'replacement_text',
+          system_template: els.system.value || '',
+          user_template: els.user.value || '',
+          output_contract: els.contract.value || '',
+          change_note: note,
+        });
+        applyPromptLibrary(data, data.selected_prompt_id);
+        setPromptEditorStatus('Prompt created.', 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
+    async function setDefaultPrompt() {
+      const prompt = selectedEditorPrompt();
+      if (!prompt) return;
+      try {
+        setPromptEditorStatus('Setting default prompt...', '');
+        await managePrompt('set_default_prompt', { prompt_id: Number(prompt.id) });
+        setPromptEditorStatus('Default prompt updated.', 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
+    async function setCurrentVersion() {
+      const prompt = selectedEditorPrompt();
+      const version = selectedEditorVersion();
+      if (!prompt || !version) return;
+      try {
+        setPromptEditorStatus('Selecting active version...', '');
+        await managePrompt('set_current_version', { prompt_id: Number(prompt.id), version_id: Number(version.id) });
+        if (els.prompt) els.prompt.value = String(prompt.id);
+        if (els.version) els.version.value = String(version.id);
+        loadVersionIntoEditor(version);
+        setPromptEditorStatus(`v${version.version_number} is now active.`, 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
+    async function deletePrompt() {
+      const prompt = selectedEditorPrompt();
+      if (!prompt || !window.confirm(`Delete prompt "${prompt.name}" from this field? Existing run history will remain.`)) return;
+      try {
+        setPromptEditorStatus('Deleting prompt...', '');
+        await managePrompt('archive_prompt', { prompt_id: Number(prompt.id) });
+        setPromptEditorStatus('Prompt deleted from this field.', 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
+    async function deleteVersion() {
+      const prompt = selectedEditorPrompt();
+      const version = selectedEditorVersion();
+      if (!prompt || !version || !window.confirm(`Delete version v${version.version_number}? Existing run history will remain.`)) return;
+      try {
+        setPromptEditorStatus('Deleting version...', '');
+        await managePrompt('archive_version', { prompt_id: Number(prompt.id), version_id: Number(version.id) });
+        setPromptEditorStatus('Version deleted.', 'success');
+      } catch (err) {
+        setPromptEditorStatus(err.message, 'danger');
+      }
     }
     async function testProvider() {
       try {
@@ -971,6 +1159,7 @@
     }
     function close() {
       modal.hidden = true;
+      closePromptEditor();
       document.body.classList.remove('has-open-modal');
       if (state.trigger) state.trigger.focus();
     }
@@ -986,13 +1175,28 @@
       if (event.key === 'Escape' && !modal.hidden) close();
     });
     els.prompt.addEventListener('change', syncVersions);
+    els.version.addEventListener('change', () => loadVersionIntoEditor(selectedVersion()));
     els.preset.addEventListener('change', syncContextVariables);
     els.contextVariables?.addEventListener('change', renderTemplatePlaceholders);
     els.provider.addEventListener('change', syncModels);
+    els.model?.addEventListener('change', saveLlmPreference);
     els.preview.addEventListener('click', preview);
     els.generate.addEventListener('click', generate);
     $('[data-ai-assist-save-version]').addEventListener('click', saveVersion);
     $('[data-ai-assist-test-provider]').addEventListener('click', testProvider);
+    $('[data-ai-assist-open-prompt-editor]')?.addEventListener('click', openPromptEditor);
+    $('[data-ai-assist-close-prompt-editor]')?.addEventListener('click', closePromptEditor);
+    $('[data-ai-assist-editor-save-settings]')?.addEventListener('click', savePromptSettings);
+    $('[data-ai-assist-editor-new-prompt]')?.addEventListener('click', createPrompt);
+    $('[data-ai-assist-editor-set-default]')?.addEventListener('click', setDefaultPrompt);
+    $('[data-ai-assist-editor-use-version]')?.addEventListener('click', setCurrentVersion);
+    $('[data-ai-assist-editor-delete-prompt]')?.addEventListener('click', deletePrompt);
+    $('[data-ai-assist-editor-delete-version]')?.addEventListener('click', deleteVersion);
+    els.editorPrompt?.addEventListener('change', () => {
+      if (els.prompt) els.prompt.value = els.editorPrompt.value;
+      syncVersions();
+    });
+    els.editorVersion?.addEventListener('change', () => loadVersionIntoEditor(selectedEditorVersion()));
   }
   function setupAiAssistBatches() {
     const config = window.NBB_AI_ASSIST;

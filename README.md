@@ -11,26 +11,37 @@ This system keeps your musical context low while letting the GPT write dynamical
 - Custom GPT pulls compact working packets automatically through a Cloudflare Worker proxy.
 - GPT previews recipes tailored to the active scene.
 - GPT saves only accepted dialogue, canon, recipe previews, or notes.
+- Internal AI Field Assist can rewrite individual fields or batches inside the browser UI, using mock, browser-local LM Studio, or OpenAI-compatible provider profiles.
 
-## Folder map
+## Code File Tree
 
-| Folder | Purpose |
+| Path | Purpose |
 |---|---|
-| `app/` | The PHP website uploaded to Hostinger. |
-| `app/sql/` | MySQL schema and seed data. |
-| `gpt/` | Custom GPT instructions, OpenAPI schema, prompts, tests. |
-| `docs/` | Step-by-step setup and usage instructions. |
-| `docs/img/` | UI mockup images. |
+| `app/` | Hostinger-uploaded PHP app. |
+| `app/api/` | Legacy Custom GPT Action endpoints plus internal browser JSON endpoints. |
+| `app/api/ai-assist/` | Internal AI Field Assist endpoints for bootstrap, compile, generation, local-provider runs, prompt/version management, and decision logging. |
+| `app/api/gpt-v2/` | GPT v2 runtime endpoints. |
+| `app/assets/` | Main Studio CSS/JS; `app/assets/js/app.js` owns shared AI Assist modal behavior. |
+| `app/sister-site/` | Musical-editing sister UI, including script editor, exchange setup, song tools, prompt builder, and sister-site-specific JS/CSS. |
+| `app/sister-site/includes/` | Sister-site bootstrap, layout, and shared action helpers. |
+| `app/src/` | Shared PHP bootstrap, helpers, Repository, AI Assist services, and GPT v2 runtime services. |
+| `app/src/AiAssist/` | AI Field Assist field registry, context resolvers, prompt compiler, prompt repository, providers, run repository, and schema seeding. |
+| `app/src/AiRuntime/` | GPT v2 planner, manifest, operation execution, context, audit, and instruction services. |
+| `app/sql/` | Canonical Hostinger-safe MySQL schema and seeds. |
+| `cloudflare/` | Worker proxy used by the Custom GPT to reach Hostinger reliably. |
+| `custom-gpt-v2/` | GPT v2 OpenAPI schema, setup docs, instructions, and test prompts. |
+| `docs/` | Setup, architecture, AI Assist, security, troubleshooting, local dev, and deployment docs. |
+| `gpt/` | Legacy Custom GPT instructions, OpenAPI schemas, setup notes, and action tests. |
+| `scripts/` | Test, local development, live-data sync, token copy, and deployment scripts. |
+| `tests/` | Static, contract, GPT v2, sister-site, song, and Playwright test coverage. |
 | `cursor/` | Cursor rules and agent instructions. |
 | `CODE_MAP.md` | **Agent file router — read before searching code.** |
-| `scripts/` | Test, local development, live-data sync, and deployment scripts. |
-| `tests/` | Static tests. |
-| `cloudflare/` | Worker proxy used by the Custom GPT to reach Hostinger reliably. |
 
 ## Constraints intentionally chosen
 
 - No external PHP packages.
-- No OpenAI API key required.
+- No OpenAI API key required for the legacy Custom GPT Action workflow.
+- Optional app-side AI Field Assist providers can use local LM Studio, deterministic mock mode, or an OpenAI-compatible server profile configured by `secret_ref`.
 - MySQL only for Hostinger shared hosting.
 - GPT Actions secured with `X-NBB-Action-Token` through the Cloudflare Worker.
 - Additive saves instead of destructive overwrites.

@@ -76,6 +76,8 @@ Run the action health check.
 - Remote CLI installer.
 - MySQL schema and seed data.
 - Website UI for scenes, characters, dialogue, locks, living bible notes, recipes, and rule versions.
+- Sister-site musical editor for scene setup, exchange setup, script editing, songs, brainstorming, and prompt building.
+- Internal AI Field Assist for field-level and section-level browser UI rewrites, including a prompt template editor with prompt create/delete/default/active-version controls.
 - Custom GPT instructions.
 - OpenAPI Action schema.
 - Cursor agent instructions and test scripts.
@@ -94,7 +96,7 @@ Run the action health check.
 
 ## Main assumption
 
-The website does **not** call OpenAI directly. The Custom GPT calls your PHP endpoints. That means you do not need an OpenAI API key for this setup.
+The legacy Custom GPT workflow does **not** require the website to call OpenAI directly. The Custom GPT calls your PHP endpoints, so you do not need an OpenAI API key for the GPT Action setup.
 
 The production GPT call path is:
 
@@ -103,6 +105,8 @@ Custom GPT -> Cloudflare Worker -> Hostinger PHP -> MySQL
 ```
 
 See `docs/10_CLOUDFLARE_GPT_PROXY.md`.
+
+Separately, authenticated browser users can use AI Field Assist inside the app. That internal tool can run through deterministic mock mode, browser-local LM Studio, or an OpenAI-compatible server profile when configured. It does not change the legacy Custom GPT Action contract.
 
 ## Manual upload fallback
 

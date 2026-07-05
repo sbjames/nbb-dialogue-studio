@@ -204,6 +204,69 @@ final class AiAssistService
     }
 
     /** @return array<string,mixed> */
+    public function managePrompt(array $payload, ?int $userId): array
+    {
+        Database::ensureSchema();
+        $field = FieldRegistry::get((string)($payload['field_key'] ?? ''));
+        $fieldKey = (string)$field['field_key'];
+        $action = (string)($payload['prompt_action'] ?? '');
+        $createdBy = $userId ? 'user-' . $userId : 'web-ui';
+        if ($action === 'create_prompt') {
+            $prompt = $this->prompts->createPromptForField(
+                $fieldKey,
+                (string)($payload['name'] ?? ''),
+                (string)($payload['description'] ?? ''),
+                (string)($payload['output_mode'] ?? 'replacement_text'),
+                (string)($payload['system_template'] ?? ''),
+                (string)($payload['user_template'] ?? ''),
+                (string)($payload['output_contract'] ?? ''),
+                (string)($payload['change_note'] ?? ''),
+                $createdBy
+            );
+            return $this->promptLibrary($fieldKey, (int)$prompt['id']);
+        }
+        $promptId = (int)($payload['prompt_id'] ?? 0);
+        if ($promptId <= 0) {
+            throw new \RuntimeException('Prompt is required.');
+        }
+        if ($action === 'update_prompt') {
+            $prompt = $this->prompts->updatePromptForField(
+                $promptId,
+                $fieldKey,
+                (string)($payload['name'] ?? ''),
+                (string)($payload['description'] ?? ''),
+                (string)($payload['output_mode'] ?? 'replacement_text')
+            );
+            return $this->promptLibrary($fieldKey, (int)$prompt['id']);
+        }
+        if ($action === 'set_default_prompt') {
+            $this->prompts->setFieldDefaultPrompt($fieldKey, $promptId);
+            return $this->promptLibrary($fieldKey, $promptId);
+        }
+        if ($action === 'set_current_version') {
+            $versionId = (int)($payload['version_id'] ?? 0);
+            if ($versionId <= 0) {
+                throw new \RuntimeException('Version is required.');
+            }
+            $this->prompts->setCurrentVersionForField($promptId, $fieldKey, $versionId);
+            return $this->promptLibrary($fieldKey, $promptId);
+        }
+        if ($action === 'archive_prompt') {
+            $this->prompts->archivePromptForField($promptId, $fieldKey);
+            return $this->promptLibrary($fieldKey);
+        }
+        if ($action === 'archive_version') {
+            $versionId = (int)($payload['version_id'] ?? 0);
+            if ($versionId <= 0) {
+                throw new \RuntimeException('Version is required.');
+            }
+            $this->prompts->archiveVersionForField($promptId, $fieldKey, $versionId);
+            return $this->promptLibrary($fieldKey, $promptId);
+        }
+        throw new \RuntimeException('Unsupported prompt action.');
+    }
+
+    /** @return array<string,mixed> */
     public function testProvider(array $payload): array
     {
         $provider = $this->prompts->requireProvider($this->positiveInt($payload['provider_profile_id'] ?? null));
@@ -353,6 +416,21 @@ final class AiAssistService
     private function nonNegativeInt(mixed $value): ?int
     {
         return is_numeric((string)$value) && (int)$value >= 0 ? (int)$value : null;
+    }
+
+    /** @return array<string,mixed> */
+    private function promptLibrary(string $fieldKey, ?int $selectedPromptId = null): array
+    {
+        $prompts = $this->prompts->promptsForField($fieldKey);
+        $promptVersions = [];
+        foreach ($prompts as $prompt) {
+            $promptVersions[(int)$prompt['id']] = $this->prompts->versionsForPrompt((int)$prompt['id']);
+        }
+        return [
+            'prompts' => $prompts,
+            'prompt_versions' => $promptVersions,
+            'selected_prompt_id' => $selectedPromptId,
+        ];
     }
 
     /** @param array<string,mixed> $payload @param array<string,mixed> $provider */

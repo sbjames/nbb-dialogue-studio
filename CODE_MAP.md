@@ -33,6 +33,7 @@ If the task is not sister-site work, read root `AGENTS.md` only. Do not load sis
 | Cloudflare Worker GPT proxy | [8. Cloudflare Worker](#8-cloudflare-worker) |
 | Custom GPT setup docs only (no PHP changes) | [9. GPT Docs Only](#9-gpt-docs-only) |
 | Tests or CI checks | [10. Tests](#10-tests) |
+| Internal AI Field Assist, prompt templates, app-side providers | [11. AI Field Assist](#11-ai-field-assist) |
 
 When unsure, ask one clarifying question instead of scanning the whole repo.
 
@@ -324,6 +325,43 @@ Do **not** open, search, or edit these by default:
 **Do not open**
 
 - Broad repo search — fix the contract under test
+
+---
+
+## 11. AI Field Assist
+
+**Signals:** AI Assist modal, prompt templates, prompt versions, provider/model selector, `AI Generate section`, LM Studio, browser-local provider, `ai_assist_*` tables.
+
+**Read first**
+
+- `docs/AI_FIELD_ASSIST.md`
+- `app/src/AiAssist/FieldRegistry.php`
+- `app/src/AiAssist/PromptRepository.php`
+- `app/src/AiAssist/AiAssistService.php`
+- `app/api/ai-assist/bootstrap.php` or the one endpoint being changed
+
+**Likely edit**
+
+- `app/api/ai-assist/*.php` — internal authenticated JSON endpoints
+- `app/src/AiAssist/*.php` — field registry, prompt repository, compiler, context, service, run persistence
+- `app/src/AiAssist/Providers/*.php` — provider adapters and provider result shape
+- `app/assets/js/app.js` — shared AI Assist modal, prompt editor, provider/model behavior
+- `app/sister-site/includes/layout.php` — sister-site shared modal markup
+- `app/sister-site/assets/js/sister-site.js` — sister-site field enhancement and batch controls
+- `app/sister-site/assets/css/sister-site.css` — sister-site AI Assist placement and modal styling
+- `app/admin/ai-assist.php` — management readback
+- `app/sql/schema.sql` — `ai_assist_*` schema
+
+**Tests**
+
+- `bash scripts/test_ai_assist.sh`
+- `tests/gpt-v2/ai_assist_*_test.php`
+- Matching Playwright AI Assist test when browser-local or UI behavior changes
+
+**Do not open unless needed**
+
+- Legacy `gpt/ACTIONS_OPENAPI*.yaml` — AI Field Assist is internal browser tooling, not the stable Custom GPT Action contract
+- `app/api/get-current-writing-packet.php`, `app/api/get-writing-packet.php` — only if intentionally changing legacy GPT packet reads
 
 ---
 

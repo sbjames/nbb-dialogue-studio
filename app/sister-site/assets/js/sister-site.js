@@ -178,6 +178,16 @@
         if (value !== '') button.setAttribute(`data-ai-parent-${key.replaceAll('_', '-')}`, String(value));
       });
       field.dataset.aiAssistEnhanced = '1';
+      if (field.classList.contains('script-line-text')) {
+        const controls = field.closest('[data-dialogue-row]')?.querySelector('.script-line-controls');
+        if (controls && !controls.querySelector('[data-ai-assist-trigger]')) {
+          button.classList.add('script-tool', 'script-ai-tool');
+          button.textContent = 'AI';
+          button.title = `AI Assist for ${meta.label}`;
+          controls.prepend(button);
+          return;
+        }
+      }
       label.append(button);
     }
 
@@ -215,10 +225,13 @@
 
     function targetForTrigger(trigger) {
       const label = trigger.closest('label');
-      if (!label) return null;
-      const targets = Array.from(label.querySelectorAll('textarea, input[type="text"], input:not([type])')).filter((field) => !field.matches('[type="hidden"], [type="password"]'));
-      const before = targets.filter((field) => field.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING);
-      return before[before.length - 1] || targets[0] || null;
+      if (label) {
+        const targets = Array.from(label.querySelectorAll('textarea, input[type="text"], input:not([type])')).filter((field) => !field.matches('[type="hidden"], [type="password"]'));
+        const before = targets.filter((field) => field.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING);
+        return before[before.length - 1] || targets[0] || null;
+      }
+      const row = trigger.closest('[data-dialogue-row]');
+      return row?.querySelector('.script-line-text, textarea[name$="[body]"]') || null;
     }
 
     function parentContext(trigger) {
@@ -1092,13 +1105,19 @@
       button.type = 'button';
       button.className = 'btn ai-batch-trigger';
       button.setAttribute('data-ai-batch-trigger', '');
-      button.textContent = `AI Generate section (${rows.length})`;
+      button.textContent = `AI section (${rows.length})`;
       button.addEventListener('click', () => openBatch(container));
-      const target = container.querySelector(':scope > .scene-setup-section-body, :scope > .scene-character-fields, :scope > .dialogue-actions, :scope > .toolbar') || container;
+      const form = container.closest('form');
+      const exchangeToolbar = form?.id ? document.querySelector(`[data-trigger-add-line="${CSS.escape(form.id)}"]`)?.closest('.exchange-control-row') : null;
+      const target = exchangeToolbar || container.querySelector(':scope > .scene-setup-section-body, :scope > .scene-character-fields, :scope > .dialogue-actions, :scope > .toolbar') || container;
       const wrapper = document.createElement('div');
-      wrapper.className = 'ai-batch-toolbar';
+      wrapper.className = exchangeToolbar ? 'ai-batch-toolbar script-ai-batch-toolbar' : 'ai-batch-toolbar';
       wrapper.append(button);
-      target.prepend(wrapper);
+      if (exchangeToolbar) {
+        target.insertBefore(wrapper, target.querySelector(':scope > button[type="submit"]') || null);
+      } else {
+        target.prepend(wrapper);
+      }
       container.dataset.aiBatchEnhanced = '1';
     }
 
