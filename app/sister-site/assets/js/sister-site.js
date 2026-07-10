@@ -30,6 +30,45 @@
     return Promise.resolve();
   }
 
+  function setupExchangeRecipeForms(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+
+    function setFieldValue(form, fieldName, value, overwrite) {
+      const field = form.querySelector(`[name="${fieldName}"]`);
+      if (!field) return;
+      if (!overwrite && String(field.value || '').trim() !== '') return;
+      field.value = value || '';
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    scope.querySelectorAll('[data-exchange-recipe-form]').forEach((form) => {
+      if (form.dataset.exchangeRecipeEnhanced === '1') return;
+      form.dataset.exchangeRecipeEnhanced = '1';
+      const select = form.querySelector('[data-exchange-template-select]');
+      if (!select) return;
+
+      select.addEventListener('change', () => {
+        const option = select.options[select.selectedIndex];
+        if (!option || !select.value) return;
+        const overwrite = form.dataset.hasSavedRecipe !== '1';
+        setFieldValue(form, 'label', option.dataset.templateLabel || option.textContent.trim(), overwrite);
+        setFieldValue(form, 'category', option.dataset.templateCategory || 'exchange_recipe', overwrite);
+        setFieldValue(form, 'ui_prefix', option.dataset.templateUiPrefix || '', overwrite);
+        setFieldValue(form, 'tone_intensity', option.dataset.templateToneIntensity || '', overwrite);
+        setFieldValue(form, 'scene_modes', option.dataset.templateSceneModes || '', overwrite);
+        setFieldValue(form, 'use_for', option.dataset.templateUseFor || '', overwrite);
+        setFieldValue(form, 'beats', option.dataset.templateBeats || '', overwrite);
+        setFieldValue(form, 'required_pivot', option.dataset.templateRequiredPivot || '', overwrite);
+        setFieldValue(form, 'comedy_engine', option.dataset.templateComedyEngine || '', overwrite);
+        setFieldValue(form, 'default_a_act', option.dataset.templateDefaultAAct || '', overwrite);
+        setFieldValue(form, 'default_b_response', option.dataset.templateDefaultBResponse || '', overwrite);
+        setFieldValue(form, 'risk_notes', option.dataset.templateRiskNotes || '', overwrite);
+        showToast('Template fields filled.');
+      });
+    });
+  }
+
   function setupSisterAiAssistFields(root) {
     if (!window.NBB_AI_ASSIST || !document.querySelector('[data-ai-assist-modal]')) return;
     const scope = root && root.querySelectorAll ? root : document;
@@ -1124,12 +1163,14 @@
     containers.forEach(addBatchButton);
   }
 
+  setupExchangeRecipeForms(document);
   setupSisterAiAssistFields(document);
   setupSisterAiAssistBatches(document);
   const aiAssistObserver = new MutationObserver((mutations) => {
     mutations.forEach((mutation) => {
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType === Node.ELEMENT_NODE) {
+          setupExchangeRecipeForms(node);
           setupSisterAiAssistFields(node);
           setupSisterAiAssistBatches(node);
         }

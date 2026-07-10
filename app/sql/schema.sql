@@ -1055,3 +1055,58 @@ CREATE TABLE IF NOT EXISTS ai_assist_run_results (
   UNIQUE KEY uq_ai_assist_run_result (run_id, result_index),
   CONSTRAINT fk_ai_assist_run_results_run FOREIGN KEY (run_id) REFERENCES ai_assist_runs(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Dialogue Generator (local LLM, sister-site) — also created at runtime by dgen_ensure_schema()
+CREATE TABLE IF NOT EXISTS dgen_prompt_templates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(190) NOT NULL,
+  type VARCHAR(60) NOT NULL DEFAULT 'single_exchange',
+  body LONGTEXT NOT NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_dgen_prompt_templates_type (type, is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_context_templates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  config_json LONGTEXT NOT NULL,
+  is_current TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_generations (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  scene_id INT NULL,
+  recipe_id INT NULL,
+  prompt_template_id INT NULL,
+  mode VARCHAR(40) NOT NULL DEFAULT 'single_exchange',
+  source_mode VARCHAR(40) NOT NULL DEFAULT 'exchange_plan',
+  request_json LONGTEXT NULL,
+  response_json LONGTEXT NULL,
+  raw_response LONGTEXT NULL,
+  status VARCHAR(40) NOT NULL DEFAULT 'generated',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_dgen_generations_scene (scene_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_generation_lines (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  generation_id INT NOT NULL,
+  line_order INT NOT NULL DEFAULT 0,
+  speaker_slot VARCHAR(4) NOT NULL DEFAULT 'A',
+  speaker VARCHAR(190) NOT NULL DEFAULT '',
+  beat VARCHAR(190) NULL,
+  text LONGTEXT NOT NULL,
+  action LONGTEXT NULL,
+  is_locked TINYINT(1) NOT NULL DEFAULT 0,
+  is_accepted TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_dgen_generation_lines_gen (generation_id, line_order),
+  CONSTRAINT fk_dgen_generation_lines_gen FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

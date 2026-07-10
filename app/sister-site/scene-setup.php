@@ -282,7 +282,7 @@ sister_site_page_start($isEditing ? 'Edit Scene' : 'New Scene', 'scene-setup');
         </div>
       </details>
 
-      <details class="scene-setup-section">
+      <details class="scene-setup-section" open>
         <summary>Witnesses & objects</summary>
         <div class="scene-setup-section-body">
           <label class="field">Public witnesses

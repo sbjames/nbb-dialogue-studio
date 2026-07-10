@@ -2622,6 +2622,7 @@ final class Repository
             throw new RuntimeException('Exchange recipe template title is required.');
         }
         $slug = trim((string)($template['slug'] ?? '')) ?: slugify($title);
+        $slug = self::uniqueExchangeRecipeTemplateSlug($slug, $id > 0 ? $id : null);
         $before = $id > 0 ? self::snapshotRecord('exchange_recipe_templates', $id) : null;
         $params = [
             $slug,
@@ -2648,6 +2649,83 @@ final class Repository
         }
         self::logRevision('exchange_recipe_templates', $id, $before ? 'update' : 'create', $before, self::snapshotRecord('exchange_recipe_templates', $id), $createdBy, 'exchange-template');
         return $id;
+    }
+
+    public static function searchExchangeRecipes(string $query = '', array $filters = [], int $limit = 150): array
+    {
+        self::ensureExchangeTables();
+        $where = [];
+        $params = [];
+
+        $sceneId = (int)($filters['scene_id'] ?? 0);
+        if ($sceneId > 0) {
+            $where[] = 'se.scene_id = ?';
+            $params[] = $sceneId;
+        }
+
+        $exchangeId = (int)($filters['exchange_id'] ?? 0);
+        if ($exchangeId > 0) {
+            $where[] = 'ser.exchange_id = ?';
+            $params[] = $exchangeId;
+        }
+
+        $templateId = (int)($filters['template_id'] ?? 0);
+        if ($templateId > 0) {
+            $where[] = 'ser.template_id = ?';
+            $params[] = $templateId;
+        }
+
+        $text = trim($query);
+        if ($text !== '') {
+            $like = '%' . $text . '%';
+            $where[] = '(ser.label LIKE ? OR ser.category LIKE ? OR ser.relationship_to_scene_recipe LIKE ? OR ser.use_for LIKE ? OR ser.beats_json LIKE ? OR ser.required_pivot LIKE ? OR ser.tailored_beats LIKE ? OR ser.pressure_path LIKE ? OR ser.risk_notes LIKE ? OR se.label LIKE ? OR sc.title LIKE ? OR COALESCE(ert.title, "") LIKE ?)';
+            array_push($params, $like, $like, $like, $like, $like, $like, $like, $like, $like, $like, $like, $like);
+        }
+
+        $sql = 'SELECT ser.*, se.scene_id, se.exchange_order, se.label AS exchange_label, sc.title AS scene_title, r.title AS parent_scene_recipe_title, r.slug AS parent_scene_recipe_slug, ert.title AS template_title, ert.slug AS template_slug
+                FROM scene_exchange_recipes ser
+                JOIN scene_exchanges se ON se.id = ser.exchange_id
+                JOIN scenes sc ON sc.id = se.scene_id
+                LEFT JOIN recipes r ON r.id = ser.parent_scene_recipe_id
+                LEFT JOIN exchange_recipe_templates ert ON ert.id = ser.template_id';
+        if ($where) {
+            $sql .= ' WHERE ' . implode(' AND ', $where);
+        }
+        $sql .= ' ORDER BY ser.is_current DESC, sc.position ASC, sc.id ASC, se.exchange_order ASC, ser.updated_at DESC, ser.id DESC LIMIT ' . max(1, (int)$limit);
+
+        return rows($sql, $params);
+    }
+
+    public static function searchExchangeRecipeTemplates(string $query = '', array $filters = [], int $limit = 150): array
+    {
+        self::ensureExchangeTables();
+        $where = [];
+        $params = [];
+
+        if (!empty($filters['active_only'])) {
+            $where[] = 'is_active = 1';
+        }
+
+        $category = trim((string)($filters['category'] ?? ''));
+        if ($category !== '') {
+            $where[] = 'category = ?';
+            $params[] = $category;
+        }
+
+        $text = trim($query);
+        if ($text !== '') {
+            $like = '%' . $text . '%';
+            $where[] = '(title LIKE ? OR label LIKE ? OR slug LIKE ? OR category LIKE ? OR use_for LIKE ? OR beats_json LIKE ? OR required_pivot LIKE ? OR risk_notes LIKE ?)';
+            array_push($params, $like, $like, $like, $like, $like, $like, $like, $like);
+        }
+
+        $sql = 'SELECT * FROM exchange_recipe_templates';
+        if ($where) {
+            $sql .= ' WHERE ' . implode(' AND ', $where);
+        }
+        $sql .= ' ORDER BY is_active DESC, category ASC, title ASC LIMIT ' . max(1, (int)$limit);
+
+        return rows($sql, $params);
     }
 
     public static function saveSceneExchangePlan(int $sceneId, ?int $parentSceneRecipeId, string $label, array $exchanges, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
@@ -2867,6 +2945,137 @@ final class Repository
         ]);
         self::logRevision('scene_exchange_recipes', $recipeId, 'update', $before, self::snapshotRecord('scene_exchange_recipes', $recipeId), $createdBy, 'exchange-recipe');
         return $recipeId;
+    }
+
+    public static function duplicateExchangeRecipe(int $recipeId, ?int $exchangeId = null, string $createdBy = 'web-ui', bool $makeCurrent = false): int
+    {
+        self::ensureExchangeTables();
+        $existing = self::findExchangeRecipeById($recipeId);
+        if (!$existing) {
+            throw new RuntimeException('Exchange recipe not found.');
+        }
+
+        $targetExchangeId = $exchangeId !== null && $exchangeId > 0 ? $exchangeId : (int)$existing['exchange_id'];
+        $targetExchange = self::findExchangeById($targetExchangeId);
+        if (!$targetExchange) {
+            throw new RuntimeException('Target exchange not found.');
+        }
+
+        return self::saveExchangeRecipe($targetExchangeId, [
+            'template_id' => $existing['template_id'],
+            'parent_scene_recipe_id' => $existing['parent_scene_recipe_id'],
+            'relationship_to_scene_recipe' => $existing['relationship_to_scene_recipe'],
+            'label' => self::duplicateTitle((string)$existing['label'], 'Exchange recipe'),
+            'category' => $existing['category'],
+            'ui_prefix' => $existing['ui_prefix'],
+            'tone_intensity' => $existing['tone_intensity'],
+            'scene_modes_json' => $existing['scene_modes_json'],
+            'use_for' => $existing['use_for'],
+            'beats_json' => $existing['beats_json'],
+            'required_pivot' => $existing['required_pivot'],
+            'comedy_engine_json' => $existing['comedy_engine_json'],
+            'default_a_act' => $existing['default_a_act'],
+            'default_b_response' => $existing['default_b_response'],
+            'tailored_beats' => $existing['tailored_beats'],
+            'pressure_path' => $existing['pressure_path'],
+            'risk_notes' => $existing['risk_notes'],
+        ], $createdBy, $makeCurrent);
+    }
+
+    public static function deleteExchangeRecipe(int $recipeId, string $createdBy = 'web-ui'): array
+    {
+        self::ensureExchangeTables();
+        self::ensureRevisionTables();
+        $existing = self::findExchangeRecipeById($recipeId);
+        if (!$existing) {
+            throw new RuntimeException('Exchange recipe not found.');
+        }
+
+        $before = self::snapshotRecord('scene_exchange_recipes', $recipeId);
+        $replacement = null;
+        $replacementBefore = null;
+        if (!empty($existing['is_current'])) {
+            $replacement = row(
+                'SELECT id FROM scene_exchange_recipes WHERE exchange_id = ? AND id <> ? ORDER BY created_at DESC, id DESC LIMIT 1',
+                [(int)$existing['exchange_id'], $recipeId]
+            );
+            if ($replacement) {
+                $replacementBefore = self::snapshotRecord('scene_exchange_recipes', (int)$replacement['id']);
+            }
+        }
+
+        $pdo = db();
+        try {
+            $pdo->beginTransaction();
+            $deleteStmt = $pdo->prepare('DELETE FROM scene_exchange_recipes WHERE id = ?');
+            $deleteStmt->execute([$recipeId]);
+            self::logRevision('scene_exchange_recipes', $recipeId, 'delete', $before, null, $createdBy, 'exchange-recipe');
+
+            if ($replacement) {
+                $setStmt = $pdo->prepare('UPDATE scene_exchange_recipes SET is_current = 1 WHERE id = ?');
+                $setStmt->execute([(int)$replacement['id']]);
+                self::logRevision(
+                    'scene_exchange_recipes',
+                    (int)$replacement['id'],
+                    'update',
+                    $replacementBefore,
+                    self::snapshotRecord('scene_exchange_recipes', (int)$replacement['id']),
+                    $createdBy,
+                    'exchange-recipe',
+                    null,
+                    'Promoted newest remaining recipe after deleting the current recipe.'
+                );
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $existing;
+    }
+
+    public static function duplicateExchangeRecipeTemplate(int $templateId, string $createdBy = 'web-ui'): int
+    {
+        self::ensureExchangeTables();
+        $existing = self::findExchangeRecipeTemplateBySlugOrId($templateId);
+        if (!$existing) {
+            throw new RuntimeException('Exchange recipe template not found.');
+        }
+
+        return self::saveExchangeRecipeTemplate([
+            'title' => self::duplicateTitle((string)$existing['title'], 'Exchange recipe template'),
+            'label' => self::duplicateTitle((string)($existing['label'] ?: $existing['title']), 'Exchange recipe template'),
+            'category' => $existing['category'],
+            'ui_prefix' => $existing['ui_prefix'],
+            'tone_intensity' => $existing['tone_intensity'],
+            'scene_modes_json' => $existing['scene_modes_json'],
+            'use_for' => $existing['use_for'],
+            'beats_json' => $existing['beats_json'],
+            'required_pivot' => $existing['required_pivot'],
+            'comedy_engine_json' => $existing['comedy_engine_json'],
+            'default_a_act' => $existing['default_a_act'],
+            'default_b_response' => $existing['default_b_response'],
+            'risk_notes' => $existing['risk_notes'],
+            'is_active' => $existing['is_active'],
+        ], $createdBy);
+    }
+
+    public static function deleteExchangeRecipeTemplate(int $templateId, string $createdBy = 'web-ui'): array
+    {
+        self::ensureExchangeTables();
+        self::ensureRevisionTables();
+        $existing = self::findExchangeRecipeTemplateBySlugOrId($templateId);
+        if (!$existing) {
+            throw new RuntimeException('Exchange recipe template not found.');
+        }
+
+        $before = self::snapshotRecord('exchange_recipe_templates', $templateId);
+        execute_sql('DELETE FROM exchange_recipe_templates WHERE id = ?', [$templateId]);
+        self::logRevision('exchange_recipe_templates', $templateId, 'delete', $before, null, $createdBy, 'exchange-template');
+        return $existing;
     }
 
     public static function saveExchangeDialogue(int $exchangeId, string $label, array $lines, string $createdBy = 'user', ?string $notes = null, bool $makeCurrent = true, ?string $sourcePrompt = null): int
@@ -3601,6 +3810,27 @@ final class Repository
     private static function basicStatus(string $status): string
     {
         return in_array($status, ['active', 'experimental', 'deprecated', 'locked'], true) ? $status : 'active';
+    }
+
+    private static function uniqueExchangeRecipeTemplateSlug(string $slug, ?int $ignoreId = null): string
+    {
+        $baseSlug = slugify($slug) ?: 'exchange-recipe-template';
+        $candidate = $baseSlug;
+        $counter = 2;
+        while ($existing = row('SELECT id FROM exchange_recipe_templates WHERE slug = ?', [$candidate])) {
+            if ($ignoreId !== null && (int)$existing['id'] === $ignoreId) {
+                return $candidate;
+            }
+            $candidate = $baseSlug . '-' . $counter;
+            $counter++;
+        }
+        return $candidate;
+    }
+
+    private static function duplicateTitle(string $value, string $fallback): string
+    {
+        $base = trim($value) !== '' ? trim($value) : $fallback;
+        return preg_match('/\s+\(Copy(?:\s+\d+)?\)$/', $base) ? $base . ' 2' : $base . ' (Copy)';
     }
 
     private static function variableStatus(string $status): string
