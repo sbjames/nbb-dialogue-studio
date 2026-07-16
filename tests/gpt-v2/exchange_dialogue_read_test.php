@@ -23,6 +23,9 @@ assert_contains($database, "], null, ['exchange.dialogue.current_scene','exchang
 assert_contains($handler, "'exchange.dialogue.current_scene' => \$this->currentSceneExchangeDialogue(\$payload)", 'Repository handler routes current scene exchange dialogue operation');
 assert_contains($handler, 'currentSceneExchangeDialogue', 'Repository handler implements current scene exchange dialogue packet');
 assert_contains($handler, 'Do not fall back to scene dialogue versions such as Exchange 1 Only.', 'Repository operation warns against Exchange 1 Only fallback');
+assert_contains($handler, "'original_beats'", 'Exchange recipe readback includes original structural beats');
+assert_contains($handler, "'exchange_beat_id'", 'Exchange dialogue readback includes canonical beat identity');
+assert_contains($handler, "'beat_label'", 'Exchange dialogue readback retains the canonical beat label field');
 
 assert_contains($migration, 'exchange.dialogue.current_scene', 'Migration seeds current scene exchange dialogue operation');
 assert_contains($migration, 'exchange.dialogue.read', 'Migration seeds exchange dialogue read intent');

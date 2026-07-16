@@ -233,6 +233,29 @@ final class Repository
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
         execute_sql(
+            'CREATE TABLE IF NOT EXISTS scene_exchange_beats (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                beat_key VARCHAR(80) NOT NULL UNIQUE,
+                exchange_id INT NOT NULL,
+                source_exchange_recipe_id INT NULL,
+                source_beat_order INT NULL,
+                beat_order INT NULL,
+                speaker_slot VARCHAR(4) NULL,
+                recipe_beat LONGTEXT NULL,
+                adapted_beat LONGTEXT NULL,
+                row_version INT NOT NULL DEFAULT 1,
+                is_active TINYINT(1) NOT NULL DEFAULT 1,
+                created_by VARCHAR(80) DEFAULT "user",
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_scene_exchange_beats_order (exchange_id, beat_order),
+                INDEX idx_scene_exchange_beats_active (exchange_id, is_active, beat_order),
+                INDEX idx_scene_exchange_beats_recipe (source_exchange_recipe_id),
+                CONSTRAINT fk_scene_exchange_beats_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+                CONSTRAINT fk_scene_exchange_beats_recipe FOREIGN KEY (source_exchange_recipe_id) REFERENCES scene_exchange_recipes(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        execute_sql(
             'CREATE TABLE IF NOT EXISTS exchange_dialogue_lines (
                 id INT AUTO_INCREMENT PRIMARY KEY,
                 exchange_dialogue_version_id INT NOT NULL,
@@ -315,11 +338,41 @@ final class Repository
                 CONSTRAINT fk_exchange_variables_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
         );
+        self::ensureExchangeBeatColumns();
         set_setting('exchange_context_budget_thin', setting('exchange_context_budget_thin') ?: '{"scene_mode":"thin","exchange_dialogue_lines":20,"exchange_summaries":12,"variables":8}');
         set_setting('exchange_context_budget_normal', setting('exchange_context_budget_normal') ?: '{"scene_mode":"normal","exchange_dialogue_lines":40,"exchange_summaries":20,"variables":14}');
         set_setting('exchange_context_budget_deep', setting('exchange_context_budget_deep') ?: '{"scene_mode":"deep","exchange_dialogue_lines":80,"exchange_summaries":40,"variables":30}');
         self::seedDefaultExchangeRecipeTemplates();
         $ensured = true;
+        self::backfillExchangeBeats();
+    }
+
+    private static function ensureExchangeBeatColumns(): void
+    {
+        $columns = [
+            ['dialogue_lines', 'exchange_beat_id', 'ALTER TABLE dialogue_lines ADD COLUMN exchange_beat_id INT NULL AFTER exchange_label'],
+            ['exchange_dialogue_lines', 'exchange_beat_id', 'ALTER TABLE exchange_dialogue_lines ADD COLUMN exchange_beat_id INT NULL AFTER evidence_used'],
+            ['dgen_generations', 'exchange_id', 'ALTER TABLE dgen_generations ADD COLUMN exchange_id INT NULL AFTER scene_id'],
+            ['dgen_generation_lines', 'exchange_beat_id', 'ALTER TABLE dgen_generation_lines ADD COLUMN exchange_beat_id INT NULL AFTER generation_id'],
+        ];
+        foreach ($columns as [$table, $column, $sql]) {
+            if (row('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1', [$table])
+                && !row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1', [$table, $column])) {
+                execute_sql($sql);
+            }
+        }
+        $indexes = [
+            ['dialogue_lines', 'idx_dialogue_lines_exchange_beat', 'ALTER TABLE dialogue_lines ADD INDEX idx_dialogue_lines_exchange_beat (exchange_beat_id)'],
+            ['exchange_dialogue_lines', 'idx_exchange_dialogue_lines_beat', 'ALTER TABLE exchange_dialogue_lines ADD INDEX idx_exchange_dialogue_lines_beat (exchange_beat_id)'],
+            ['exchange_dialogue_lines', 'uniq_exchange_dialogue_line_beat', 'ALTER TABLE exchange_dialogue_lines ADD UNIQUE KEY uniq_exchange_dialogue_line_beat (exchange_dialogue_version_id, exchange_beat_id)'],
+            ['dgen_generation_lines', 'idx_dgen_generation_lines_beat', 'ALTER TABLE dgen_generation_lines ADD INDEX idx_dgen_generation_lines_beat (exchange_beat_id)'],
+        ];
+        foreach ($indexes as [$table, $index, $sql]) {
+            if (row('SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? LIMIT 1', [$table])
+                && !row('SELECT INDEX_NAME FROM INFORMATION_SCHEMA.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1', [$table, $index])) {
+                execute_sql($sql);
+            }
+        }
     }
 
     private static function ensureDialogueExchangeColumns(): void
@@ -2428,6 +2481,178 @@ final class Repository
         );
     }
 
+    public static function exchangeBeats(int $exchangeId, bool $activeOnly = true): array
+    {
+        self::ensureExchangeTables();
+        $sql = 'SELECT * FROM scene_exchange_beats WHERE exchange_id = ?';
+        if ($activeOnly) {
+            $sql .= ' AND is_active = 1';
+        }
+        return rows($sql . ' ORDER BY is_active DESC, beat_order ASC, id ASC', [$exchangeId]);
+    }
+
+    private static function beatList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            $decoded = $trimmed !== '' ? json_decode($trimmed, true) : [];
+            $value = is_array($decoded) ? $decoded : preg_split('/\r?\n/', $trimmed);
+        }
+        if (!is_array($value)) {
+            return [];
+        }
+        $beats = [];
+        foreach ($value as $beat) {
+            if (is_array($beat)) {
+                $beat = $beat['adapted_beat'] ?? $beat['label'] ?? $beat['beat'] ?? $beat['text'] ?? '';
+            }
+            $text = trim((string)$beat);
+            if ($text !== '') {
+                $beats[] = $text;
+            }
+        }
+        return $beats;
+    }
+
+    private static function exchangeBeatKey(): string
+    {
+        return 'beat_' . bin2hex(random_bytes(16));
+    }
+
+    private static function mirrorExchangeTailoredBeats(int $exchangeId): void
+    {
+        $beats = rows('SELECT adapted_beat FROM scene_exchange_beats WHERE exchange_id = ? AND is_active = 1 ORDER BY beat_order, id', [$exchangeId]);
+        $values = array_map(static fn(array $beat): string => trim((string)($beat['adapted_beat'] ?? '')), $beats);
+        $recipe = row('SELECT id FROM scene_exchange_recipes WHERE exchange_id = ? ORDER BY is_current DESC, created_at DESC, id DESC LIMIT 1', [$exchangeId]);
+        if ($recipe) {
+            execute_sql('UPDATE scene_exchange_recipes SET tailored_beats = ? WHERE id = ?', [json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), (int)$recipe['id']]);
+        }
+    }
+
+    public static function saveExchangeBeats(int $exchangeId, array $beats, string $createdBy = 'web-ui', bool $archiveMissing = false): array
+    {
+        self::ensureExchangeTables();
+        if (!self::findExchangeById($exchangeId)) {
+            throw new RuntimeException('Exchange not found.');
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $existingRows = rows('SELECT * FROM scene_exchange_beats WHERE exchange_id = ? FOR UPDATE', [$exchangeId]);
+            $byId = [];
+            $byKey = [];
+            foreach ($existingRows as $existing) {
+                $byId[(int)$existing['id']] = $existing;
+                $byKey[(string)$existing['beat_key']] = $existing;
+            }
+            execute_sql('UPDATE scene_exchange_beats SET beat_order = -id WHERE exchange_id = ? AND is_active = 1', [$exchangeId]);
+            $seen = [];
+            $order = 1;
+            foreach ($beats as $beat) {
+                if (!is_array($beat)) {
+                    continue;
+                }
+                $id = (int)($beat['id'] ?? $beat['exchange_beat_id'] ?? 0);
+                $key = trim((string)($beat['beat_key'] ?? ''));
+                $existing = $id > 0 ? ($byId[$id] ?? null) : ($key !== '' ? ($byKey[$key] ?? null) : null);
+                if ($existing && !empty($beat['row_version']) && (int)$beat['row_version'] !== (int)$existing['row_version']) {
+                    throw new RuntimeException('This beat changed in another tab. Reload before saving.');
+                }
+                if (!empty($beat['archive']) || (array_key_exists('is_active', $beat) && empty($beat['is_active']))) {
+                    if ($existing) {
+                        execute_sql('UPDATE scene_exchange_beats SET beat_order=NULL, is_active=0, row_version=row_version+1 WHERE id=?', [(int)$existing['id']]);
+                        $seen[(int)$existing['id']] = true;
+                    }
+                    continue;
+                }
+                $slot = strtoupper(trim((string)($beat['speaker_slot'] ?? '')));
+                $slot = in_array($slot, ['A', 'B', 'C', 'D'], true) ? $slot : null;
+                $recipeBeat = trim((string)($beat['recipe_beat'] ?? ''));
+                $adaptedBeat = trim((string)($beat['adapted_beat'] ?? $beat['beat'] ?? $beat['beat_label'] ?? ''));
+                $sourceRecipeId = (int)($beat['source_exchange_recipe_id'] ?? 0);
+                $sourceRecipeId = $sourceRecipeId > 0 ? $sourceRecipeId : null;
+                if ($existing) {
+                    execute_sql('UPDATE scene_exchange_beats SET source_exchange_recipe_id=?, source_beat_order=?, beat_order=?, speaker_slot=?, recipe_beat=?, adapted_beat=?, row_version=row_version+1, is_active=1 WHERE id=?', [$sourceRecipeId, (int)($beat['source_beat_order'] ?? $order), $order, $slot, $recipeBeat !== '' ? $recipeBeat : null, $adaptedBeat !== '' ? $adaptedBeat : null, (int)$existing['id']]);
+                    $seen[(int)$existing['id']] = true;
+                } else {
+                    $stmt = $pdo->prepare('INSERT INTO scene_exchange_beats (beat_key, exchange_id, source_exchange_recipe_id, source_beat_order, beat_order, speaker_slot, recipe_beat, adapted_beat, created_by) VALUES (?,?,?,?,?,?,?,?,?)');
+                    $stmt->execute([$key !== '' ? $key : self::exchangeBeatKey(), $exchangeId, $sourceRecipeId, (int)($beat['source_beat_order'] ?? $order), $order, $slot, $recipeBeat !== '' ? $recipeBeat : null, $adaptedBeat !== '' ? $adaptedBeat : null, $createdBy]);
+                    $seen[(int)$pdo->lastInsertId()] = true;
+                }
+                $order++;
+            }
+            foreach ($existingRows as $existing) {
+                if (isset($seen[(int)$existing['id']])) {
+                    continue;
+                }
+                if ($archiveMissing) {
+                    execute_sql('UPDATE scene_exchange_beats SET beat_order=NULL, is_active=0, row_version=row_version+1 WHERE id=?', [(int)$existing['id']]);
+                } elseif (!empty($existing['is_active'])) {
+                    execute_sql('UPDATE scene_exchange_beats SET beat_order=?, row_version=row_version+1 WHERE id=?', [$order++, (int)$existing['id']]);
+                }
+            }
+            self::mirrorExchangeTailoredBeats($exchangeId);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+        return self::exchangeBeats($exchangeId);
+    }
+
+    private static function syncExchangeRecipeBeats(int $exchangeId, int $recipeId, mixed $sourceValue, mixed $tailoredValue, string $createdBy): void
+    {
+        $source = self::beatList($sourceValue);
+        $tailored = self::beatList($tailoredValue);
+        $count = max(count($source), count($tailored));
+        if ($count === 0) {
+            return;
+        }
+        $existing = self::exchangeBeats($exchangeId);
+        $beats = [];
+        for ($i = 0; $i < $count; $i++) {
+            $row = $existing[$i] ?? [];
+            $text = $tailored[$i] ?? $source[$i] ?? (string)($row['adapted_beat'] ?? '');
+            $slot = preg_match('/^([A-D])\b[\s:.-]*/i', $text, $match) ? strtoupper($match[1]) : ($row['speaker_slot'] ?? null);
+            $beats[] = ['id' => $row['id'] ?? null, 'beat_key' => $row['beat_key'] ?? null, 'row_version' => $row['row_version'] ?? null, 'source_exchange_recipe_id' => $recipeId, 'source_beat_order' => $i + 1, 'speaker_slot' => $slot, 'recipe_beat' => $source[$i] ?? '', 'adapted_beat' => $text];
+        }
+        self::saveExchangeBeats($exchangeId, $beats, $createdBy, false);
+    }
+
+    public static function backfillExchangeBeats(): void
+    {
+        static $ran = false;
+        if ($ran) {
+            return;
+        }
+        $ran = true;
+        $exchanges = rows('SELECT se.id FROM scene_exchanges se LEFT JOIN scene_exchange_beats seb ON seb.exchange_id=se.id WHERE seb.id IS NULL GROUP BY se.id');
+        foreach ($exchanges as $exchange) {
+            $exchangeId = (int)$exchange['id'];
+            $recipe = self::exchangeRecipeForExchange($exchangeId);
+            $dialogue = self::latestExchangeDialogue($exchangeId, 200);
+            $source = self::beatList($recipe['beats_json'] ?? []);
+            $tailored = self::beatList($recipe['tailored_beats'] ?? []);
+            $lines = is_array($dialogue['lines'] ?? null) ? $dialogue['lines'] : [];
+            $count = max(count($source), count($tailored), count($lines));
+            $beats = [];
+            for ($i = 0; $i < $count; $i++) {
+                $fallback = trim((string)($lines[$i]['beat_label'] ?? ''));
+                $beats[] = ['source_exchange_recipe_id' => $recipe['id'] ?? null, 'source_beat_order' => $i + 1, 'recipe_beat' => $source[$i] ?? '', 'adapted_beat' => $tailored[$i] ?? ($fallback !== '' ? $fallback : ($source[$i] ?? ''))];
+            }
+            if ($beats) {
+                $saved = self::saveExchangeBeats($exchangeId, $beats, 'migration', false);
+                foreach ($lines as $i => $line) {
+                    if (isset($saved[$i]['id'], $line['id'])) {
+                        execute_sql('UPDATE exchange_dialogue_lines SET exchange_beat_id=? WHERE id=?', [(int)$saved[$i]['id'], (int)$line['id']]);
+                    }
+                }
+            }
+        }
+    }
+
     public static function exchangeRecipeListMap(array $exchangeIds): array
     {
         self::ensureExchangeTables();
@@ -2540,9 +2765,10 @@ final class Repository
             return [];
         }
         $lines = rows(
-            'SELECT edl.*, edlk.line_key
+            'SELECT edl.*, edlk.line_key, seb.beat_key
              FROM exchange_dialogue_lines edl
              LEFT JOIN exchange_dialogue_line_keys edlk ON edlk.exchange_dialogue_line_id = edl.id
+             LEFT JOIN scene_exchange_beats seb ON seb.id = edl.exchange_beat_id
              WHERE edl.exchange_dialogue_version_id = ?
              ORDER BY edl.line_order ASC
              LIMIT ' . (int)$limit,
@@ -2562,9 +2788,10 @@ final class Repository
             return null;
         }
         $version['lines'] = rows(
-            'SELECT edl.*, edlk.line_key
+            'SELECT edl.*, edlk.line_key, seb.beat_key
              FROM exchange_dialogue_lines edl
              LEFT JOIN exchange_dialogue_line_keys edlk ON edlk.exchange_dialogue_line_id = edl.id
+             LEFT JOIN scene_exchange_beats seb ON seb.id = edl.exchange_beat_id
              WHERE edl.exchange_dialogue_version_id = ?
              ORDER BY edl.line_order ASC',
             [$versionId]
@@ -2892,6 +3119,7 @@ final class Repository
         ]);
         $id = (int)db()->lastInsertId();
         self::logRevision('scene_exchange_recipes', $id, 'create', null, self::snapshotRecord('scene_exchange_recipes', $id), $createdBy, 'exchange-recipe');
+        self::syncExchangeRecipeBeats($exchangeId, $id, $recipe['beats'] ?? $recipe['beats_json'] ?? ($template['beats_json'] ?? null), $recipe['tailored_beats'] ?? null, $createdBy);
         return $id;
     }
 
@@ -2944,6 +3172,7 @@ final class Repository
             $exchangeId,
         ]);
         self::logRevision('scene_exchange_recipes', $recipeId, 'update', $before, self::snapshotRecord('scene_exchange_recipes', $recipeId), $createdBy, 'exchange-recipe');
+        self::syncExchangeRecipeBeats($exchangeId, $recipeId, $recipe['beats'] ?? $recipe['beats_json'] ?? ($existing['beats_json'] ?? null), $recipe['tailored_beats'] ?? ($existing['tailored_beats'] ?? null), $createdBy);
         return $recipeId;
     }
 
@@ -3103,7 +3332,7 @@ final class Repository
                 $makeCurrent ? 1 : 0,
             ]);
             $versionId = (int)$pdo->lastInsertId();
-            $insert = $pdo->prepare('INSERT INTO exchange_dialogue_lines (exchange_dialogue_version_id, exchange_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $insert = $pdo->prepare('INSERT INTO exchange_dialogue_lines (exchange_dialogue_version_id, exchange_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used, exchange_beat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $keyInsert = $pdo->prepare(
                 'INSERT INTO exchange_dialogue_line_keys (line_key, exchange_id, scene_id, exchange_dialogue_version_id, exchange_dialogue_line_id, line_order, speaker, body, is_current)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -3125,6 +3354,26 @@ final class Repository
                     $lineKey = self::newExchangeDialogueLineKey();
                 }
                 $seenLineKeys[$lineKey] = true;
+                $beatId = (int)($line['exchange_beat_id'] ?? $line['beat_id'] ?? 0);
+                $beatKey = trim((string)($line['beat_key'] ?? ''));
+                $beat = $beatId > 0 ? row('SELECT * FROM scene_exchange_beats WHERE id=? AND exchange_id=? LIMIT 1', [$beatId, $exchangeId]) : null;
+                if (!$beat && $beatKey !== '') {
+                    $beat = row('SELECT * FROM scene_exchange_beats WHERE beat_key=? AND exchange_id=? LIMIT 1', [$beatKey, $exchangeId]);
+                }
+                if (!$beat) {
+                    $beat = row('SELECT * FROM scene_exchange_beats WHERE exchange_id=? AND is_active=1 AND beat_order=? LIMIT 1', [$exchangeId, $lineOrder]);
+                }
+                $beatText = trim((string)($line['beat'] ?? $line['beat_label'] ?? ''));
+                if (!$beat) {
+                    $beatInsert = $pdo->prepare('INSERT INTO scene_exchange_beats (beat_key, exchange_id, beat_order, speaker_slot, adapted_beat, created_by) VALUES (?,?,?,?,?,?)');
+                    $beatInsert->execute([$beatKey !== '' ? $beatKey : self::exchangeBeatKey(), $exchangeId, $lineOrder, $line['speaker_slot'] ?? null, $beatText !== '' ? $beatText : null, $createdBy]);
+                    $beatId = (int)$pdo->lastInsertId();
+                } else {
+                    $beatId = (int)$beat['id'];
+                    if ($beatText !== '' && $beatText !== trim((string)($beat['adapted_beat'] ?? ''))) {
+                        execute_sql('UPDATE scene_exchange_beats SET adapted_beat=?, row_version=row_version+1 WHERE id=?', [$beatText, $beatId]);
+                    }
+                }
                 $insert->execute([
                     $versionId,
                     $exchangeId,
@@ -3138,6 +3387,7 @@ final class Repository
                     $line['pressure_shift'] ?? null,
                     $line['status_shift'] ?? null,
                     $line['evidence_used'] ?? null,
+                    $beatId,
                 ]);
                 $lineId = (int)$pdo->lastInsertId();
                 $keyInsert->execute([
@@ -3160,6 +3410,7 @@ final class Repository
                 }
                 $order++;
             }
+            self::mirrorExchangeTailoredBeats($exchangeId);
             $pdo->commit();
             return $versionId;
         } catch (Throwable $e) {
@@ -3363,6 +3614,7 @@ final class Repository
                     'pressure_shift' => $line['pressure_shift'],
                     'status_shift' => $line['status_shift'],
                     'evidence_used' => $line['evidence_used'],
+                    'exchange_beat_id' => $line['exchange_beat_id'] ?? null,
                     'exchange_id' => (int)$exchange['id'],
                     'exchange_order' => (int)$exchange['exchange_order'],
                     'exchange_label' => (string)$exchange['label'],
@@ -3707,7 +3959,7 @@ final class Repository
         $stmt = db()->prepare('INSERT INTO dialogue_versions (scene_id, recipe_id, label, created_by, notes, source_prompt, is_current) VALUES (?, ?, ?, ?, ?, ?, ?)');
         $stmt->execute([$sceneId, $recipeId, $label, $createdBy, $notes, $sourcePrompt, $makeCurrent ? 1 : 0]);
         $versionId = (int)db()->lastInsertId();
-        $insert = db()->prepare('INSERT INTO dialogue_lines (dialogue_version_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used, exchange_id, exchange_order, exchange_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+        $insert = db()->prepare('INSERT INTO dialogue_lines (dialogue_version_id, scene_id, line_order, speaker, body, stage_direction, is_locked, beat_label, pressure_shift, status_shift, evidence_used, exchange_id, exchange_order, exchange_label, exchange_beat_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         $order = 1;
         foreach ($lines as $line) {
             $speaker = self::normalizeDialogueSpeaker((string)($line['speaker'] ?? 'Unknown'));
@@ -3730,6 +3982,7 @@ final class Repository
                 isset($line['exchange_id']) && $line['exchange_id'] !== '' ? (int)$line['exchange_id'] : null,
                 isset($line['exchange_order']) && $line['exchange_order'] !== '' ? (int)$line['exchange_order'] : null,
                 isset($line['exchange_label']) && $line['exchange_label'] !== '' ? (string)$line['exchange_label'] : null,
+                isset($line['exchange_beat_id']) && $line['exchange_beat_id'] !== '' ? (int)$line['exchange_beat_id'] : null,
             ]);
             $order++;
         }

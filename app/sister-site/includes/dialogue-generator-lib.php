@@ -33,6 +33,7 @@ function dgen_ensure_schema(): void
     execute_sql("CREATE TABLE IF NOT EXISTS dgen_generations (
         id INT AUTO_INCREMENT PRIMARY KEY,
         scene_id INT NULL,
+        exchange_id INT NULL,
         recipe_id INT NULL,
         prompt_template_id INT NULL,
         mode VARCHAR(40) NOT NULL DEFAULT 'single_exchange',
@@ -48,6 +49,7 @@ function dgen_ensure_schema(): void
     execute_sql("CREATE TABLE IF NOT EXISTS dgen_generation_lines (
         id INT AUTO_INCREMENT PRIMARY KEY,
         generation_id INT NOT NULL,
+        exchange_beat_id INT NULL,
         line_order INT NOT NULL DEFAULT 0,
         speaker_slot VARCHAR(4) NOT NULL DEFAULT 'A',
         speaker VARCHAR(190) NOT NULL DEFAULT '',
@@ -61,6 +63,105 @@ function dgen_ensure_schema(): void
         INDEX idx_dgen_generation_lines_gen (generation_id, line_order),
         CONSTRAINT fk_dgen_generation_lines_gen FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_exchange_drafts (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        draft_key VARCHAR(80) NOT NULL UNIQUE,
+        scene_id INT NOT NULL,
+        title VARCHAR(190) NOT NULL,
+        source_recipe_id INT NULL,
+        source_template_id INT NULL,
+        recipe_snapshot_json LONGTEXT NULL,
+        speaker_map_json LONGTEXT NULL,
+        context_snapshot_json LONGTEXT NULL,
+        user_instructions LONGTEXT NULL,
+        object_context LONGTEXT NULL,
+        workflow_status VARCHAR(40) NOT NULL DEFAULT 'draft',
+        promoted_exchange_id INT NULL UNIQUE,
+        row_version INT NOT NULL DEFAULT 1,
+        is_archived TINYINT(1) NOT NULL DEFAULT 0,
+        created_by VARCHAR(80) DEFAULT 'web-ui',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_dgen_exchange_drafts_scene (scene_id, is_archived, updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beats (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        draft_id INT NOT NULL,
+        beat_key VARCHAR(80) NOT NULL UNIQUE,
+        source_beat_order INT NULL,
+        beat_order INT NULL,
+        speaker_slot VARCHAR(4) NULL,
+        original_beat LONGTEXT NULL,
+        adapted_beat LONGTEXT NULL,
+        is_locked TINYINT(1) NOT NULL DEFAULT 0,
+        is_active TINYINT(1) NOT NULL DEFAULT 1,
+        row_version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_dgen_draft_beats_order (draft_id, beat_order),
+        INDEX idx_dgen_draft_beats_active (draft_id, is_active, beat_order)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_exchange_draft_lines (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        draft_id INT NOT NULL,
+        draft_beat_id INT NOT NULL,
+        speaker_slot VARCHAR(4) NULL,
+        speaker VARCHAR(190) NULL,
+        body LONGTEXT NOT NULL,
+        stage_direction LONGTEXT NULL,
+        is_locked TINYINT(1) NOT NULL DEFAULT 0,
+        status VARCHAR(40) NOT NULL DEFAULT 'generated',
+        row_version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_dgen_draft_line_beat (draft_id, draft_beat_id),
+        INDEX idx_dgen_draft_lines_draft (draft_id, draft_beat_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_exchange_draft_line_versions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        draft_line_id INT NOT NULL,
+        generation_id INT NULL,
+        version_number INT NOT NULL,
+        speaker_slot VARCHAR(4) NULL,
+        speaker VARCHAR(190) NULL,
+        body LONGTEXT NOT NULL,
+        stage_direction LONGTEXT NULL,
+        source_type VARCHAR(40) NOT NULL DEFAULT 'generated',
+        is_selected TINYINT(1) NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_dgen_draft_line_version (draft_line_id, version_number),
+        INDEX idx_dgen_draft_line_versions_selected (draft_line_id, is_selected)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_prompt_versions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        prompt_template_id INT NOT NULL,
+        version_number INT NOT NULL,
+        body LONGTEXT NOT NULL,
+        model_params_json LONGTEXT NULL,
+        change_note VARCHAR(255) NULL,
+        created_by VARCHAR(80) DEFAULT 'user',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_dgen_prompt_version (prompt_template_id, version_number),
+        INDEX idx_dgen_prompt_versions_template (prompt_template_id, created_at),
+        CONSTRAINT fk_dgen_prompt_versions_template FOREIGN KEY (prompt_template_id) REFERENCES dgen_prompt_templates(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+    $runtimeColumns = [
+        ['dgen_generations', 'exchange_id', 'ALTER TABLE dgen_generations ADD COLUMN exchange_id INT NULL AFTER scene_id'],
+        ['dgen_generations', 'draft_id', 'ALTER TABLE dgen_generations ADD COLUMN draft_id INT NULL AFTER exchange_id'],
+        ['dgen_generations', 'operation_type', 'ALTER TABLE dgen_generations ADD COLUMN operation_type VARCHAR(60) NULL AFTER draft_id'],
+        ['dgen_generation_lines', 'exchange_beat_id', 'ALTER TABLE dgen_generation_lines ADD COLUMN exchange_beat_id INT NULL AFTER generation_id'],
+    ];
+    foreach ($runtimeColumns as [$table, $column, $sql]) {
+        if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=? LIMIT 1', [$table, $column])) {
+            execute_sql($sql);
+        }
+    }
 
     dgen_seed_default_templates();
 }
@@ -86,7 +187,7 @@ function dgen_seed_default_templates(): void
         . "Generate dialogue that follows the adapted plan.\n"
         . "Every line must change pressure, status, evidence, tactic, or decision.\n"
         . "Preserve locked lines exactly.";
-    $shared = "SPEAKER MAP:\n{{SPEAKER_MAP}}\n\nCONTEXT:\n{{CONTEXT_STACK}}\n\nSCENE:\n{{SCENE_CONTEXT}}\n\n"
+    $shared = "SPEAKER MAP:\n{{SPEAKER_MAP}}\n\nCONTEXT:\n{{CONTEXT_STACK}}\n\nSCENE:\n{{SCENE_CONTEXT}}\n\nEXCHANGE BEATS JSON:\n{{BEAT_ROWS}}\n\n"
         . "EXCHANGE RECIPE:\n{{RECIPE}}\n\nRAW EXCHANGE PLAN:\n{{RAW_EXCHANGE_PLAN}}\n\nADAPTED EXCHANGE PLAN:\n{{ADAPTED_EXCHANGE_PLAN}}\n\n"
         . "DEFINED OBJECT / SECRET / EVIDENCE:\n{{OBJECT_CONTEXT}}\n\n"
         . "CURRENT LINES:\n{{CURRENT_LINES}}\n\nLOCKED LINES (preserve exactly):\n{{LOCKED_LINES}}\n\nUSER NOTES:\n{{USER_NOTES}}\n\n"
@@ -103,6 +204,12 @@ function dgen_seed_default_templates(): void
             . "Rewrite the raw exchange plan as an adapted plan. Resolve speaker slots A/B/C/D into the selected characters. "
             . "Adapt each beat to the scene, character tactics, and relationship pressure. Keep the beat order. "
             . "Return ONLY the adapted plan as plain text, one beat per line. No JSON, no commentary."],
+        ['NBB - Generate Exchange Beats', 'beat_generate',
+            "Create an ordered exchange beat plan from the scene, speakers, and recipe context. Keep every beat playable and specific. Return only the application JSON contract."],
+        ['NBB - Rewrite One Beat', 'beat_rewrite',
+            "Rewrite only the requested adapted exchange beat. Preserve its beat_key and dramatic function. Return only the application JSON contract."],
+        ['NBB - Rewrite Exchange Beats', 'beat_rewrite_exchange',
+            "Improve the complete adapted exchange beat plan. Preserve existing beat_key values. Use explicit insert or archive operations for structural changes. Return only the application JSON contract."],
     ];
     foreach ($templates as [$name, $type, $body]) {
         $activeForType = row('SELECT id FROM dgen_prompt_templates WHERE type = ? AND is_active = 1 LIMIT 1', [$type]);
@@ -114,6 +221,11 @@ function dgen_seed_default_templates(): void
         $currentForType = row('SELECT id FROM dgen_prompt_templates WHERE type = ? AND is_active = 1 AND is_current = 1 LIMIT 1', [$type]);
         if ($currentForType === null) {
             execute_sql('UPDATE dgen_prompt_templates SET is_current = 1 WHERE id = ?', [(int)$activeForType['id']]);
+        }
+    }
+    foreach (rows('SELECT id, body FROM dgen_prompt_templates') as $prompt) {
+        if (!row('SELECT id FROM dgen_prompt_versions WHERE prompt_template_id = ? LIMIT 1', [(int)$prompt['id']])) {
+            execute_sql('INSERT INTO dgen_prompt_versions (prompt_template_id, version_number, body, change_note, created_by) VALUES (?,?,?,?,?)', [(int)$prompt['id'], 1, (string)$prompt['body'], 'Initial imported version', 'system']);
         }
     }
 }
@@ -128,6 +240,7 @@ function dgen_default_llm_settings(): array
         'top_p' => 1.0,
         'presence_penalty' => 0.0,
         'frequency_penalty' => 0.0,
+        'reasoning_effort' => 'none',
         'timeout' => 120,
     ];
 }
@@ -239,6 +352,10 @@ function dgen_call_llm(array $llm, array $messages): array
         'frequency_penalty' => (float)($llm['frequency_penalty'] ?? 0),
         'stream' => false,
     ];
+    $reasoningEffort = trim((string)($llm['reasoning_effort'] ?? ''));
+    if ($reasoningEffort !== '') {
+        $payload['reasoning_effort'] = $reasoningEffort;
+    }
     $context = stream_context_create(['http' => [
         'method' => 'POST',
         'header' => 'Content-Type: application/json',
@@ -258,7 +375,23 @@ function dgen_call_llm(array $llm, array $messages): array
         return ['ok' => false, 'content' => '', 'raw' => '', 'error' => 'LLM endpoint unreachable or timed out.', 'status' => $status];
     }
     if ($status < 200 || $status >= 300) {
-        return ['ok' => false, 'content' => '', 'raw' => (string)$body, 'error' => 'LLM returned HTTP ' . $status . '.', 'status' => $status];
+        $errorDetail = '';
+        $errorJson = json_decode((string)$body, true);
+        if (is_array($errorJson)) {
+            $rawError = $errorJson['error'] ?? $errorJson['message'] ?? '';
+            if (is_array($rawError)) {
+                $rawError = $rawError['message'] ?? json_encode($rawError, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            }
+            $errorDetail = trim((string)$rawError);
+        }
+        if ($errorDetail === '') {
+            $errorDetail = trim(mb_substr((string)$body, 0, 240));
+        }
+        $message = 'LLM returned HTTP ' . $status . '.';
+        if ($errorDetail !== '') {
+            $message .= ' ' . $errorDetail;
+        }
+        return ['ok' => false, 'content' => '', 'raw' => (string)$body, 'error' => $message, 'status' => $status];
     }
     $json = json_decode((string)$body, true);
     $content = is_array($json) ? (string)($json['choices'][0]['message']['content'] ?? '') : '';

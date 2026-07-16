@@ -33,5 +33,12 @@ assert_contains($database, "ramble captures, draft plans", 'Operation map descri
 assert_contains($database, "exchange.recipes", 'Runtime seed includes exchange.recipes intent');
 assert_contains($database, "format.exchange_recipes", 'Runtime seed includes exchange recipe formatting instructions');
 assert_contains($planner, "exchange.recipes", 'Planner routes exchange recipe prompts');
+assert_contains($planner, "save|store|update|correct|revise", 'Planner prioritizes approved exchange recipe saves over focused dialogue writing');
+assert_contains($planner, "isExchangeDialogueSave", 'Planner keeps exchange dialogue saves out of the scene dialogue operation');
+assert_contains($planner, "exchange\\.dialogue\\.save", 'Planner prioritizes the focused exchange dialogue save operation');
+assert_contains($planner, "create|add|start|make", 'Planner recognizes explicit new-scene requests');
+assert_contains($planner, "scene.upsert only after explicit user approval", 'Planner routes approved new scenes to scene.upsert');
+assert_contains($planner, "unset(\$selectors['scene_id'])", 'New-scene ordinals are not mistaken for existing database scene ids');
+assert_contains($database, "'scene.upsert']", 'Scene planning intent allows the additive scene.upsert operation');
 
 pass('gpt-v2 dialogue planner contract');

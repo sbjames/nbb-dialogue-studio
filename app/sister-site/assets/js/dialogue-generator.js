@@ -1,1271 +1,1130 @@
 (function () {
   'use strict';
-  const BOOT = window.NBB_DGEN;
+  const BOOT = window.NBB_DGEN_DRAFTS;
   if (!BOOT) return;
 
-  const $ = (sel, root) => (root || document).querySelector(sel);
-  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const DEFAULT_MODEL = 'story max 2';
-  const SLOT_COLORS = { A: '#00d4ff', B: '#ff6b9d', C: '#ffd700', D: '#9d6bff' };
-
+  const $ = (selector, root) => (root || document).querySelector(selector);
+  const $$ = (selector, root) => Array.from((root || document).querySelectorAll(selector));
+  const esc = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
   const state = {
-    llm: Object.assign({}, BOOT.llm),
-    speakers: { A: { name: '', role: '', include: true, voiceOverride: null }, B: { name: '', role: '', include: true, voiceOverride: null }, C: { name: '', role: '', include: true, voiceOverride: null }, D: { name: '', role: '', include: true, voiceOverride: null } },
-    stack: [], // {id,type,title,text,tokens,include}
-    lines: [], // {speaker_slot,speaker,beat,text,action,locked,status}
-    selectedLine: null,
-    editingLine: null,
-    generationId: 0,
-    promptTemplates: BOOT.promptTemplates || [],
-    contextTemplates: BOOT.contextTemplates || [],
-    recipes: [].concat(BOOT.recipes || [], (BOOT.recipeTemplates || []).map((r) => Object.assign({}, r, { id: 'tpl:' + r.id, recipeKind: 'exchange_template' }))),
-    recipeStack: [],
-    exchangeTargets: new Set(['1']),
-    exchangePlanDrafts: [],
-    exchangePlanEdited: false,
-    generationStack: new Set(['exchange_plan', 'recipe', 'current_lines', 'context_stack']),
-    sceneLoadRequestId: 0,
-    contextCurrentSceneOnly: false,
-    pmId: 0,
+    sceneId: 0,
+    drafts: [],
+    stack: [],
+    bundle: null,
+    stackBundles: new Map(),
+    selectedBeatKey: '',
+    selectedLineKey: '',
+    contextIds: new Set(),
+    saveTimer: 0,
+    lineSaveTimer: 0,
+    saving: false,
+    aiPending: null,
+    generalized: null,
   };
 
-  // ---------- API ----------
   async function api(action, payload) {
-    const body = Object.assign({ action, csrf_token: BOOT.csrfToken, llm: currentLlm() }, payload || {});
-    const res = await fetch(BOOT.apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const response = await fetch(BOOT.draftApiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, csrf_token: BOOT.csrfToken, ...(payload || {}) }),
+    });
     let json;
-    try { json = await res.json(); } catch (e) { throw new Error('Server returned invalid JSON (HTTP ' + res.status + ').'); }
-    if (!json.ok) { const err = new Error(json.error || 'Request failed.'); err.raw = json.raw; throw err; }
+    try { json = await response.json(); } catch (_error) { throw new Error(`Draft endpoint returned invalid JSON (HTTP ${response.status}).`); }
+    if (!json.ok) throw new Error(json.error || 'Draft request failed.');
     return json.data;
   }
 
-  function setStatus(msg, kind) {
-    const el = $('[data-dgen-status]');
-    el.textContent = msg || '';
-    el.className = 'dgen-status' + (kind ? ' ' + kind : '');
+  function status(message, kind) {
+    const element = $('[data-dgen-status]');
+    element.textContent = message || '';
+    element.className = `dgen-status${kind ? ` ${kind}` : ''}`;
   }
 
-  function showRaw(raw) {
-    const panel = $('[data-dgen-raw-panel]');
-    panel.hidden = !raw;
-    $('[data-dgen-raw]').textContent = raw || '';
+  function saveState(message, kind) {
+    const element = $('[data-dgen-save-state]');
+    element.textContent = message;
+    element.className = `dgen-save-state${kind ? ` ${kind}` : ''}`;
   }
 
-  function modal(title, body) {
-    $('[data-dgen-modal-title]').textContent = title;
-    $('[data-dgen-modal-body]').textContent = body;
-    $('[data-dgen-modal]').hidden = false;
+  function scene() {
+    return BOOT.scenes.find((item) => Number(item.id) === state.sceneId) || null;
   }
 
-  // ---------- LLM settings ----------
-  const LLM_FIELDS = {
-    base_url: '[data-dgen-llm-base]', model: '[data-dgen-llm-model]', temperature: '[data-dgen-llm-temperature]',
-    max_tokens: '[data-dgen-llm-max-tokens]', top_p: '[data-dgen-llm-top-p]', timeout: '[data-dgen-llm-timeout]',
-    presence_penalty: '[data-dgen-llm-presence]', frequency_penalty: '[data-dgen-llm-frequency]',
-  };
-  function renderLlm() { Object.keys(LLM_FIELDS).forEach((k) => { $(LLM_FIELDS[k]).value = state.llm[k] || (k === 'model' ? DEFAULT_MODEL : ''); }); }
-  function currentLlm() {
-    const out = {};
-    Object.keys(LLM_FIELDS).forEach((k) => {
-      const v = $(LLM_FIELDS[k]).value;
-      out[k] = ['base_url', 'model'].includes(k) ? v.trim() : Number(v);
-    });
-    return out;
-  }
-
-  async function testConnection() {
-    const badge = $('[data-dgen-conn-status]');
-    badge.textContent = 'Testing…'; badge.className = 'dgen-conn-badge';
-    try {
-      const data = await api('test_connection');
-      badge.textContent = data.model_present ? 'Local LLM Connected' : 'Connected (check model)';
-      badge.classList.add('ok');
-      const preferred = data.models.find((m) => /story\s*max\s*2/i.test(m)) || '';
-      if (!$('[data-dgen-llm-model]').value.trim() && preferred) $('[data-dgen-llm-model]').value = preferred;
-      const activeModel = currentLlm().model;
-      const options = '<option value="">(model)</option>' + data.models.map((m) => '<option' + (m === activeModel ? ' selected' : '') + '>' + esc(m) + '</option>').join('');
-      $('[data-dgen-model-quick]').innerHTML = options;
-      $('#dgen-model-list').innerHTML = data.models.map((m) => '<option value="' + esc(m) + '">').join('');
-    } catch (e) {
-      badge.textContent = 'Connection failed'; badge.classList.add('bad');
-      setStatus(e.message, 'bad');
-    }
-  }
-
-  // ---------- Speakers ----------
-  function characterOptions(selected) {
-    return '<option value="">(none)</option>' + BOOT.characters.map((c) => '<option value="' + esc(c.name) + '"' + (c.name === selected ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('');
+  function recipeByKey(key) {
+    return BOOT.recipes.find((item) => item.key === key) || null;
   }
 
   function characterByName(name) {
-    return BOOT.characters.find((c) => c.name === name) || null;
+    return BOOT.characters.find((item) => item.name === name) || null;
   }
 
-  function roleFromCharacter(char) {
-    if (!char || !char.voice) return '';
-    const lines = String(char.voice).split(/\n+/).map((line) => line.trim()).filter(Boolean);
-    const archetype = lines.find((line) => /^Archetype:/i.test(line));
-    const wants = lines.find((line) => /^Wants:/i.test(line));
-    if (archetype && wants) return archetype.replace(/^Archetype:\s*/i, '') + '; ' + wants.replace(/^Wants:\s*/i, 'wants ');
-    if (archetype) return archetype.replace(/^Archetype:\s*/i, '');
-    if (wants) return wants.replace(/^Wants:\s*/i, 'Wants ');
-    return lines[0] || '';
+  function activeBeats(bundle) {
+    return (bundle?.beats || []).filter((beat) => Number(beat.is_active) === 1).sort((a, b) => Number(a.beat_order) - Number(b.beat_order));
   }
 
-  function setSpeakerName(slot, name) {
-    const sp = state.speakers[slot];
-    sp.name = name;
-    sp.voiceOverride = null;
-    if (!sp.role.trim()) {
-      sp.role = roleFromCharacter(characterByName(name));
-    }
+  function lineByBeatKey(bundle, beatKey) {
+    return (bundle?.lines || []).find((line) => line.beat_key === beatKey) || null;
   }
 
-  function syncSpeakersFromLines(lines) {
-    const names = Array.from(new Set((lines || []).map((line) => String(line.speaker || '').trim()).filter(Boolean))).slice(0, 4);
-    names.forEach((name, index) => {
-      const slot = ['A', 'B', 'C', 'D'][index];
-      if (!slot) return;
-      setSpeakerName(slot, name);
-      state.speakers[slot].include = true;
+  function visibleLineTextForBeat(beatKey) {
+    const row = $$('[data-draft-beat-row]').find((item) => item.dataset.key === beatKey);
+    return row ? String($('[data-beat-line]', row)?.value || '').trim() : '';
+  }
+
+  function normalizedSlot(value) {
+    const slot = String(value || '').trim().toUpperCase();
+    return ['A', 'B', 'C', 'D'].includes(slot) ? slot : '';
+  }
+
+  function normalizedName(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function speakerSlotForName(name) {
+    const directSlot = normalizedSlot(name);
+    if (directSlot) return directSlot;
+    const wanted = normalizedName(name);
+    if (!wanted) return '';
+    const speakers = speakerMapFromUi();
+    const match = Object.entries(speakers).find(([_slot, speaker]) => normalizedName(speaker?.name) === wanted);
+    return match ? normalizedSlot(match[0]) : '';
+  }
+
+  function dialogueSpeakerSlot(bundle, beatKey) {
+    const line = lineByBeatKey(bundle, beatKey);
+    return normalizedSlot(line?.speaker_slot) || speakerSlotForName(line?.speaker);
+  }
+
+  function inferSpeakerMapFromDialogue(bundle) {
+    const current = bundle?.draft?.speaker_map || {};
+    const speakers = { ...current };
+    const usedNames = new Set(Object.values(speakers).map((speaker) => normalizedName(speaker?.name)).filter(Boolean));
+    (bundle?.lines || []).forEach((line) => {
+      const slot = normalizedSlot(line.speaker_slot);
+      const name = String(line.speaker || '').trim();
+      if (!slot || !name || speakers[slot]?.name) return;
+      const character = characterByName(name);
+      speakers[slot] = { name, voice: character?.voice || '' };
+      usedNames.add(normalizedName(name));
     });
-    renderSpeakers();
+    (bundle?.lines || []).forEach((line) => {
+      const name = String(line.speaker || '').trim();
+      if (!name || usedNames.has(normalizedName(name))) return;
+      const nextSlot = ['A', 'B', 'C', 'D'].find((slot) => !speakers[slot]?.name);
+      if (!nextSlot) return;
+      const character = characterByName(name);
+      speakers[nextSlot] = { name, voice: character?.voice || '' };
+      usedNames.add(normalizedName(name));
+    });
+    return speakers;
   }
 
-  function renderSpeakerSummary() {
-    const el = $('[data-dgen-speaker-summary]');
-    if (!el) return;
-    el.textContent = ['A', 'B', 'C', 'D'].map((slot) => {
-      const name = state.speakers[slot].name || '(none)';
-      return slot + ': ' + name;
-    }).join('  ');
+  function speakerMapsDiffer(a, b) {
+    return ['A', 'B', 'C', 'D'].some((slot) => String(a?.[slot]?.name || '') !== String(b?.[slot]?.name || ''));
+  }
+
+  function slotLabel(slot) {
+    const normalized = normalizedSlot(slot);
+    return normalized || 'Any';
+  }
+
+  function beatsWithDialogueSpeakers(bundle, beats) {
+    let changed = false;
+    const synced = beats.map((beat) => {
+      const slot = dialogueSpeakerSlot(bundle, beat.beat_key);
+      if (!slot || normalizedSlot(beat.speaker_slot) === slot) return beat;
+      changed = true;
+      return { ...beat, speaker_slot: slot };
+    });
+    return { changed, beats: synced };
+  }
+
+  function speakerNameForSlot(slot) {
+    return speakerMapFromUi()[slot]?.name || '';
+  }
+
+  function clipped(value, limit) {
+    const text = String(value || '').trim();
+    return text.length > limit ? `${text.slice(0, limit)} [truncated]` : text;
+  }
+
+  function compactScene() {
+    const current = scene() || {};
+    return {
+      id: Number(current.id || 0),
+      title: current.title || '',
+      summary: clipped(current.summary, 320),
+      pressure: clipped(current.pressure, 220),
+      emotional_core: clipped(current.emotional_core, 220),
+    };
+  }
+
+  function compactRecipe(snapshot) {
+    const recipe = snapshot || {};
+    return {
+      title: recipe.title || '',
+      summary: clipped(recipe.summary || recipe.use_for, 280),
+      required_pivot: clipped(recipe.required_pivot, 160),
+      risk_notes: clipped(recipe.risk_notes, 160),
+    };
+  }
+
+  function compactSpeakers(speakers) {
+    const result = {};
+    Object.entries(speakers || {}).forEach(([slot, speaker]) => {
+      if (!speaker?.name) return;
+      result[slot] = { name: speaker.name, voice: clipped(speaker.voice, 800) };
+    });
+    return result;
+  }
+
+  function compactContext(items) {
+    return (items || []).slice(0, 6).map((item) => ({ id: item.id, type: item.type, title: item.title, text: clipped(item.text, 700) }));
+  }
+
+  function selectedContext() {
+    return BOOT.contextBlocks.filter((block) => state.contextIds.has(block.id)).map((block) => ({ id: block.id, type: block.type, title: block.title, text: block.text }));
+  }
+
+  function speakerMapFromUi() {
+    const speakers = {};
+    $$('[data-speaker-slot]').forEach((select) => {
+      const slot = select.dataset.speakerSlot;
+      const character = characterByName(select.value);
+      speakers[slot] = { name: select.value, voice: character?.voice || '' };
+    });
+    return speakers;
+  }
+
+  function renderScenes() {
+    $('[data-dgen-scene]').innerHTML = '<option value="">Choose scene</option>' + BOOT.scenes.map((item) =>
+      `<option value="${item.id}">Act ${esc(item.act || '?')} / ${esc(item.scene_number || '?')} - ${esc(item.title)}</option>`
+    ).join('');
+  }
+
+  function renderRecipes() {
+    const select = $('[data-dgen-recipe]');
+    const value = select.value;
+    select.innerHTML = '<option value="">Choose a recipe</option>' + BOOT.recipes.map((recipe) =>
+      `<option value="${esc(recipe.key)}">${esc(recipe.title)}</option>`
+    ).join('');
+    if (BOOT.recipes.some((recipe) => recipe.key === value)) select.value = value;
+  }
+
+  function renderDraftOptions() {
+    const select = $('[data-dgen-draft]');
+    const current = state.bundle ? String(state.bundle.draft.id) : '';
+    select.innerHTML = '<option value="">New exchange draft</option>' + state.drafts.map((draft) =>
+      `<option value="${draft.id}">${esc(draft.title)} - ${esc(String(draft.workflow_status).replaceAll('_', ' '))}</option>`
+    ).join('');
+    select.value = current;
   }
 
   function renderSpeakers() {
-    const chosen = ['A', 'B', 'C', 'D'].map((s) => state.speakers[s].name).filter(Boolean);
+    const saved = state.bundle?.draft?.speaker_map || {};
     $('[data-dgen-speakers]').innerHTML = ['A', 'B', 'C', 'D'].map((slot) => {
-      const sp = state.speakers[slot];
-      const required = slot === 'A' || slot === 'B';
-      const dupe = sp.name && chosen.filter((n) => n === sp.name).length > 1;
-      return '<div class="dgen-speaker" style="--slot-color:' + SLOT_COLORS[slot] + '">' +
-        '<div class="dgen-speaker-head">' +
-        '<span class="dgen-slot-badge">' + slot + '</span>' +
-        '<select class="dgen-speaker-name-select" data-speaker-name="' + slot + '">' + characterOptions(sp.name) + '</select>' +
-        (required ? '<em class="dgen-speaker-required">*</em>' : '') +
-        '<label class="dgen-check dgen-speaker-include"><input type="checkbox" data-speaker-include="' + slot + '"' + (sp.include ? ' checked' : '') + '></label>' +
-        '<button type="button" class="btn dgen-icon-btn dgen-speaker-notes" data-speaker-voice="' + slot + '"' + (sp.name ? '' : ' disabled') + ' title="Edit voice notes for LLM context" aria-label="Edit voice notes for speaker ' + slot + '">✎</button>' +
-        '</div>' +
-        '<input data-speaker-role="' + slot + '" placeholder="Role / function" value="' + esc(sp.role) + '">' +
-        (dupe ? '<p class="dgen-warn">Duplicate character selected.</p>' : '') +
-        '</div>';
+      const selected = saved[slot]?.name || '';
+      const options = '<option value="">(none)</option>' + BOOT.characters.map((character) =>
+        `<option value="${esc(character.name)}"${character.name === selected ? ' selected' : ''}>${esc(character.name)}</option>`
+      ).join('');
+      return `<label class="field dgen-speaker-field"><span class="dgen-slot-badge">${slot}</span><select data-speaker-slot="${slot}">${options}</select></label>`;
     }).join('');
     renderSpeakerSummary();
   }
 
-  function speakerPayload() {
-    const out = {};
-    ['A', 'B', 'C', 'D'].forEach((slot) => {
-      const sp = state.speakers[slot];
-      const char = characterByName(sp.name);
-      const context = sp.voiceOverride !== null ? sp.voiceOverride : (char ? char.voice : '');
-      out[slot] = { name: sp.name, role: sp.role, include: sp.include && !!sp.name, context };
-    });
-    return out;
+  function renderSpeakerSummary() {
+    const map = speakerMapFromUi();
+    $('[data-dgen-speaker-summary]').textContent = ['A', 'B', 'C', 'D'].map((slot) => `${slot}: ${map[slot]?.name || '(none)'}`).join('  ');
   }
 
-  function openVoiceNotes(slot) {
-    const sp = state.speakers[slot];
-    const char = characterByName(sp.name);
-    const body = $('[data-dgen-modal-body]');
-    $('[data-dgen-modal-title]').textContent = 'Voice & Notes: ' + (sp.name || slot);
-    body.innerHTML = '<label class="field">LLM voice context<textarea rows="12" data-dgen-voice-edit="' + slot + '">' + esc(sp.voiceOverride !== null ? sp.voiceOverride : (char ? char.voice : '')) + '</textarea></label>' +
-      '<p class="muted">This edits the context sent for this generation session only.</p>' +
-      '<div class="dialogue-actions"><button type="button" class="btn primary" data-dgen-save-voice-notes="' + slot + '">Use These Notes</button>' +
-      '<button type="button" class="btn" data-dgen-reset-voice-notes="' + slot + '">Reset To Character</button></div>';
-    $('[data-dgen-modal]').hidden = false;
+  function renderContext() {
+    const query = $('[data-dgen-context-search]').value.trim().toLowerCase();
+    const matches = BOOT.contextBlocks.filter((block) => !query || `${block.title} ${block.type} ${block.text}`.toLowerCase().includes(query)).slice(0, 80);
+    $('[data-dgen-context-results]').innerHTML = matches.map((block) =>
+      `<label class="dgen-context-choice"><input type="checkbox" data-context-id="${esc(block.id)}"${state.contextIds.has(block.id) ? ' checked' : ''}><span><strong>${esc(block.title)}</strong><small>${esc(block.type)}</small></span></label>`
+    ).join('') || '<p class="muted">No matching context.</p>';
+    $('[data-dgen-context-count]').textContent = `${state.contextIds.size} selected`;
   }
 
-  // ---------- Recipe ----------
-  function recipeById(id) {
-    return state.recipes.find((r) => String(r.id) === String(id)) || null;
-  }
-
-  function recipeEntryId(entry) {
-    return typeof entry === 'object' && entry ? entry.id : entry;
-  }
-
-  function recipeFromEntry(entry) {
-    return recipeById(recipeEntryId(entry));
-  }
-
-  function normalizeRecipeEntry(entry) {
-    if (typeof entry === 'object' && entry) return entry;
-    const r = recipeById(entry);
-    return { id: String(entry), rawPlan: recipePlanFrom(r), adaptedPlan: '', guidance: '', open: true };
-  }
-
-  function selectedRecipe() {
-    const id = $('[data-dgen-recipe]').value;
-    return recipeById(id);
-  }
-
-  function exchangeTemplateRecipes() {
-    return (BOOT.recipeTemplates || []).map((r) => Object.assign({}, r, { id: 'tpl:' + r.id, recipeKind: 'exchange_template' }));
-  }
-
-  function refreshRecipeList(data) {
-    if (data && Array.isArray(data.recipeTemplates)) BOOT.recipeTemplates = data.recipeTemplates;
-    if (data && Array.isArray(data.recipes)) BOOT.recipes = data.recipes;
-    state.recipes = [].concat(BOOT.recipes || [], exchangeTemplateRecipes());
-    state.recipes = state.recipes.map((recipe) => recipe.beats ? recipe : Object.assign(recipe, { beats: [] }));
-  }
-
-  function recipeEditorUrl() {
-    const r = selectedRecipe();
-    const params = new URLSearchParams();
-    const sceneId = Number($('[data-dgen-scene]').value || 0);
-    if (sceneId > 0) params.set('scene_id', String(sceneId));
-    if (r && String(r.id).startsWith('tpl:')) {
-      params.set('edit_template_id', String(r.id).replace('tpl:', ''));
-      return 'exchange-recipe-editor.php?' + params.toString() + '#template-form';
-    }
-    const plan = ($('[data-dgen-adapted-plan]').value.trim() || $('[data-dgen-raw-plan]').value.trim() || recipePlanText()).trim();
-    const objectText = $('[data-dgen-object]') ? $('[data-dgen-object]').value.trim() : '';
-    if (r) {
-      params.set('prefill_title', r.title || 'Exchange recipe');
-      params.set('prefill_label', r.label || r.title || 'Exchange recipe');
-      params.set('prefill_category', r.category || 'exchange_recipe');
-      params.set('prefill_use_for', r.summary || '');
-      params.set('prefill_beats', (r.beats || []).join('\n') || plan);
-      params.set('prefill_required_pivot', r.required_pivot || '');
-      params.set('prefill_risk_notes', r.risk_notes || '');
-    } else if (plan) {
-      params.set('prefill_title', 'Exchange recipe ' + new Date().toISOString().slice(0, 10));
-      params.set('prefill_label', 'Exchange recipe from dialogue generator');
-      params.set('prefill_category', 'exchange_recipe');
-      params.set('prefill_use_for', $('[data-dgen-user-notes]').value.trim() || 'Generated from the dialogue generator exchange plan.');
-      params.set('prefill_beats', plan);
-    }
-    if (objectText) {
-      params.set('prefill_risk_notes', [params.get('prefill_risk_notes') || '', 'Object / secret / evidence: ' + objectText].filter(Boolean).join('\n'));
-    }
-    const query = params.toString();
-    return 'exchange-recipe-editor.php' + (query ? '?' + query : '') + '#template-form';
-  }
-
-  function syncRecipeEditorLink() {
-    const link = $('[data-dgen-edit-recipes]');
-    if (link) link.href = recipeEditorUrl();
-  }
-
-  function renderRecipeOptions() {
-    $('[data-dgen-recipe]').innerHTML = '<option value="">(no recipe)</option>' +
-      state.recipes.map((r) => '<option value="' + esc(String(r.id)) + '">' + esc(r.title) + '</option>').join('');
-  }
-
-  function renderRecipePreview() {
-    const r = selectedRecipe();
-    $('[data-dgen-recipe-beats]').innerHTML = r ? r.beats.map((b) => '<span class="dgen-chip">' + esc(b) + '</span>').join('') : '';
-    $('[data-dgen-recipe-preview]').textContent = r ? (r.summary || '') : '';
-    syncRecipeEditorLink();
-  }
-
-  function renderRecipeStack() {
-    const holder = $('[data-dgen-recipe-stack]');
-    if (!holder) return;
-    state.recipeStack = state.recipeStack.map(normalizeRecipeEntry);
-    holder.innerHTML = state.recipeStack.length ? state.recipeStack.map((entry, index) => {
-      const r = recipeFromEntry(entry);
-      if (!r) return '';
-      const rawPlan = entry.rawPlan != null ? entry.rawPlan : recipePlanFrom(r);
-      const adaptedPlan = entry.adaptedPlan || '';
-      const guidance = entry.guidance || '';
-      return '<details class="dgen-recipe-stack-item" data-dgen-recipe-card="' + index + '"' + (entry.open === false ? '' : ' open') + '>' +
-        '<summary class="dgen-recipe-stack-summary">' +
-        '<span class="dgen-stack-order">' + (index + 1) + '</span>' +
-        '<span class="dgen-recipe-stack-title"><strong>' + esc(r.title) + '</strong><span class="muted">' + (r.beats && r.beats.length ? esc(r.beats.length + ' beats') : 'summary') + '</span></span>' +
-        '</summary>' +
-        '<div class="dgen-recipe-stack-body">' +
-        '<label class="field">Exchange plan<textarea rows="5" data-dgen-recipe-raw="' + index + '">' + esc(rawPlan) + '</textarea></label>' +
-        '<label class="field">Adapted plan<textarea rows="5" data-dgen-recipe-adapted="' + index + '" placeholder="Adapted version for this recipe/exchange.">' + esc(adaptedPlan) + '</textarea></label>' +
-        '<label class="field dgen-recipe-guidance">LLM instructions for this exchange<textarea rows="3" data-dgen-recipe-guidance="' + index + '" placeholder="Specific instructions for generating this exchange.">' + esc(guidance) + '</textarea></label>' +
-        '<div class="dgen-recipe-card-actions">' +
-        '<button type="button" class="btn" data-dgen-recipe-preview-stack="' + index + '">Preview</button>' +
-        '<button type="button" class="btn primary" data-dgen-recipe-adapt="' + index + '">Adapt Exchange</button>' +
-        '<button type="button" class="btn" data-dgen-recipe-save-plan="' + index + '">Save As New Recipe</button>' +
-        '<button type="button" class="btn" data-dgen-recipe-up="' + index + '">Move Up</button>' +
-        '<button type="button" class="btn" data-dgen-recipe-down="' + index + '">Move Down</button>' +
-        '<button type="button" class="btn danger" data-dgen-recipe-remove="' + index + '">Remove</button>' +
-        '</div>' +
-        '</div></details>';
-    }).join('') : '<p class="muted">No recipes stacked yet. Select a recipe and add it.</p>';
-  }
-
-  function recipePlanFrom(r) {
-    if (!r) return '';
-    if (r.beats.length) return r.beats.join('\n');
-    return r.summary || r.title || '';
-  }
-
-  function recipePlanText() {
-    if (!state.recipeStack.length) return recipePlanFrom(selectedRecipe());
-    return state.recipeStack.map((entry, index) => {
-      const normalized = normalizeRecipeEntry(entry);
-      const r = recipeFromEntry(normalized);
-      if (!r) return '';
-      const guidance = String(normalized.guidance || '').trim();
-      return 'Recipe ' + (index + 1) + ': ' + r.title + '\n' +
-        (normalized.rawPlan != null ? normalized.rawPlan : recipePlanFrom(r)) +
-        (guidance ? '\n\nLLM guidance for this exchange:\n' + guidance : '');
-    }).filter(Boolean).join('\n\n');
-  }
-
-  function recipeAdaptedPlanText() {
-    return state.recipeStack.map((entry, index) => {
-      const normalized = normalizeRecipeEntry(entry);
-      const r = recipeFromEntry(normalized);
-      if (!r || !String(normalized.adaptedPlan || '').trim()) return '';
-      return 'Recipe ' + (index + 1) + ': ' + r.title + '\n' + normalized.adaptedPlan;
-    }).filter(Boolean).join('\n\n');
-  }
-
-  function syncPlanFieldsFromRecipeStack(updateExchangeStack) {
-    if (!state.recipeStack.length) return;
-    $('[data-dgen-raw-plan]').value = recipePlanText();
-    const adapted = recipeAdaptedPlanText();
-    if (adapted) $('[data-dgen-adapted-plan]').value = adapted;
-    if (updateExchangeStack) {
-      state.exchangePlanEdited = false;
-      renderExchangePlanStack(true);
-    }
-  }
-
-  function applyAdaptedTextToRecipeStack(text) {
-    if (!state.recipeStack.length) return;
-    const parts = String(text || '').split(/\n(?=Recipe\s+\d+\s*:)/i).map((part) => part.trim()).filter(Boolean);
-    if (parts.length > 1) {
-      parts.slice(0, state.recipeStack.length).forEach((part, index) => {
-        state.recipeStack[index] = normalizeRecipeEntry(state.recipeStack[index]);
-        state.recipeStack[index].adaptedPlan = part.replace(/^Recipe\s+\d+\s*:\s*[^\n]*\n?/i, '').trim();
-      });
-    } else if (state.recipeStack.length === 1) {
-      state.recipeStack[0] = normalizeRecipeEntry(state.recipeStack[0]);
-      state.recipeStack[0].adaptedPlan = String(text || '').trim();
-    }
-  }
-
-  function fillPlanFromRecipe(force) {
-    const plan = recipePlanText();
-    if (!plan) return false;
-    const rawPlan = $('[data-dgen-raw-plan]');
-    if (!force && rawPlan.value.trim()) return false;
-    rawPlan.value = plan;
-    rawPlan.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-
-  function recipeTextFrom(r) {
-    if (!r) return '';
-    return r.title + (r.beats.length ? '\nBeats: ' + r.beats.join(' -> ') : '') + (r.summary ? '\n' + r.summary : '');
-  }
-
-  function recipeText() {
-    if (!state.recipeStack.length) return recipeTextFrom(selectedRecipe());
-    return state.recipeStack.map((entry, index) => {
-      const r = recipeFromEntry(entry);
-      return r ? 'Recipe ' + (index + 1) + ':\n' + recipeTextFrom(r) : '';
-    }).filter(Boolean).join('\n\n');
-  }
-
-  // ---------- Scene ----------
-  function selectedScene() {
-    const id = Number($('[data-dgen-scene]').value || 0);
-    return BOOT.scenes.find((s) => s.id === id) || null;
-  }
-
-  function sceneContextText() {
-    const s = selectedScene();
-    if (!s) return '';
-    const beat = $('[data-dgen-beat]').value.trim();
-    return ['Scene: ' + s.title + ' (Act ' + (s.act || '?') + ', Scene ' + (s.scene_number || '?') + ')',
-      s.summary ? 'Summary: ' + s.summary : '', s.pressure ? 'Pressure: ' + s.pressure : '',
-      s.emotional_core ? 'Emotional core: ' + s.emotional_core : '', beat ? 'Beat / moment: ' + beat : '']
-      .filter(Boolean).join('\n');
-  }
-
-  async function loadSceneDialogue() {
-    const scene = selectedScene();
-    state.sceneLoadRequestId += 1;
-    const requestId = state.sceneLoadRequestId;
-    if (!scene) {
-      state.lines = [];
-      state.generationId = 0;
-      renderLines();
+  function renderDraft() {
+    const hasDraft = Boolean(state.bundle);
+    const beatsReady = hasDraft && activeBeats(state.bundle).length > 0 && activeBeats(state.bundle).every((beat) => String(beat.adapted_beat || '').trim());
+    $('[data-dgen-rename-draft]').disabled = !hasDraft;
+    $('[data-dgen-archive-draft]').disabled = !hasDraft;
+    $('[data-dgen-promote]').disabled = !beatsReady;
+    $('[data-dgen-promote]').textContent = hasDraft && state.bundle.draft.promoted_exchange_id ? 'Update stacked exchange' : 'Add to exchange stack';
+    $('[data-dgen-save-beats]').disabled = !hasDraft;
+    $('[data-dgen-add-beat]').disabled = !hasDraft;
+    $('[data-dgen-remap-speakers]').disabled = !hasDraft;
+    $('[data-dgen-ai-lines-to-beats]').disabled = !hasDraft || !activeBeats(state.bundle).some((beat) => !Number(beat.is_locked));
+    $('[data-dgen-ai-adapt]').disabled = !hasDraft || !activeBeats(state.bundle).length;
+    if (!hasDraft) {
+      $('[data-dgen-user-notes]').value = '';
+      $('[data-dgen-object]').value = '';
+      state.contextIds = new Set();
+      renderSpeakers();
+      renderContext();
+      renderBeats();
+      saveState(state.sceneId ? 'Select a recipe' : 'Choose a scene', '');
       return;
     }
-    setStatus('Loading saved scene dialogue…', 'busy');
+    $('[data-dgen-user-notes]').value = state.bundle.draft.user_instructions || '';
+    $('[data-dgen-object]').value = state.bundle.draft.object_context || '';
+    state.contextIds = new Set((state.bundle.draft.context_snapshot || []).map((item) => item.id));
+    const snapshot = state.bundle.draft.recipe_snapshot || {};
+    $('[data-dgen-recipe-summary]').textContent = snapshot.title ? `${snapshot.title}: ${snapshot.summary || ''}` : 'Blank draft';
+    const sourceKey = state.bundle.draft.source_template_id ? `template:${state.bundle.draft.source_template_id}` : (state.bundle.draft.source_recipe_id ? `recipe:${state.bundle.draft.source_recipe_id}` : '');
+    $('[data-dgen-recipe]').value = sourceKey;
+    renderSpeakers();
+    renderContext();
+    renderBeats();
+    saveState(String(state.bundle.draft.workflow_status).replaceAll('_', ' '), state.bundle.draft.workflow_status === 'out_of_sync' ? 'warn' : 'ok');
+  }
+
+  function readBeatRows() {
+    if (!state.bundle) return [];
+    return $$('[data-draft-beat-row]').map((row, index) => ({
+      id: Number(row.dataset.id || 0),
+      beat_key: row.dataset.key,
+      row_version: Number(row.dataset.version || 0),
+      source_beat_order: Number(row.dataset.sourceOrder || index + 1),
+      beat_order: index + 1,
+      original_beat: $('[data-beat-original]', row).value.trim(),
+      adapted_beat: $('[data-beat-adapted]', row).value.trim(),
+      speaker_slot: $('[data-beat-slot]', row).value,
+      is_locked: $('[data-beat-lock]', row).checked ? 1 : 0,
+      is_active: 1,
+    }));
+  }
+
+  function renderBeats() {
+    const beats = activeBeats(state.bundle);
+    const archived = (state.bundle?.beats || []).filter((beat) => Number(beat.is_active) !== 1);
+    const activeMarkup = beats.map((beat, index) => {
+      const selected = state.selectedBeatKey === beat.beat_key;
+      const line = lineByBeatKey(state.bundle, beat.beat_key);
+      const lineMeta = line
+        ? `<small>${esc(line.speaker || slotLabel(line.speaker_slot) || 'Speaker')}${Number(line.is_locked) ? ' - locked' : ''}${Number(line.version_count || 0) > 1 ? ` - ${esc(line.version_count)} versions` : ''}</small>`
+        : '<small>No dialogue line yet.</small>';
+      const controls = selected ? `<div class="dgen-row-tools">
+        <button type="button" class="btn" data-beat-action="above">Add above</button>
+        <button type="button" class="btn" data-beat-action="below">Add below</button>
+        <button type="button" class="btn" data-beat-action="up"${index === 0 ? ' disabled' : ''}>Move up</button>
+        <button type="button" class="btn" data-beat-action="down"${index === beats.length - 1 ? ' disabled' : ''}>Move down</button>
+        <button type="button" class="btn" data-beat-action="ai"${Number(beat.is_locked) ? ' disabled' : ''}>AI Assist selected beat</button>
+        <button type="button" class="btn" data-beat-action="line-to-beats"${Number(beat.is_locked) ? ' disabled' : ''}>AI Assist from line</button>
+        <button type="button" class="btn danger" data-beat-action="archive">Archive</button>
+      </div>` : '';
+      return `<article class="dgen-draft-beat-row${selected ? ' is-selected' : ''}" data-draft-beat-row data-id="${beat.id}" data-key="${esc(beat.beat_key)}" data-version="${beat.row_version}" data-source-order="${beat.source_beat_order || index + 1}">
+        <button type="button" class="dgen-row-select" data-beat-select aria-label="Select beat ${index + 1}">${index + 1}</button>
+        <label class="field"><span>Original structural beat</span><textarea rows="2" data-beat-original${selected ? '' : ' readonly'}>${esc(beat.original_beat || '')}</textarea></label>
+        <label class="field"><span>Adapted beat</span><textarea rows="2" data-beat-adapted${selected && !Number(beat.is_locked) ? '' : ' readonly'}>${esc(beat.adapted_beat || '')}</textarea></label>
+        <label class="field dgen-beat-slot-field"><span>Speaker</span><select data-beat-slot${selected ? '' : ' disabled'}><option value="">Any</option>${['A', 'B', 'C', 'D'].map((slot) => `<option${normalizedSlot(beat.speaker_slot) === slot ? ' selected' : ''}>${slot}</option>`).join('')}</select></label>
+        <label class="dgen-lock-control"><input type="checkbox" data-beat-lock${Number(beat.is_locked) ? ' checked' : ''}${selected ? '' : ' disabled'}> Lock</label>
+        <label class="field dgen-beat-dialogue-field"><span>Dialogue line</span><textarea rows="2" data-beat-line="${esc(beat.beat_key)}"${selected && !Number(line?.is_locked) ? '' : ' readonly'} placeholder="Add the dialogue line for this beat.">${esc(line?.body || '')}</textarea>${lineMeta}</label>
+        ${controls}
+      </article>`;
+    }).join('') || '<p class="muted">Select a recipe to populate original beats, or create a blank draft and add a beat.</p>';
+    const archivedMarkup = archived.length ? `<section class="dgen-archived-beats">
+      <h3>Archived beats</h3>
+      ${archived.map((beat) => `<div class="dgen-archived-beat"><span>${esc(beat.original_beat || beat.adapted_beat || 'Untitled beat')}</span><button type="button" class="btn" data-beat-restore="${esc(beat.beat_key)}">Restore</button></div>`).join('')}
+    </section>` : '';
+    $('[data-dgen-beats]').innerHTML = activeMarkup + archivedMarkup;
+  }
+
+  async function refreshScene(preferredDraftId) {
+    if (!state.sceneId) {
+      state.drafts = [];
+      state.stack = [];
+      state.bundle = null;
+      renderDraftOptions();
+      renderDraft();
+      renderStack();
+      renderDialogue();
+      return;
+    }
+    saveState('Loading...', '');
+    const data = await api('list', { scene_id: state.sceneId });
+    state.drafts = data.drafts || [];
+    state.stack = data.stack || [];
+    const draftId = Number(preferredDraftId || state.bundle?.draft?.id || 0);
+    if (draftId && state.drafts.some((draft) => Number(draft.id) === draftId)) {
+      state.bundle = await api('load', { draft_id: draftId });
+      state.bundle = await syncLoadedSpeakersAndBeatsFromDialogue(state.bundle);
+    } else {
+      state.bundle = null;
+    }
+    renderDraftOptions();
+    renderDraft();
+    await refreshStackBundles();
+  }
+
+  async function loadDraft(draftId) {
+    state.selectedBeatKey = '';
+    state.selectedLineKey = '';
+    state.bundle = draftId ? await api('load', { draft_id: Number(draftId) }) : null;
+    state.bundle = await syncLoadedSpeakersAndBeatsFromDialogue(state.bundle);
+    renderDraftOptions();
+    renderDraft();
+  }
+
+  async function createDraft(recipeKey) {
+    if (!state.sceneId) {
+      status('Choose a scene first.', 'bad');
+      return;
+    }
+    const recipe = recipeByKey(recipeKey);
+    const data = await api('create', {
+      scene_id: state.sceneId,
+      source_kind: recipe?.kind || 'none',
+      source_id: Number(recipe?.id || 0),
+      title: recipe?.title || 'Untitled exchange draft',
+      meta: { speakers: speakerMapFromUi(), context: selectedContext(), instructions: $('[data-dgen-user-notes]').value, object_context: $('[data-dgen-object]').value },
+    });
+    state.bundle = data;
+    await refreshScene(Number(data.draft.id));
+    status(`Draft "${data.draft.title}" created and saved.`, 'ok');
+  }
+
+  function scheduleMetaSave() {
+    if (!state.bundle) return;
+    clearTimeout(state.saveTimer);
+    saveState('Saving...', 'busy');
+    state.saveTimer = window.setTimeout(saveMeta, 650);
+  }
+
+  async function saveMeta() {
+    if (!state.bundle || state.saving) return;
+    state.saving = true;
     try {
-      const data = await api('get_scene_dialogue', { scene_id: scene.id });
-      if (requestId !== state.sceneLoadRequestId) return;
-      state.lines = Array.isArray(data.lines) ? data.lines : [];
-      state.generationId = Number(data.generation_id || 0);
-      state.selectedLine = null;
-      state.editingLine = null;
-      renderLines();
-      if (state.lines.length) {
-        syncSpeakersFromLines(state.lines);
-        setStatus('Loaded ' + state.lines.length + ' lines from ' + (data.label || 'the selected scene') + '. Click a line to lock or edit it.', 'ok');
-      } else {
-        setStatus('No saved dialogue found for "' + scene.title + '".', 'warn');
-      }
-    } catch (e) {
-      if (requestId !== state.sceneLoadRequestId) return;
-      state.lines = [];
-      state.generationId = 0;
-      renderLines();
-      setStatus(e.message, 'bad');
+      state.bundle = await api('save_meta', {
+        draft_id: Number(state.bundle.draft.id),
+        data: {
+          row_version: Number(state.bundle.draft.row_version),
+          title: state.bundle.draft.title,
+          speakers: speakerMapFromUi(),
+          context: selectedContext(),
+          instructions: $('[data-dgen-user-notes]').value,
+          object_context: $('[data-dgen-object]').value,
+        },
+      });
+      saveState(String(state.bundle.draft.workflow_status).replaceAll('_', ' '), state.bundle.draft.workflow_status === 'out_of_sync' ? 'warn' : 'ok');
+      renderDraftOptions();
+    } catch (error) {
+      saveState('Save failed - retry', 'bad');
+      status(error.message, 'bad');
+    } finally {
+      state.saving = false;
     }
   }
 
-  // ---------- Context builder ----------
-  function renderContextResults() {
-    const query = $('[data-dgen-context-search]').value.trim().toLowerCase();
-    const type = $('[data-dgen-context-type-filter]').value;
-    const filterToCurrentScene = !!state.contextCurrentSceneOnly;
-    const currentSceneId = Number(selectedScene()?.id || 0);
-    const inStack = new Set(state.stack.map((i) => i.id));
-    const matches = BOOT.contextBlocks.filter((b) =>
-      (!type || b.type === type) &&
-      (!filterToCurrentScene || !currentSceneId || Number(b.scene_id || 0) === currentSceneId) &&
-      (!query || (b.title + ' ' + b.text).toLowerCase().includes(query))
-    ).slice(0, 60);
-    $('[data-dgen-context-results]').innerHTML = matches.map((b) =>
-      '<div class="dgen-ctx-item"><div class="dgen-ctx-copy"><span class="dgen-ctx-type">' + esc(b.type) + '</span> ' +
-      '<span class="dgen-ctx-title">' + esc(b.title) + '</span><span class="muted">~' + b.tokens + ' tok</span></div>' +
-      '<span class="dgen-ctx-actions">' +
-      '<button type="button" data-ctx-preview="' + esc(b.id) + '" title="Preview">👁</button>' +
-      '<button type="button" data-ctx-add="' + esc(b.id) + '" title="Add"' + (inStack.has(b.id) ? ' disabled' : '') + '>＋</button>' +
-      '</span></div>'
-    ).join('') || '<p class="muted">No matching context.</p>';
+  async function syncLoadedSpeakersAndBeatsFromDialogue(bundle) {
+    if (!bundle) return bundle;
+    const speakers = inferSpeakerMapFromDialogue(bundle);
+    if (speakerMapsDiffer(bundle.draft.speaker_map || {}, speakers)) {
+      saveState('Syncing dialogue speakers...', 'busy');
+      bundle = await api('save_meta', {
+        draft_id: Number(bundle.draft.id),
+        data: {
+          row_version: Number(bundle.draft.row_version),
+          title: bundle.draft.title,
+          speakers,
+          context: bundle.draft.context_snapshot || [],
+          instructions: bundle.draft.user_instructions || '',
+          object_context: bundle.draft.object_context || '',
+        },
+      });
+    }
+    return syncLoadedBeatSpeakersFromDialogue(bundle);
+  }
+
+  async function saveBeats(beats, confirmLocked) {
+    if (!state.bundle) return;
+    saveState('Saving beats...', 'busy');
+    try {
+      state.bundle = await api('save_beats', {
+        draft_id: Number(state.bundle.draft.id),
+        beats,
+        archive_missing: true,
+        confirm_locked: Boolean(confirmLocked),
+      });
+      renderDraft();
+      await refreshScene(Number(state.bundle.draft.id));
+      status('Beat plan saved.', 'ok');
+    } catch (error) {
+      saveState('Save failed - retry', 'bad');
+      status(error.message, 'bad');
+    }
+  }
+
+  async function syncBeatSpeakersFromDialogue() {
+    if (!state.bundle) return null;
+    const { changed, beats: synced } = beatsWithDialogueSpeakers(state.bundle, readBeatRows());
+    if (!changed) return state.bundle;
+    saveState('Syncing beat speakers...', 'busy');
+    state.bundle = await api('save_beats', {
+      draft_id: Number(state.bundle.draft.id),
+      beats: synced,
+      archive_missing: true,
+      confirm_locked: false,
+    });
+    await refreshScene(Number(state.bundle.draft.id));
+    status('Beat speakers synced from dialogue.', 'ok');
+    return state.bundle;
+  }
+
+  async function syncLoadedBeatSpeakersFromDialogue(bundle) {
+    if (!bundle) return bundle;
+    const { changed, beats } = beatsWithDialogueSpeakers(bundle, activeBeats(bundle));
+    if (!changed) return bundle;
+    saveState('Syncing beat speakers...', 'busy');
+    return api('save_beats', {
+      draft_id: Number(bundle.draft.id),
+      beats,
+      archive_missing: true,
+      confirm_locked: false,
+    });
+  }
+
+  async function saveLineFromBeatField(field) {
+    if (!state.bundle) return;
+    const beatKey = field.dataset.beatLine;
+    const beat = activeBeats(state.bundle).find((item) => item.beat_key === beatKey);
+    if (!beat) return;
+    const text = field.value.trim();
+    if (!text) {
+      status('Dialogue line cannot be blank.', 'bad');
+      return;
+    }
+    const current = lineByBeatKey(state.bundle, beatKey);
+    if (current && Number(current.is_locked)) {
+      status('Unlock the dialogue line before editing it.', 'bad');
+      renderBeats();
+      return;
+    }
+    const slot = current?.speaker_slot || beat.speaker_slot || '';
+    saveState('Saving dialogue...', 'busy');
+    try {
+      state.bundle = await api('save_lines', {
+        draft_id: Number(state.bundle.draft.id),
+        lines: [{
+          beat_key: beatKey,
+          speaker_slot: slot,
+          speaker: current?.speaker || speakerNameForSlot(slot),
+          text,
+          action: current?.stage_direction || '',
+          locked: false,
+        }],
+        source_type: 'manual',
+      });
+      await refreshScene(Number(state.bundle.draft.id));
+      status('Dialogue line saved.', 'ok');
+    } catch (error) {
+      saveState('Save failed - retry', 'bad');
+      status(error.message, 'bad');
+    }
+  }
+
+  function newBeat() {
+    return { beat_key: `beat_${crypto.randomUUID().replaceAll('-', '')}`, row_version: 0, original_beat: 'Custom structural beat', adapted_beat: '', speaker_slot: '', is_locked: 0, is_active: 1 };
+  }
+
+  function draftAiContext(bundle, includeLines) {
+    return {
+      scene: compactScene(),
+      draft: {
+        id: Number(bundle.draft.id),
+        draft_key: bundle.draft.draft_key,
+        title: bundle.draft.title,
+        recipe: compactRecipe(bundle.draft.recipe_snapshot),
+        instructions: clipped(bundle.draft.user_instructions, 500),
+        object_context: clipped(bundle.draft.object_context, 300),
+      },
+      speakers: compactSpeakers(bundle.draft.speaker_map || speakerMapFromUi()),
+      context: compactContext(bundle.draft.context_snapshot || selectedContext()),
+      beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, beat_order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 400), adapted_beat: clipped(beat.adapted_beat, 400), is_locked: Boolean(Number(beat.is_locked)) })),
+      lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), is_locked: Boolean(Number(line.is_locked)) })),
+    };
+  }
+
+  function lineToBeatsAiContext(bundle, beatKey, lineText) {
+    const beat = activeBeats(bundle).find((item) => item.beat_key === beatKey) || {};
+    const line = lineByBeatKey(bundle, beatKey);
+    const mappedSlot = dialogueSpeakerSlot(bundle, beatKey) || normalizedSlot(beat.speaker_slot);
+    return {
+      scene: compactScene(),
+      draft: {
+        id: Number(bundle.draft.id),
+        draft_key: bundle.draft.draft_key,
+        title: bundle.draft.title,
+        instructions: clipped(bundle.draft.user_instructions, 240),
+        object_context: clipped(bundle.draft.object_context, 180),
+      },
+      speakers: Object.fromEntries(Object.entries(compactSpeakers(bundle.draft.speaker_map || speakerMapFromUi())).map(([slot, speaker]) => [slot, speaker.name])),
+      selected_beat_key: beatKey,
+      selected_dialogue_line: clipped(lineText, 500),
+      selected_dialogue_speaker: line?.speaker || speakerNameForSlot(mappedSlot),
+      selected_dialogue_speaker_slot: mappedSlot || null,
+      current_beat: {
+        beat_key: beatKey,
+        beat_order: Number(beat.beat_order || 0),
+        speaker_slot: mappedSlot || null,
+        original_beat: clipped(beat.original_beat, 240),
+        adapted_beat: clipped(beat.adapted_beat, 240),
+      },
+      instruction: 'Infer this line as beat text. original_beat must be generic structural language using A/B/C/D. adapted_beat must be scene-specific and explain why this exact dialogue line belongs here.',
+    };
+  }
+
+  function linesToBeatsAiContext(bundle) {
+    return {
+      scene: compactScene(),
+      draft: {
+        id: Number(bundle.draft.id),
+        draft_key: bundle.draft.draft_key,
+        title: bundle.draft.title,
+        instructions: clipped(bundle.draft.user_instructions, 240),
+        object_context: clipped(bundle.draft.object_context, 180),
+      },
+      speakers: Object.fromEntries(Object.entries(compactSpeakers(bundle.draft.speaker_map || speakerMapFromUi())).map(([slot, speaker]) => [slot, speaker.name])),
+      beats: activeBeats(bundle).map((beat) => {
+        const line = lineByBeatKey(bundle, beat.beat_key);
+        const dialogueLine = visibleLineTextForBeat(beat.beat_key) || line?.body || '';
+        const mappedSlot = dialogueSpeakerSlot(bundle, beat.beat_key) || normalizedSlot(beat.speaker_slot);
+        return {
+          beat_key: beat.beat_key,
+          beat_order: Number(beat.beat_order),
+          speaker_slot: mappedSlot || null,
+          dialogue_speaker: line?.speaker || speakerNameForSlot(mappedSlot),
+          dialogue_speaker_slot: mappedSlot || null,
+          original_beat: clipped(beat.original_beat, 240),
+          adapted_beat: clipped(beat.adapted_beat, 240),
+          dialogue_line: clipped(dialogueLine, 500),
+          is_locked: Boolean(Number(beat.is_locked)),
+        };
+      }),
+      instruction: 'For every unlocked beat, infer both original_beat and adapted_beat from its dialogue_line. original_beat must be reusable structural language using A/B/C/D. adapted_beat must be scene-specific and explain why that line belongs there. Preserve locked beats exactly.',
+    };
+  }
+
+  function stackAiContext(bundles) {
+    const speakerProfiles = {};
+    const contextItems = new Map();
+    const exchanges = bundles.map((bundle) => {
+      const speakers = compactSpeakers(bundle.draft.speaker_map || {});
+      Object.values(speakers).forEach((speaker) => { speakerProfiles[speaker.name] = speaker.voice; });
+      const context = compactContext(bundle.draft.context_snapshot || []);
+      context.forEach((item) => contextItems.set(String(item.id), item));
+      return {
+        draft_key: bundle.draft.draft_key,
+        title: bundle.draft.title,
+        recipe: compactRecipe(bundle.draft.recipe_snapshot),
+        instructions: clipped(bundle.draft.user_instructions, 500),
+        object_context: clipped(bundle.draft.object_context, 300),
+        speaker_map: Object.fromEntries(Object.entries(speakers).map(([slot, speaker]) => [slot, speaker.name])),
+        context_ids: context.map((item) => item.id),
+        beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original: clipped(beat.original_beat, 320), adapted: clipped(beat.adapted_beat, 320), locked: Boolean(Number(beat.is_locked)) })),
+        lines: (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), locked: Boolean(Number(line.is_locked)) })),
+      };
+    });
+    return { scene: compactScene(), speaker_profiles: speakerProfiles, context_items: Array.from(contextItems.values()), exchanges };
+  }
+
+  function launchAi(fieldKey, label, payload, pending) {
+    const target = $('[data-dgen-ai-target]');
+    const trigger = $('[data-dgen-ai-trigger]');
+    state.aiPending = pending;
+    target.value = JSON.stringify(payload);
+    trigger.dataset.aiFieldKey = fieldKey;
+    trigger.dataset.aiFieldLabel = label;
+    trigger.dataset.aiEntityId = String(state.bundle?.draft?.id || state.sceneId || '');
+    trigger.setAttribute('data-ai-parent-scene-id', String(state.sceneId || ''));
+    if (state.bundle) trigger.setAttribute('data-ai-parent-draft-id', String(state.bundle.draft.id));
+    trigger.click();
+  }
+
+  function parseAiJson(text) {
+    let clean = String(text || '').trim();
+    clean = clean.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const start = clean.indexOf('{');
+    const end = clean.lastIndexOf('}');
+    if (start >= 0 && end >= start) clean = clean.slice(start, end + 1);
+    const parsed = JSON.parse(clean);
+    if (!parsed || typeof parsed !== 'object') throw new Error('AI Assist did not return a JSON object.');
+    return parsed;
+  }
+
+  async function applyAiResult(parsed, pending) {
+    if (pending.type === 'beats' || pending.type === 'beat') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const beats = activeBeats(bundle);
+      const proposals = Array.isArray(parsed.beats) ? parsed.beats : [];
+      const selectedBeat = pending.type === 'beat' ? beats.find((beat) => beat.beat_key === pending.beatKey) : null;
+      if (selectedBeat && Number(selectedBeat.is_locked)) throw new Error('Unlock the adapted beat before rewriting it.');
+      const expected = pending.type === 'beat' ? [pending.beatKey] : beats.filter((beat) => !Number(beat.is_locked)).map((beat) => beat.beat_key);
+      const allKeys = pending.type === 'beat' ? expected : beats.map((beat) => beat.beat_key);
+      const keys = proposals.map((beat) => String(beat.beat_key || ''));
+      const matches = (wanted) => keys.length === wanted.length && wanted.every((key, index) => keys[index] === key);
+      if (!matches(expected) && !matches(allKeys)) throw new Error('AI beat result omitted, duplicated, or reordered a beat key.');
+      const currentByKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
+      if (proposals.some((proposal) => {
+        const current = currentByKey.get(String(proposal.beat_key || ''));
+        return current && Number(current.is_locked) && String(proposal.adapted_beat || '').trim() !== String(current.adapted_beat || '').trim();
+      })) throw new Error('AI beat result attempted to change a locked beat.');
+      if (proposals.some((beat) => !Number(currentByKey.get(String(beat.beat_key || ''))?.is_locked) && !String(beat.adapted_beat || '').trim())) throw new Error('AI beat result contains an empty adapted beat.');
+      const byKey = new Map(proposals.map((beat) => [String(beat.beat_key), beat]));
+      const updated = beats.map((beat) => {
+        const proposal = byKey.get(beat.beat_key);
+        if (!proposal || Number(beat.is_locked)) return beat;
+        return { ...beat, speaker_slot: proposal.speaker_slot || beat.speaker_slot || '', adapted_beat: String(proposal.adapted_beat || '').trim() };
+      });
+      state.bundle = await api('save_beats', { draft_id: pending.draftId, beats: updated, archive_missing: true });
+      await refreshScene(pending.draftId);
+      status(pending.type === 'beat' ? 'Selected adapted beat rewritten.' : 'Adapted beat plan applied.', 'ok');
+      return;
+    }
+    if (pending.type === 'line_to_beats') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const beats = activeBeats(bundle);
+      const proposals = Array.isArray(parsed.beats) ? parsed.beats : [];
+      if (proposals.length !== 1 || String(proposals[0]?.beat_key || '') !== pending.beatKey) throw new Error('AI beat result did not return exactly the selected beat key.');
+      const currentByKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
+      const current = currentByKey.get(pending.beatKey);
+      if (!current) throw new Error('Selected beat no longer exists.');
+      if (Number(current.is_locked)) throw new Error('Unlock the adapted beat before deriving beat text from the dialogue line.');
+      const proposal = proposals[0];
+      const original = String(proposal.original_beat || proposal.structural_beat || '').trim();
+      const adapted = String(proposal.adapted_beat || '').trim();
+      if (!original || !adapted) throw new Error('AI result must include both original_beat and adapted_beat.');
+      const updated = beats.map((beat) => beat.beat_key === pending.beatKey ? {
+        ...beat,
+        speaker_slot: dialogueSpeakerSlot(bundle, beat.beat_key) || normalizedSlot(proposal.speaker_slot) || normalizedSlot(beat.speaker_slot),
+        original_beat: original,
+        adapted_beat: adapted,
+      } : beat);
+      state.bundle = await api('save_beats', { draft_id: pending.draftId, beats: updated, archive_missing: true });
+      await refreshScene(pending.draftId);
+      status('Original and adapted beats updated from the dialogue line.', 'ok');
+      return;
+    }
+    if (pending.type === 'lines_to_beats') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const beats = activeBeats(bundle);
+      const proposals = Array.isArray(parsed.beats) ? parsed.beats : [];
+      const expected = beats.filter((beat) => !Number(beat.is_locked)).map((beat) => beat.beat_key);
+      const allKeys = beats.map((beat) => beat.beat_key);
+      const keys = proposals.map((beat) => String(beat.beat_key || ''));
+      const matches = (wanted) => keys.length === wanted.length && wanted.every((key, index) => keys[index] === key);
+      if (!matches(expected) && !matches(allKeys)) throw new Error('AI beat result omitted, duplicated, or reordered a beat key.');
+      const currentByKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
+      if (proposals.some((proposal) => {
+        const current = currentByKey.get(String(proposal.beat_key || ''));
+        if (!current || !Number(current.is_locked)) return false;
+        return String(proposal.original_beat || '').trim() !== String(current.original_beat || '').trim()
+          || String(proposal.adapted_beat || '').trim() !== String(current.adapted_beat || '').trim();
+      })) throw new Error('AI beat result attempted to change a locked beat.');
+      const byKey = new Map(proposals.map((beat) => [String(beat.beat_key), beat]));
+      const updated = beats.map((beat) => {
+        const proposal = byKey.get(beat.beat_key);
+        if (!proposal || Number(beat.is_locked)) return beat;
+        const original = String(proposal.original_beat || proposal.structural_beat || '').trim();
+        const adapted = String(proposal.adapted_beat || '').trim();
+        if (!original || !adapted) throw new Error('AI result must include original_beat and adapted_beat for every unlocked beat.');
+        return {
+          ...beat,
+          speaker_slot: dialogueSpeakerSlot(bundle, beat.beat_key) || normalizedSlot(proposal.speaker_slot) || normalizedSlot(beat.speaker_slot),
+          original_beat: original,
+          adapted_beat: adapted,
+        };
+      });
+      state.bundle = await api('save_beats', { draft_id: pending.draftId, beats: updated, archive_missing: true });
+      await refreshScene(pending.draftId);
+      status('Original and adapted beat plan updated from dialogue lines.', 'ok');
+      return;
+    }
+    if (pending.type === 'dialogue') {
+      const exchanges = Array.isArray(parsed.exchanges) ? parsed.exchanges : [];
+      if (exchanges.length !== pending.draftIds.length) throw new Error('AI dialogue result omitted or added an exchange.');
+      const groups = [];
+      for (let index = 0; index < pending.draftIds.length; index += 1) {
+        const draftId = pending.draftIds[index];
+        const bundle = await api('load', { draft_id: draftId });
+        const result = exchanges[index];
+        if (String(result.draft_key || '') !== String(bundle.draft.draft_key)) throw new Error('AI dialogue result returned an unknown or out-of-order draft key.');
+        const beats = activeBeats(bundle);
+        const lines = Array.isArray(result.lines) ? result.lines : [];
+        const expectedKeys = beats.map((beat) => beat.beat_key);
+        if (lines.length !== expectedKeys.length || expectedKeys.some((key, lineIndex) => String(lines[lineIndex]?.beat_key || '') !== key)) throw new Error(`Dialogue for ${bundle.draft.title} does not contain exactly one ordered line per beat.`);
+        const lockedByKey = new Map((bundle.lines || []).filter((line) => Number(line.is_locked)).map((line) => [line.beat_key, line]));
+        const normalized = lines.map((line) => {
+          const locked = lockedByKey.get(String(line.beat_key));
+          return locked ? { beat_key: locked.beat_key, speaker_slot: locked.speaker_slot, speaker: locked.speaker, text: locked.body, action: locked.stage_direction || '', locked: true } : line;
+        });
+        groups.push({ draft_id: draftId, lines: normalized });
+      }
+      await api('save_stack_lines', { groups });
+      await refreshScene(state.bundle?.draft?.id || pending.draftIds[0]);
+      status('Grouped exchange dialogue applied. Locked lines were preserved.', 'ok');
+      return;
+    }
+    if (pending.type === 'line') {
+      const lines = Array.isArray(parsed.lines) ? parsed.lines : [];
+      if (lines.length !== 1 || String(lines[0].beat_key || '') !== pending.beatKey) throw new Error('AI line result did not return exactly the selected beat key.');
+      state.bundle = await api('save_lines', { draft_id: pending.draftId, lines, source_type: 'generated' });
+      await refreshScene(pending.draftId);
+      status('Dialogue line regenerated as a new version.', 'ok');
+      return;
+    }
+    if (pending.type === 'generalize') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const beats = activeBeats(bundle);
+      const proposals = Array.isArray(parsed.beats) ? parsed.beats : [];
+      if (proposals.length !== beats.length || beats.some((beat, index) => String(proposals[index]?.beat_key || '') !== beat.beat_key)) throw new Error('Generalized recipe did not preserve every beat key in order.');
+      state.generalized = { title: String(parsed.title || `${bundle.draft.title} recipe`), use_for: String(parsed.use_for || ''), beats: proposals.map((proposal) => String(proposal.generalized_beat || '')) };
+      renderGeneralizedReview();
+    }
+  }
+
+  function renderGeneralizedReview() {
+    if (!state.generalized) return;
+    $('[data-dgen-generalized-title]').value = state.generalized.title;
+    $('[data-dgen-generalized-use]').value = state.generalized.use_for;
+    $('[data-dgen-generalized-beats]').innerHTML = state.generalized.beats.map((beat, index) => `<label class="field">Generalized beat ${index + 1}<textarea rows="2" data-generalized-beat>${esc(beat)}</textarea></label>`).join('');
+    $('[data-dgen-recipe-review]').hidden = false;
+  }
+
+  async function refreshStackBundles() {
+    state.stackBundles = new Map();
+    await Promise.all(state.stack.map(async (item) => {
+      state.stackBundles.set(Number(item.draft_id), await api('load', { draft_id: Number(item.draft_id) }));
+    }));
+    renderStack();
+    renderDialogue();
   }
 
   function renderStack() {
-    const total = state.stack.reduce((sum, i) => sum + (i.include ? i.tokens : 0), 0);
-    $('[data-dgen-stack-tokens]').textContent = state.stack.length ? '(' + state.stack.length + ' items, ~' + total + ' tokens)' : '';
-    $('[data-dgen-context-stack]').innerHTML = state.stack.map((item, idx) =>
-      '<div class="dgen-stack-item' + (item.include ? '' : ' excluded') + '">' +
-      '<span class="dgen-stack-order">' + (idx + 1) + '</span>' +
-      '<span class="dgen-ctx-type">' + esc(item.type) + '</span>' +
-      '<span class="dgen-ctx-title">' + esc(item.title) + '</span>' +
-      '<span class="muted">~' + item.tokens + '</span>' +
-      '<span class="dgen-ctx-actions">' +
-      '<button type="button" data-stack-up="' + idx + '" title="Move up">↑</button>' +
-      '<button type="button" data-stack-down="' + idx + '" title="Move down">↓</button>' +
-      '<button type="button" data-stack-toggle="' + idx + '" title="Include/exclude">' + (item.include ? '☑' : '☐') + '</button>' +
-      '<button type="button" data-stack-preview="' + idx + '" title="Preview">👁</button>' +
-      '<button type="button" data-stack-remove="' + idx + '" title="Remove">✕</button>' +
-      '</span></div>'
-    ).join('') || '<p class="muted">Search and add context blocks. They are sent to the LLM in this order.</p>';
-    renderContextResults();
+    $('[data-dgen-ai-stack]').disabled = !state.stack.length;
+    $('[data-dgen-save-scene]').disabled = !state.sceneId || !state.drafts.some((draft) => Number(draft.beat_count || 0) > 0);
+    $('[data-dgen-stack]').innerHTML = state.stack.map((item, index) => `<article class="dgen-stack-card" data-stack-draft="${item.draft_id}">
+      <span class="dgen-stack-order">${index + 1}</span>
+      <div><strong>${esc(item.title)}</strong><p class="muted">${item.beat_count} beats - ${item.line_count} lines - ${esc(String(item.workflow_status).replaceAll('_', ' '))}</p></div>
+      <div class="toolbar">
+        <button type="button" class="btn" data-stack-action="open">Reopen</button>
+        <button type="button" class="btn" data-stack-action="up"${index === 0 ? ' disabled' : ''}>Up</button>
+        <button type="button" class="btn" data-stack-action="down"${index === state.stack.length - 1 ? ' disabled' : ''}>Down</button>
+        <button type="button" class="btn" data-stack-action="regen">AI regenerate exchange</button>
+        <button type="button" class="btn" data-stack-action="generalize">Generalize recipe</button>
+        ${item.workflow_status === 'out_of_sync' ? '<button type="button" class="btn primary" data-stack-action="update">Update stacked exchange</button>' : ''}
+      </div>
+    </article>`).join('') || '<p class="muted">Prepare an adapted beat plan, then add it to this scene stack.</p>';
   }
 
-  function renderContextTemplateOptions() {
-    $('[data-dgen-load-context-template]').innerHTML = '<option value="">Load Context Template…</option>' +
-      state.contextTemplates.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+  function renderDialogue() {
+    $('[data-dgen-dialogue]').innerHTML = state.stack.map((item) => {
+      const bundle = state.stackBundles.get(Number(item.draft_id));
+      const lines = bundle?.lines || [];
+      const lineHtml = lines.map((line) => {
+        const selected = state.selectedLineKey === `${item.draft_id}:${line.beat_key}`;
+        const versions = selected && Array.isArray(line.versions) && line.versions.length > 1 ? `<div class="dgen-line-versions">${line.versions.map((version) => `<button type="button" class="btn${Number(version.is_selected) ? ' primary' : ''}" data-line-version="${version.id}" data-line-id="${line.id}">v${version.version_number}</button>`).join('')}</div>` : '';
+        const tools = selected ? `<div class="dgen-row-tools">
+          <button type="button" class="btn" data-line-action="edit">Edit</button>
+          <button type="button" class="btn" data-line-action="lock">${Number(line.is_locked) ? 'Unlock' : 'Lock'}</button>
+          <button type="button" class="btn" data-line-action="regen"${Number(line.is_locked) ? ' disabled' : ''}>AI regenerate line</button>
+        </div>${versions}` : '';
+        return `<article class="dgen-draft-line${selected ? ' is-selected' : ''}" data-line-beat="${esc(line.beat_key)}" data-line-id="${line.id}">
+          <button type="button" class="dgen-row-select" data-line-select>${esc(slotLabel(line.speaker_slot))}</button>
+          <div class="dgen-line-content"><span class="dgen-beat-label">${esc(line.original_beat || '')}</span><small>${esc(line.adapted_beat || '')}</small><strong>${esc(line.speaker || slotLabel(line.speaker_slot))}</strong><p>${esc(line.body)}</p>${line.stage_direction ? `<em>${esc(line.stage_direction)}</em>` : ''}${Number(line.is_locked) ? '<span class="badge">Locked</span>' : ''}</div>
+          ${tools}
+        </article>`;
+      }).join('') || '<p class="muted">No dialogue yet. Generate the stack after its adapted beats are ready.</p>';
+      return `<section class="dgen-exchange-dialogue" data-dialogue-draft="${item.draft_id}"><header><span class="dgen-stack-order">${item.exchange_order}</span><h3>${esc(item.title)}</h3><span class="badge">${item.beat_count} beats</span></header>${lineHtml}</section>`;
+    }).join('') || '<p class="muted">The scene stack is empty.</p>';
   }
 
-  function renderExchangeTargets() {
-    const holder = $('[data-dgen-exchange-targets]');
-    if (!holder) return;
-    const count = Math.max(1, Math.min(10, Number($('[data-dgen-multi-count]').value || 1)));
-    for (const value of Array.from(state.exchangeTargets)) {
-      if (Number(value) > count) state.exchangeTargets.delete(value);
-    }
-    if (!state.exchangeTargets.size) state.exchangeTargets.add('1');
-    holder.innerHTML = Array.from({ length: count }, (_, i) => {
-      const value = String(i + 1);
-      return '<label class="dgen-check dgen-exchange-target"><input type="checkbox" data-dgen-exchange-target="' + value + '"' + (state.exchangeTargets.has(value) ? ' checked' : '') + '> Exchange ' + value + '</label>';
-    }).join('');
+  async function generateDialogueFor(draftIds, label) {
+    const bundles = [];
+    for (const draftId of draftIds) bundles.push(await api('load', { draft_id: Number(draftId) }));
+    const missing = bundles.find((bundle) => activeBeats(bundle).some((beat) => !String(beat.adapted_beat || '').trim()));
+    if (missing) throw new Error(`Adapt every beat in "${missing.draft.title}" before generating dialogue.`);
+    launchAi('exchange_draft.dialogue', label, stackAiContext(bundles), { type: 'dialogue', draftIds: bundles.map((bundle) => Number(bundle.draft.id)) });
   }
 
-  function exchangeCount() {
-    if ($('[data-dgen-mode]').value !== 'multi_exchange') return 1;
-    return Math.max(1, Math.min(10, Number($('[data-dgen-multi-count]').value || 1)));
-  }
-
-  function sourcePlanText() {
-    return $('[data-dgen-adapted-plan]').value.trim() || $('[data-dgen-raw-plan]').value.trim();
-  }
-
-  function splitExchangePlans(text, count) {
-    const clean = String(text || '').trim();
-    const out = Array.from({ length: count }, () => '');
-    if (!clean) return out;
-    const labeledParts = clean.split(/\n(?=Exchange\s+\d+\s*:)/i).map((part) => part.trim()).filter(Boolean);
-    const parts = labeledParts.length > 1 ? labeledParts : clean.split(/\n\s*\n+/).map((part) => part.trim()).filter(Boolean);
-    if (parts.length > 1) {
-      parts.slice(0, count).forEach((part, index) => { out[index] = part.replace(/^Exchange\s+\d+\s*:\s*/i, '').trim(); });
-      return out;
-    }
-    out[0] = clean.replace(/^Exchange\s+\d+\s*:\s*/i, '').trim();
-    return out;
-  }
-
-  function renderExchangePlanStack(forceFromSource) {
-    const holder = $('[data-dgen-exchange-plan-stack]');
-    if (!holder) return;
-    const count = exchangeCount();
-    const shouldUseSource = forceFromSource || !state.exchangePlanEdited || !state.exchangePlanDrafts.length;
-    const next = shouldUseSource ? splitExchangePlans(sourcePlanText(), count) : state.exchangePlanDrafts.slice(0, count);
-    while (next.length < count) next.push('');
-    state.exchangePlanDrafts = next;
-    holder.innerHTML = next.map((plan, index) =>
-      '<label class="dgen-exchange-plan-box">Exchange ' + (index + 1) +
-      '<textarea rows="4" data-dgen-exchange-plan="' + index + '" placeholder="Write or adjust this exchange plan.">' + esc(plan) + '</textarea></label>'
-    ).join('<div class="dgen-exchange-plan-spacer" aria-hidden="true"></div>');
-  }
-
-  function exchangePlanStackText() {
-    return state.exchangePlanDrafts
-      .map((plan, index) => [index + 1, String(plan || '').trim()])
-      .filter((entry) => entry[1] !== '')
-      .map(([index, plan]) => 'Exchange ' + index + ':\n' + plan)
-      .join('\n\n');
-  }
-
-  function renderGenerationStack() {
-    const holder = $('[data-dgen-generation-stack]');
-    if (!holder) return;
-    const options = [
-      ['exchange_plan', 'Exchange plan'],
-      ['recipe', 'Recipe'],
-      ['current_lines', 'Current lines'],
-      ['locked_lines', 'Locked lines only'],
-      ['context_stack', 'Context stack'],
-    ];
-    holder.innerHTML = options.map(([value, label]) =>
-      '<label class="dgen-check dgen-stack-choice"><input type="checkbox" data-dgen-stack-choice="' + value + '"' + (state.generationStack.has(value) ? ' checked' : '') + '> ' + label + '</label>'
-    ).join('');
-  }
-
-  // ---------- Prompt templates ----------
-  function generationTemplateType() {
-    return $('[data-dgen-mode]').value === 'multi_exchange' ? 'multi_exchange' : 'single_exchange';
-  }
-
-  function renderPromptTemplateOptions() {
-    const type = generationTemplateType();
-    const list = state.promptTemplates.filter((t) => t.type === type);
-    $('[data-dgen-prompt-template]').innerHTML = list.map((t) =>
-      '<option value="' + t.id + '"' + (Number(t.is_current) ? ' selected' : '') + '>' + esc(t.name) + (Number(t.is_current) ? ' ★' : '') + '</option>'
-    ).join('') || '<option value="">(none for ' + esc(type) + ')</option>';
-  }
-
-  function renderPmSelect() {
-    $('[data-dgen-pm-select]').innerHTML = '<option value="0">(new template)</option>' +
-      state.promptTemplates.map((t) => '<option value="' + t.id + '"' + (t.id == state.pmId ? ' selected' : '') + '>[' + esc(t.type) + '] ' + esc(t.name) + '</option>').join('');
-    const t = state.promptTemplates.find((x) => x.id == state.pmId);
-    $('[data-dgen-pm-name]').value = t ? t.name : '';
-    $('[data-dgen-pm-type]').value = t ? t.type : 'single_exchange';
-    $('[data-dgen-pm-body]').value = t ? t.body : '';
-    $('[data-dgen-pm-current]').checked = t ? !!Number(t.is_current) : false;
-  }
-
-  // ---------- Lines ----------
-  const STATUS_LABELS = { generated: 'GENERATED', edited: 'EDITED', locked: 'LOCKED', accepted: 'ACCEPTED' };
-
-  function lineSnapshot(line, label) {
-    return {
-      label,
-      speaker_slot: line.speaker_slot || 'A',
-      speaker: line.speaker || '',
-      beat: line.beat || '',
-      text: line.text || '',
-      action: line.action || '',
-    };
-  }
-
-  function ensureLineVersions(line) {
-    if (!Array.isArray(line.versions) || !line.versions.length) {
-      line.versions = [lineSnapshot(line, 'Original')];
-      line.activeVersion = 0;
-    }
-  }
-
-  function sameVersion(a, b) {
-    return ['speaker_slot', 'speaker', 'beat', 'text', 'action'].every((key) => String(a[key] || '') === String(b[key] || ''));
-  }
-
-  function normalizedLineText(line) {
-    return String(line && line.text ? line.text : '').trim().replace(/\s+/g, ' ').toLowerCase();
-  }
-
-  function addLineVersion(line, nextLine) {
-    ensureLineVersions(line);
-    const next = lineSnapshot(nextLine, 'Version ' + (line.versions.length + 1));
-    const existingIndex = line.versions.findIndex((version) => sameVersion(version, next));
-    const versionIndex = existingIndex >= 0 ? existingIndex : line.versions.push(next) - 1;
-    Object.assign(line, next, { activeVersion: versionIndex, status: 'edited' });
-  }
-
-  function applyLineVersion(idx, versionIndex) {
-    const line = state.lines[idx];
-    if (!line || !Array.isArray(line.versions) || !line.versions[versionIndex]) return;
-    Object.assign(line, line.versions[versionIndex], { activeVersion: versionIndex, status: 'edited' });
-    renderLines();
-  }
-
-  function renderLines() {
-    $('[data-dgen-line-count]').textContent = state.lines.length ? '(' + state.lines.length + ' lines)' : '';
-    $('[data-dgen-lines]').innerHTML = state.lines.map((line, idx) => {
-      const color = SLOT_COLORS[line.speaker_slot] || '#8a8d99';
-      const selected = state.selectedLine === idx;
-      const editing = state.editingLine === idx;
-      const status = line.locked ? 'locked' : (line.status || 'generated');
-      let body;
-      if (editing) {
-        body = '<textarea class="dgen-edit-textarea" data-line-edit-text>' + esc(line.text) + '</textarea>' +
-          '<input class="dgen-edit-action" data-line-edit-action placeholder="Stage direction (optional)" value="' + esc(line.action || '') + '">' +
-          '<div class="dgen-edit-buttons"><button type="button" class="dgen-save-btn" data-line-save="' + idx + '">✓ Save</button>' +
-          '<button type="button" class="dgen-cancel-btn" data-line-cancel>✕ Cancel</button></div>';
-      } else {
-        const meta = (line.beat || line.action) ? '<div class="dgen-line-meta">' +
-          (line.beat ? '<span class="dgen-beat-label">' + esc(line.beat) + '</span>' : '') +
-          (line.action ? '<span class="dgen-stage-dir">Stage: ' + esc(line.action) + '</span>' : '') +
-          '</div>' : '';
-        const versions = selected && Array.isArray(line.versions) && line.versions.length > 1 ? '<div class="dgen-line-versions"><span>Versions</span>' +
-          line.versions.map((version, versionIndex) => '<button type="button" class="' + (Number(line.activeVersion || 0) === versionIndex ? 'is-active' : '') + '" data-line-version="' + idx + '" data-line-version-index="' + versionIndex + '">' + esc(version.label || ('Version ' + (versionIndex + 1))) + '</button>').join('') +
-          '</div>' : '';
-        body = meta +
-          '<p class="dgen-dialog-text' + (selected ? ' selected' : '') + '" data-line-select="' + idx + '">' + esc(line.text) + '</p>' +
-          (selected ? '<div class="dgen-menu-buttons">' +
-            '<button type="button" class="dgen-menu-btn edit" data-line-menu="edit" title="Edit">✎</button>' +
-            '<button type="button" class="dgen-menu-btn lock" data-line-menu="lock" title="Lock/unlock">' + (line.locked ? '🔓' : '🔒') + '</button>' +
-            '<button type="button" class="dgen-menu-btn regen" data-line-menu="regen" title="Regenerate line">↻</button>' +
-            '<button type="button" class="dgen-menu-btn move" data-line-menu="up" title="Move up">↑</button>' +
-            '<button type="button" class="dgen-menu-btn move" data-line-menu="down" title="Move down">↓</button>' +
-            '<button type="button" class="dgen-menu-btn delete" data-line-menu="delete" title="Delete">🗑</button>' +
-            '</div>' + versions : '');
-      }
-      return '<div class="dgen-script-line" data-line-index="' + idx + '">' +
-        '<div class="dgen-line-head"><span class="dgen-slot-badge" style="background:' + color + '">' + esc(line.speaker_slot) + '</span>' +
-        '<span class="dgen-character-name" style="color:' + color + '">' + esc(line.speaker || '?') + '</span>' +
-        (Array.isArray(line.versions) && line.versions.length > 1 ? '<span class="dgen-version-badge">v' + line.versions.length + '</span>' : '') +
-        '<span class="dgen-line-status ' + status + '">' + (STATUS_LABELS[status] || status.toUpperCase()) + '</span></div>' +
-        body + '</div>';
-    }).join('') || '<p class="muted">No dialogue yet. Configure the sections above and click Generate Dialogue.</p>';
-  }
-
-  function currentLinesForPayload() {
-    if (state.generationStack.has('current_lines')) return state.lines;
-    if (state.generationStack.has('locked_lines')) return state.lines.filter((line) => line.locked);
-    return [];
-  }
-
-  // ---------- Generation payload ----------
-  function basePayload() {
-    const includeExchangePlan = state.generationStack.has('exchange_plan');
-    const includeRecipe = state.generationStack.has('recipe');
-    const includeContext = state.generationStack.has('context_stack');
-    const stackedPlan = exchangePlanStackText();
-    const recipeStackRaw = recipePlanText();
-    const recipeStackAdapted = recipeAdaptedPlanText();
-    const activeRecipeIds = state.recipeStack.length ? state.recipeStack.map(recipeEntryId) : [$('[data-dgen-recipe]').value].filter(Boolean);
-    const primaryRecipeId = activeRecipeIds.find((id) => /^\d+$/.test(String(id))) || 0;
-    return {
-      scene_id: Number($('[data-dgen-scene]').value || 0),
-      recipe_id: includeRecipe ? Number(primaryRecipeId) : 0,
-      prompt_template_id: Number($('[data-dgen-prompt-template]').value || 0),
-      source_mode: $('[data-dgen-source-mode]').value,
-      mode: $('[data-dgen-mode]').value,
-      speakers: speakerPayload(),
-      scene_context: sceneContextText(),
-      context_stack: includeContext ? state.stack : [],
-      recipe_text: includeRecipe ? recipeText() : '',
-      raw_plan: includeExchangePlan ? (state.recipeStack.length ? recipeStackRaw : (stackedPlan || $('[data-dgen-raw-plan]').value)) : '',
-      adapted_plan: includeExchangePlan ? (recipeStackAdapted || $('[data-dgen-adapted-plan]').value) : '',
-      user_notes: $('[data-dgen-user-notes]').value,
-      object_text: $('[data-dgen-object]') ? $('[data-dgen-object]').value : '',
-      current_lines: currentLinesForPayload(),
-      generation_stack: Array.from(state.generationStack),
-      multi: {
-        count: Number($('[data-dgen-multi-count]').value || 3),
-        lines_per_exchange: Number($('[data-dgen-multi-lines]').value || 8),
-        target_exchanges: Array.from(state.exchangeTargets).map(Number).sort((a, b) => a - b),
-        escalate: $('[data-dgen-multi-escalate]').checked,
-        keep_recipe: $('[data-dgen-multi-keep-recipe]').checked,
-        allow_tactic_shift: $('[data-dgen-multi-tactic]').checked,
-        continue_from_current: $('[data-dgen-multi-continue]').checked,
-      },
-    };
-  }
-
-  function validateSpeakers() {
-    if (!state.speakers.A.name || !state.speakers.B.name) {
-      setStatus('Speaker A and Speaker B are required.', 'bad');
-      return false;
-    }
-    return true;
-  }
-
-  async function runGeneration(action, extra) {
-    if (!validateSpeakers()) return;
-    setStatus('Generating with local LLM… this can take a while.', 'busy');
-    $('[data-dgen-generate]').disabled = true;
-    try {
-      const data = await api(action, Object.assign(basePayload(), extra || {}));
-      const lines = Array.isArray(data.lines) ? data.lines : [];
-      const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-      if (!lines.length) {
-        throw new Error('The server returned no generated lines.');
-      }
-      state.lines = lines;
-      state.generationId = data.generation_id;
-      state.selectedLine = null;
-      state.editingLine = null;
-      renderLines();
-      showRaw(data.raw);
-      setStatus((data.title ? '"' + data.title + '" — ' : '') + 'Generated ' + lines.length + ' lines.' +
-        (warnings.length ? ' ⚠ ' + warnings.join(' ') : '') +
-        (data.notes ? ' Notes: ' + data.notes : ''), warnings.length ? 'warn' : 'ok');
-      refreshHistory();
-    } catch (e) {
-      setStatus(e.message + (e.raw ? ' (raw response shown below — you can retry).' : ' You can retry after checking the model server.'), 'bad');
-      showRaw(e.raw || '');
-    } finally {
-      $('[data-dgen-generate]').disabled = false;
-    }
-  }
-
-  async function refreshHistory() {
-    try {
-      const data = await api('get_history');
-      renderHistory(data.history);
-    } catch (e) { /* non-fatal */ }
-  }
-
-  function renderHistory(history) {
-    $('[data-dgen-history]').innerHTML = (history || []).map((h) =>
-      '<button type="button" class="dgen-history-item" data-history-id="' + h.id + '">' +
-      esc(h.created_at) + ' — ' + esc(h.mode) + ' <span class="dgen-line-status ' + esc(h.status) + '">' + esc(h.status) + '</span></button>'
-    ).join('') || '<p class="muted">No generations yet.</p>';
-  }
-
-  // ---------- Events ----------
   function bind() {
-    $('[data-dgen-test-connection]').addEventListener('click', testConnection);
-    $('[data-dgen-model-quick]').addEventListener('change', (e) => { if (e.target.value) $('[data-dgen-llm-model]').value = e.target.value; });
-    $('[data-dgen-open-llm]').addEventListener('click', () => { $('[data-dgen-llm-modal]').hidden = false; });
-    $('[data-dgen-close-llm]').addEventListener('click', () => { $('[data-dgen-llm-modal]').hidden = true; });
-    $('[data-dgen-llm-modal]').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
-    $('[data-dgen-save-settings]').addEventListener('click', async () => {
-      try { await api('save_settings'); setStatus('LLM settings saved.', 'ok'); } catch (e) { setStatus(e.message, 'bad'); }
+    $('[data-dgen-scene]').addEventListener('change', async (event) => {
+      state.sceneId = Number(event.target.value || 0);
+      state.bundle = null;
+      const current = scene();
+      $('[data-dgen-scene-preview]').textContent = current ? (current.summary || current.pressure || '') : 'Select a scene to begin.';
+      $('[data-dgen-edit-scene]').href = current ? `scene-setup.php?scene_id=${current.id}` : 'scene-setup.php';
+      try { await refreshScene(); } catch (error) { status(error.message, 'bad'); }
     });
-
-    $('[data-dgen-scene]').addEventListener('change', () => {
-      const s = selectedScene();
-      $('[data-dgen-scene-preview]').textContent = s ? (s.summary || s.pressure || '') : '';
-      $('[data-dgen-edit-scene]').href = s ? 'scene-setup.php?scene_id=' + encodeURIComponent(s.id) : 'scene-setup.php';
-      loadSceneDialogue();
-      renderContextResults();
-    });
-
-    $('[data-dgen-speakers]').addEventListener('change', (e) => {
-      const name = e.target.closest('[data-speaker-name]');
-      const role = e.target.closest('[data-speaker-role]');
-      const include = e.target.closest('[data-speaker-include]');
-      if (name) setSpeakerName(name.dataset.speakerName, name.value);
-      if (role) state.speakers[role.dataset.speakerRole].role = role.value;
-      if (include) state.speakers[include.dataset.speakerInclude].include = include.checked;
-      renderSpeakers();
-    });
-    $('[data-dgen-speakers]').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-speaker-voice]');
-      if (!btn) return;
-      openVoiceNotes(btn.dataset.speakerVoice);
-    });
-
-    $('[data-dgen-recipe]').addEventListener('change', () => {
-      renderRecipePreview();
-      fillPlanFromRecipe(false);
-    });
-    $('[data-dgen-add-recipe]').addEventListener('click', () => {
-      const r = selectedRecipe();
-      if (!r) { setStatus('Select a recipe before adding it to the stack.', 'bad'); return; }
-      state.recipeStack.push({ id: String(r.id), rawPlan: recipePlanFrom(r), adaptedPlan: '', guidance: '', open: true });
-      renderRecipeStack();
-      syncPlanFieldsFromRecipeStack(true);
-      setStatus('Added "' + r.title + '" to the recipe stack.', 'ok');
-    });
-    $('[data-dgen-recipe-stack]').addEventListener('click', (e) => {
-      const preview = e.target.closest('[data-dgen-recipe-preview-stack]');
-      const adapt = e.target.closest('[data-dgen-recipe-adapt]');
-      const save = e.target.closest('[data-dgen-recipe-save-plan]');
-      const up = e.target.closest('[data-dgen-recipe-up]');
-      const down = e.target.closest('[data-dgen-recipe-down]');
-      const remove = e.target.closest('[data-dgen-recipe-remove]');
-      if (preview || adapt || save || up || down || remove) e.preventDefault();
-      if (preview) {
-        const r = recipeFromEntry(state.recipeStack[Number(preview.dataset.dgenRecipePreviewStack)]);
-        if (r) modal(r.title, recipeTextFrom(r));
+    $('[data-dgen-draft]').addEventListener('change', (event) => loadDraft(Number(event.target.value || 0)).catch((error) => status(error.message, 'bad')));
+    $('[data-dgen-new-draft]').addEventListener('click', () => createDraft('').catch((error) => status(error.message, 'bad')));
+    $('[data-dgen-recipe]').addEventListener('change', async (event) => {
+      const key = event.target.value;
+      if (!key) return;
+      if (state.bundle && !window.confirm('Create a new persistent draft from this recipe? The current draft will remain saved.')) {
+        renderDraft();
         return;
       }
-      if (adapt) {
-        const i = Number(adapt.dataset.dgenRecipeAdapt);
-        const entry = normalizeRecipeEntry(state.recipeStack[i]);
-        const r = recipeFromEntry(entry);
-        if (!r) return;
-        if (!validateSpeakers()) return;
-        const rawPlan = String(entry.rawPlan || '').trim();
-        if (!rawPlan) { setStatus('Write an exchange plan before adapting it.', 'bad'); return; }
-        setStatus('Adapting "' + r.title + '"…', 'busy');
-        api('adapt_plan', Object.assign(basePayload(), {
-          recipe_id: /^\d+$/.test(String(entry.id)) ? Number(entry.id) : 0,
-          recipe_text: recipeTextFrom(r),
-          raw_plan: rawPlan + (entry.guidance ? '\n\nLLM guidance for this exchange:\n' + entry.guidance : ''),
-          adapted_plan: '',
-          user_notes: [$('[data-dgen-user-notes]').value, entry.guidance ? 'Exchange-specific guidance: ' + entry.guidance : ''].filter(Boolean).join('\n\n'),
-        })).then((data) => {
-          state.recipeStack[i] = Object.assign(entry, { adaptedPlan: data.adapted_plan, open: true });
-          renderRecipeStack();
-          syncPlanFieldsFromRecipeStack(true);
-          setStatus('Adapted "' + r.title + '".', 'ok');
-        }).catch((err) => {
-          setStatus(err.message, 'bad');
-          if (err.raw) showRaw(err.raw);
-        });
-        return;
-      }
-      if (save) {
-        const i = Number(save.dataset.dgenRecipeSavePlan);
-        const entry = normalizeRecipeEntry(state.recipeStack[i]);
-        const r = recipeFromEntry(entry);
-        if (!r) return;
-        const plan = String(entry.adaptedPlan || entry.rawPlan || '').trim();
-        if (!plan) { setStatus('There is no exchange plan to save.', 'bad'); return; }
-        const title = prompt('New exchange recipe title:', r.title + ' variant');
-        if (!title) return;
-        api('save_plan_as_recipe', {
-          title,
-          plan,
-          use_for: $('[data-dgen-user-notes]').value.trim(),
-          object_text: $('[data-dgen-object]') ? $('[data-dgen-object]').value.trim() : '',
-        }).then((data) => {
-          refreshRecipeList(data);
-          renderRecipeOptions();
-          renderRecipeStack();
-          setStatus('Saved "' + title + '" as a new exchange recipe.', 'ok');
-        }).catch((err) => setStatus(err.message, 'bad'));
-        return;
-      }
-      if (up) {
-        const i = Number(up.dataset.dgenRecipeUp);
-        if (i > 0) [state.recipeStack[i - 1], state.recipeStack[i]] = [state.recipeStack[i], state.recipeStack[i - 1]];
-      } else if (down) {
-        const i = Number(down.dataset.dgenRecipeDown);
-        if (i < state.recipeStack.length - 1) [state.recipeStack[i + 1], state.recipeStack[i]] = [state.recipeStack[i], state.recipeStack[i + 1]];
-      } else if (remove) {
-        state.recipeStack.splice(Number(remove.dataset.dgenRecipeRemove), 1);
-      } else {
-        return;
-      }
-      renderRecipeStack();
-      syncPlanFieldsFromRecipeStack(true);
+      try { await createDraft(key); } catch (error) { status(error.message, 'bad'); }
     });
-    $('[data-dgen-recipe-stack]').addEventListener('input', (e) => {
-      const raw = e.target.closest('[data-dgen-recipe-raw]');
-      const adapted = e.target.closest('[data-dgen-recipe-adapted]');
-      const guidance = e.target.closest('[data-dgen-recipe-guidance]');
-      if (!raw && !adapted && !guidance) return;
-      const index = Number((raw || adapted || guidance).dataset.dgenRecipeRaw || (raw || adapted || guidance).dataset.dgenRecipeAdapted || (raw || adapted || guidance).dataset.dgenRecipeGuidance);
-      state.recipeStack[index] = normalizeRecipeEntry(state.recipeStack[index]);
-      if (raw) state.recipeStack[index].rawPlan = raw.value;
-      if (adapted) state.recipeStack[index].adaptedPlan = adapted.value;
-      if (guidance) state.recipeStack[index].guidance = guidance.value;
-      syncPlanFieldsFromRecipeStack(true);
-    });
-    $('[data-dgen-recipe-stack]').addEventListener('toggle', (e) => {
-      const card = e.target.closest('[data-dgen-recipe-card]');
-      if (!card) return;
-      const index = Number(card.dataset.dgenRecipeCard);
-      state.recipeStack[index] = normalizeRecipeEntry(state.recipeStack[index]);
-      state.recipeStack[index].open = card.open;
-    }, true);
-    $('[data-dgen-edit-scene]').addEventListener('click', (e) => {
-      const s = selectedScene();
-      e.currentTarget.href = s ? 'scene-setup.php?scene_id=' + encodeURIComponent(s.id) : 'scene-setup.php';
-    });
-    $('[data-dgen-recipe-to-plan]').addEventListener('click', () => {
-      if (fillPlanFromRecipe(true)) {
-        setStatus('Recipe stack copied into the exchange plan. Edit it before generation if needed.', 'ok');
-      } else {
-        setStatus('Select or stack a recipe with beats or summary first.', 'bad');
-      }
-    });
-
-    // Context builder
-    $('[data-dgen-context-search]').addEventListener('input', renderContextResults);
-    $('[data-dgen-context-type-filter]').addEventListener('change', renderContextResults);
-    $('[data-dgen-context-current-scene]').addEventListener('change', (e) => {
-      state.contextCurrentSceneOnly = !!e.target.checked;
-      renderContextResults();
-    });
-    $('[data-dgen-context-results]').addEventListener('click', (e) => {
-      const add = e.target.closest('[data-ctx-add]');
-      const preview = e.target.closest('[data-ctx-preview]');
-      const id = (add || preview || {}).dataset ? (add || preview).dataset.ctxAdd || (add || preview).dataset.ctxPreview : null;
-      if (!id) return;
-      const block = BOOT.contextBlocks.find((b) => b.id === id);
-      if (!block) return;
-      if (add) { state.stack.push(Object.assign({}, block, { include: true })); renderStack(); }
-      else modal(block.title, block.text);
-    });
-    $('[data-dgen-context-stack]').addEventListener('click', (e) => {
-      const btn = e.target.closest('button'); if (!btn) return;
-      const d = btn.dataset;
-      if (d.stackUp !== undefined) { const i = +d.stackUp; if (i > 0) { [state.stack[i - 1], state.stack[i]] = [state.stack[i], state.stack[i - 1]]; } }
-      else if (d.stackDown !== undefined) { const i = +d.stackDown; if (i < state.stack.length - 1) { [state.stack[i + 1], state.stack[i]] = [state.stack[i], state.stack[i + 1]]; } }
-      else if (d.stackToggle !== undefined) { state.stack[+d.stackToggle].include = !state.stack[+d.stackToggle].include; }
-      else if (d.stackPreview !== undefined) { const it = state.stack[+d.stackPreview]; modal(it.title, it.text); return; }
-      else if (d.stackRemove !== undefined) { state.stack.splice(+d.stackRemove, 1); }
-      renderStack();
-    });
-    $('[data-dgen-clear-stack]').addEventListener('click', () => { state.stack = []; renderStack(); });
-    $('[data-dgen-preview-context]').addEventListener('click', () => {
-      modal('Full Context Preview', state.stack.filter((i) => i.include).map((i) => '[' + i.type + '] ' + i.title + '\n' + i.text).join('\n\n') || '(stack is empty)');
-    });
-    $('[data-dgen-save-context-template]').addEventListener('click', async () => {
-      const name = prompt('Context template name:');
-      if (!name) return;
-      try {
-        const data = await api('save_context_template', { name, description: '', config: state.stack });
-        state.contextTemplates = data.templates; renderContextTemplateOptions();
-        setStatus('Context template saved.', 'ok');
-      } catch (e) { setStatus(e.message, 'bad'); }
-    });
-    $('[data-dgen-load-context-template]').addEventListener('change', (e) => {
-      const t = state.contextTemplates.find((x) => String(x.id) === e.target.value);
-      if (!t) return;
-      try {
-        const config = JSON.parse(t.config_json || '[]');
-        state.stack = Array.isArray(config) ? config : [];
-        renderStack();
-        setStatus('Loaded context template "' + t.name + '" — still editable.', 'ok');
-      } catch (err) { setStatus('Context template config is invalid JSON.', 'bad'); }
-      e.target.value = '';
-    });
-
-    // Exchange plan
-    $('[data-dgen-adapt-plan]').addEventListener('click', async () => {
-      if (!validateSpeakers()) return;
-      syncPlanFieldsFromRecipeStack(true);
-      if (!$('[data-dgen-raw-plan]').value.trim()) { setStatus('Write a raw exchange plan first.', 'bad'); return; }
-      setStatus('Adapting plan with local LLM…', 'busy');
-      try {
-        const data = await api('adapt_plan', basePayload());
-        $('[data-dgen-adapted-plan]').value = data.adapted_plan;
-        applyAdaptedTextToRecipeStack(data.adapted_plan);
-        renderRecipeStack();
-        state.exchangePlanEdited = false;
-        renderExchangePlanStack(true);
-        setStatus('Plan adapted. It stays editable; generation will use the adapted plan.', 'ok');
-      } catch (e) { setStatus(e.message, 'bad'); if (e.raw) showRaw(e.raw); }
-    });
-    $('[data-dgen-save-plan-recipe]').addEventListener('click', async () => {
-      const plan = $('[data-dgen-adapted-plan]').value.trim() || $('[data-dgen-raw-plan]').value.trim();
-      if (!plan) { setStatus('There is no plan to save.', 'bad'); return; }
-      const title = prompt('Recipe title:');
+    $('[data-dgen-rename-draft]').addEventListener('click', () => {
+      if (!state.bundle) return;
+      const title = window.prompt('Exchange draft title:', state.bundle.draft.title);
       if (!title) return;
+      state.bundle.draft.title = title.trim();
+      scheduleMetaSave();
+    });
+    $('[data-dgen-archive-draft]').addEventListener('click', async () => {
+      if (!state.bundle || !window.confirm('Archive this draft? A stacked exchange will also be deprecated.')) return;
       try {
-        const data = await api('save_plan_as_recipe', {
-          title,
-          plan,
-          use_for: $('[data-dgen-user-notes]').value.trim(),
-          object_text: $('[data-dgen-object]') ? $('[data-dgen-object]').value.trim() : '',
+        const data = await api('archive', { draft_id: Number(state.bundle.draft.id) });
+        state.drafts = data.drafts || [];
+        state.stack = data.stack || [];
+        state.bundle = null;
+        renderDraftOptions(); renderDraft(); await refreshStackBundles();
+      } catch (error) { status(error.message, 'bad'); }
+    });
+    $('[data-dgen-promote]').addEventListener('click', async () => {
+      if (!state.bundle) return;
+      try {
+        saveState('Updating exchange stack...', 'busy');
+        state.bundle = await api('promote', { draft_id: Number(state.bundle.draft.id) });
+        await refreshScene(Number(state.bundle.draft.id));
+        status('Exchange stack updated. Canonical GPT-facing data is now synchronized.', 'ok');
+      } catch (error) { status(error.message, 'bad'); saveState('Stack update failed', 'bad'); }
+    });
+    $('[data-dgen-speakers]').addEventListener('change', () => { renderSpeakerSummary(); scheduleMetaSave(); });
+    $('[data-dgen-user-notes]').addEventListener('input', scheduleMetaSave);
+    $('[data-dgen-object]').addEventListener('input', scheduleMetaSave);
+    $('[data-dgen-context-search]').addEventListener('input', renderContext);
+    $('[data-dgen-context-results]').addEventListener('change', (event) => {
+      const input = event.target.closest('[data-context-id]');
+      if (!input) return;
+      if (input.checked) state.contextIds.add(input.dataset.contextId); else state.contextIds.delete(input.dataset.contextId);
+      renderContext(); scheduleMetaSave();
+    });
+    $('[data-dgen-add-beat]').addEventListener('click', () => {
+      const beats = readBeatRows(); beats.push(newBeat()); saveBeats(beats, false);
+    });
+    $('[data-dgen-beats]').addEventListener('click', async (event) => {
+      const restoreButton = event.target.closest('[data-beat-restore]');
+      if (restoreButton) {
+        const archived = (state.bundle?.beats || []).find((beat) => beat.beat_key === restoreButton.dataset.beatRestore);
+        if (!archived) return;
+        const beats = readBeatRows();
+        beats.push({
+          id: Number(archived.id || 0),
+          beat_key: archived.beat_key,
+          row_version: Number(archived.row_version || 0),
+          source_beat_order: Number(archived.source_beat_order || beats.length + 1),
+          beat_order: beats.length + 1,
+          original_beat: archived.original_beat || '',
+          adapted_beat: archived.adapted_beat || '',
+          speaker_slot: archived.speaker_slot || '',
+          is_locked: Number(archived.is_locked) ? 1 : 0,
+          is_active: 1,
         });
-        refreshRecipeList(data);
-        renderRecipeOptions();
-        renderRecipeStack();
-        setStatus('Plan saved as recipe "' + title + '".', 'ok');
-      } catch (e) { setStatus(e.message, 'bad'); }
-    });
-    $('[data-dgen-clear-plan]').addEventListener('click', () => {
-      if (confirm('Clear both the raw and adapted plans?')) {
-        $('[data-dgen-raw-plan]').value = ''; $('[data-dgen-adapted-plan]').value = '';
-        state.recipeStack = state.recipeStack.map((entry) => Object.assign(normalizeRecipeEntry(entry), { rawPlan: '', adaptedPlan: '' }));
-        renderRecipeStack();
-        state.exchangePlanDrafts = [];
-        state.exchangePlanEdited = false;
-        renderExchangePlanStack(true);
+        saveBeats(beats, Boolean(Number(archived.is_locked)));
+        return;
       }
-    });
-    $('[data-dgen-raw-plan]').addEventListener('input', () => {
-      state.exchangePlanEdited = false;
-      renderExchangePlanStack(true);
-      syncRecipeEditorLink();
-    });
-    $('[data-dgen-adapted-plan]').addEventListener('input', () => {
-      state.exchangePlanEdited = false;
-      renderExchangePlanStack(true);
-      syncRecipeEditorLink();
-    });
-    $('[data-dgen-user-notes]').addEventListener('input', syncRecipeEditorLink);
-    $('[data-dgen-object]').addEventListener('input', syncRecipeEditorLink);
-    $('[data-dgen-exchange-plan-stack]').addEventListener('input', (e) => {
-      const plan = e.target.closest('[data-dgen-exchange-plan]');
-      if (!plan) return;
-      state.exchangePlanDrafts[Number(plan.dataset.dgenExchangePlan)] = plan.value;
-      state.exchangePlanEdited = true;
-    });
-
-    // Mode
-    $('[data-dgen-mode]').addEventListener('change', () => {
-      $('[data-dgen-multi-settings]').hidden = $('[data-dgen-mode]').value !== 'multi_exchange';
-      renderPromptTemplateOptions();
-      renderExchangeTargets();
-      renderExchangePlanStack(false);
-    });
-    $('[data-dgen-multi-count]').addEventListener('input', () => {
-      renderExchangeTargets();
-      renderExchangePlanStack(false);
-    });
-    $('[data-dgen-exchange-targets]').addEventListener('change', (e) => {
-      const target = e.target.closest('[data-dgen-exchange-target]');
-      if (!target) return;
-      if (target.checked) state.exchangeTargets.add(target.dataset.dgenExchangeTarget);
-      else state.exchangeTargets.delete(target.dataset.dgenExchangeTarget);
-      if (!state.exchangeTargets.size) {
-        state.exchangeTargets.add(target.dataset.dgenExchangeTarget);
-        target.checked = true;
+      const row = event.target.closest('[data-draft-beat-row]');
+      if (!row) return;
+      if (event.target.closest('[data-beat-select]')) {
+        state.selectedBeatKey = state.selectedBeatKey === row.dataset.key ? '' : row.dataset.key;
+        renderBeats(); return;
       }
-    });
-    $('[data-dgen-generation-stack]').addEventListener('change', (e) => {
-      const choice = e.target.closest('[data-dgen-stack-choice]');
-      if (!choice) return;
-      if (choice.checked) state.generationStack.add(choice.dataset.dgenStackChoice);
-      else state.generationStack.delete(choice.dataset.dgenStackChoice);
-      if (!state.generationStack.size) {
-        state.generationStack.add(choice.dataset.dgenStackChoice);
-        choice.checked = true;
+      const actionButton = event.target.closest('[data-beat-action]');
+      if (!actionButton) return;
+      const beats = readBeatRows();
+      const index = beats.findIndex((beat) => beat.beat_key === row.dataset.key);
+      const action = actionButton.dataset.beatAction;
+      if (action === 'above') beats.splice(index, 0, newBeat());
+      if (action === 'below') beats.splice(index + 1, 0, newBeat());
+      if (action === 'up' && index > 0) [beats[index - 1], beats[index]] = [beats[index], beats[index - 1]];
+      if (action === 'down' && index < beats.length - 1) [beats[index + 1], beats[index]] = [beats[index], beats[index + 1]];
+      if (action === 'archive') {
+        if (beats[index].is_locked && !window.confirm('This adapted beat is locked. Delete it and its dialogue anyway?')) return;
+        beats.splice(index, 1);
       }
+      if (action === 'ai') {
+        const bundle = state.bundle;
+        const context = draftAiContext(bundle, false);
+        context.selected_beat_key = row.dataset.key;
+        launchAi('exchange_draft.beat', 'Rewrite selected adapted beat', context, { type: 'beat', draftId: Number(bundle.draft.id), beatKey: row.dataset.key });
+        return;
+      }
+      if (action === 'line-to-beats') {
+        const lineText = String($('[data-beat-line]', row)?.value || '').trim();
+        if (!lineText) {
+          status('Add a dialogue line before deriving beats from it.', 'bad');
+          return;
+        }
+        const bundle = await syncBeatSpeakersFromDialogue();
+        if (!bundle) return;
+        const context = lineToBeatsAiContext(bundle, row.dataset.key, lineText);
+        launchAi('exchange_draft.line_to_beats', 'Derive beats from selected dialogue line', context, { type: 'line_to_beats', draftId: Number(bundle.draft.id), beatKey: row.dataset.key });
+        return;
+      }
+      saveBeats(beats, action === 'archive' || action === 'up' || action === 'down');
     });
-
-    // Generate / regenerate / accept
-    $('[data-dgen-generate]').addEventListener('click', () => runGeneration('generate'));
-    $('[data-dgen-regenerate-exchange]').addEventListener('click', () => {
-      if (!state.lines.length) { setStatus('Nothing to regenerate yet.', 'bad'); return; }
-      runGeneration('regenerate_exchange');
+    $('[data-dgen-beats]').addEventListener('input', (event) => {
+      if (event.target.matches('[data-beat-line]')) {
+        clearTimeout(state.lineSaveTimer);
+        saveState('Saving dialogue...', 'busy');
+        state.lineSaveTimer = window.setTimeout(() => saveLineFromBeatField(event.target), 700);
+        return;
+      }
+      clearTimeout(state.saveTimer);
+      saveState('Saving beats...', 'busy');
+      state.saveTimer = window.setTimeout(() => saveBeats(readBeatRows(), false), 700);
     });
-    $('[data-dgen-accept-all]').addEventListener('click', async () => {
-      if (!state.generationId || !state.lines.length) { setStatus('Generate dialogue before accepting.', 'bad'); return; }
+    $('[data-dgen-beats]').addEventListener('change', (event) => {
+      if (event.target.matches('[data-beat-lock], [data-beat-slot]')) saveBeats(readBeatRows(), false);
+    });
+    $('[data-dgen-ai-adapt]').addEventListener('click', () => {
+      if (!state.bundle) return;
+      launchAi('exchange_draft.beats', 'Adapt complete exchange beat plan', draftAiContext(state.bundle, false), { type: 'beats', draftId: Number(state.bundle.draft.id) });
+    });
+    $('[data-dgen-save-beats]').addEventListener('click', () => saveBeats(readBeatRows(), false));
+    $('[data-dgen-remap-speakers]').addEventListener('click', async () => {
+      if (!state.bundle) return;
       try {
-        await api('accept_generation', { generation_id: state.generationId, lines: state.lines });
-        state.lines = state.lines.map((l) => Object.assign({}, l, { status: 'accepted' }));
-        renderLines();
-        setStatus('Dialogue accepted and saved.', 'ok');
-        refreshHistory();
-      } catch (e) { setStatus(e.message, 'bad'); }
+        const fresh = await api('load', { draft_id: Number(state.bundle.draft.id) });
+        state.bundle = await syncLoadedSpeakersAndBeatsFromDialogue(fresh);
+        renderDraft();
+        status('Exchange speakers remapped from dialogue.', 'ok');
+      } catch (error) {
+        saveState('Remap failed', 'bad');
+        status(error.message, 'bad');
+      }
     });
-
-    // Line cards
-    $('[data-dgen-lines]').addEventListener('click', async (e) => {
-      const version = e.target.closest('[data-line-version]');
+    $('[data-dgen-ai-lines-to-beats]').addEventListener('click', async () => {
+      if (!state.bundle) return;
+      const missing = activeBeats(state.bundle).find((beat) => !Number(beat.is_locked) && !String(visibleLineTextForBeat(beat.beat_key) || lineByBeatKey(state.bundle, beat.beat_key)?.body || '').trim());
+      if (missing) {
+        status('Add dialogue lines before building beats from lines.', 'bad');
+        return;
+      }
+      const bundle = await syncBeatSpeakersFromDialogue();
+      if (!bundle) return;
+      launchAi('exchange_draft.lines_to_beats', 'Build original and adapted beats from dialogue lines', linesToBeatsAiContext(bundle), { type: 'lines_to_beats', draftId: Number(bundle.draft.id) });
+    });
+    $('[data-dgen-save-scene]').addEventListener('click', async () => {
+      if (!state.sceneId) return;
+      const currentDraftId = Number(state.bundle?.draft?.id || 0);
+      try {
+        saveState('Saving scene version...', 'busy');
+        const data = await api('save_scene_version', { scene_id: state.sceneId });
+        state.drafts = data.drafts || [];
+        state.stack = data.stack || [];
+        await refreshScene(currentDraftId);
+        status(`Scene version saved: ${Number(data.saved_count || 0)} exchanges, plans, beats, and dialogue synchronized.`, 'ok');
+      } catch (error) {
+        saveState('Scene save failed', 'bad');
+        status(error.message, 'bad');
+      }
+    });
+    $('[data-dgen-ai-stack]').addEventListener('click', () => generateDialogueFor(state.stack.map((item) => Number(item.draft_id)), 'Generate exchange stack dialogue').catch((error) => status(error.message, 'bad')));
+    $('[data-dgen-stack]').addEventListener('click', async (event) => {
+      const card = event.target.closest('[data-stack-draft]');
+      const button = event.target.closest('[data-stack-action]');
+      if (!card || !button) return;
+      const draftId = Number(card.dataset.stackDraft);
+      const index = state.stack.findIndex((item) => Number(item.draft_id) === draftId);
+      const action = button.dataset.stackAction;
+      try {
+        if (action === 'open') { await loadDraft(draftId); return; }
+        if (action === 'up' && index > 0) [state.stack[index - 1], state.stack[index]] = [state.stack[index], state.stack[index - 1]];
+        if (action === 'down' && index < state.stack.length - 1) [state.stack[index + 1], state.stack[index]] = [state.stack[index], state.stack[index + 1]];
+        if (action === 'up' || action === 'down') {
+          state.stack = await api('reorder_stack', { scene_id: state.sceneId, draft_ids: state.stack.map((item) => Number(item.draft_id)) });
+          renderStack(); renderDialogue(); return;
+        }
+        if (action === 'regen') { await generateDialogueFor([draftId], 'Regenerate exchange dialogue'); return; }
+        if (action === 'update') { state.bundle = await api('promote', { draft_id: draftId }); await refreshScene(draftId); return; }
+        if (action === 'generalize') {
+          const bundle = await api('load', { draft_id: draftId });
+          launchAi('exchange_draft.generalize', 'Generalize exchange as recipe', draftAiContext(bundle), { type: 'generalize', draftId });
+        }
+      } catch (error) { status(error.message, 'bad'); }
+    });
+    $('[data-dgen-dialogue]').addEventListener('click', async (event) => {
+      const exchange = event.target.closest('[data-dialogue-draft]');
+      const row = event.target.closest('[data-line-beat]');
+      if (!exchange || !row) return;
+      const draftId = Number(exchange.dataset.dialogueDraft);
+      const beatKey = row.dataset.lineBeat;
+      if (event.target.closest('[data-line-select]')) {
+        const key = `${draftId}:${beatKey}`;
+        state.selectedLineKey = state.selectedLineKey === key ? '' : key;
+        renderDialogue(); return;
+      }
+      const version = event.target.closest('[data-line-version]');
       if (version) {
-        applyLineVersion(+version.dataset.lineVersion, +version.dataset.lineVersionIndex);
+        try { await api('select_line_version', { draft_id: draftId, line_id: Number(version.dataset.lineId), version_id: Number(version.dataset.lineVersion) }); await refreshScene(state.bundle?.draft?.id || draftId); } catch (error) { status(error.message, 'bad'); }
         return;
       }
-      const save = e.target.closest('[data-line-save]');
-      if (save) {
-        const idx = +save.dataset.lineSave;
-        const card = save.closest('.dgen-script-line');
-        state.lines[idx].text = $('[data-line-edit-text]', card).value;
-        state.lines[idx].action = $('[data-line-edit-action]', card).value;
-        state.lines[idx].status = 'edited';
-        state.editingLine = null;
-        renderLines();
-        return;
-      }
-      if (e.target.closest('[data-line-cancel]')) { state.editingLine = null; renderLines(); return; }
-      const menu = e.target.closest('[data-line-menu]');
-      if (menu) {
-        const idx = state.selectedLine;
-        const action = menu.dataset.lineMenu;
-        const line = state.lines[idx];
-        if (action === 'edit') {
-          if (line.locked) { setStatus('Unlock the line before editing.', 'bad'); return; }
-          state.editingLine = idx;
-        } else if (action === 'lock') {
-          line.locked = !line.locked;
-          line.status = line.locked ? 'locked' : 'edited';
-        } else if (action === 'up' && idx > 0) {
-          [state.lines[idx - 1], state.lines[idx]] = [state.lines[idx], state.lines[idx - 1]];
-          state.selectedLine = idx - 1;
-        } else if (action === 'down' && idx < state.lines.length - 1) {
-          [state.lines[idx + 1], state.lines[idx]] = [state.lines[idx], state.lines[idx + 1]];
-          state.selectedLine = idx + 1;
-        } else if (action === 'delete') {
-          if (line.locked && !confirm('This line is locked. Delete anyway?')) return;
-          state.lines.splice(idx, 1);
-          state.selectedLine = null;
-        } else if (action === 'regen') {
-          if (line.locked) { setStatus('Unlock the line before regenerating it.', 'bad'); return; }
-          const marked = state.lines.map((l, i) => i === idx ? Object.assign({}, l, { text: '>>> REGENERATE THIS LINE <<< ' + l.text }) : l);
-          setStatus('Regenerating line…', 'busy');
-          try {
-            const data = await api('regenerate_line', Object.assign(basePayload(), { current_lines: marked }));
-            const lines = Array.isArray(data.lines) ? data.lines : [];
-            const warnings = Array.isArray(data.warnings) ? data.warnings : [];
-            if (!lines.length) {
-              throw new Error('The server returned no regenerated lines.');
-            }
-            const replacement = lines[idx] ? Object.assign({}, lines[idx]) : null;
-            if (!replacement || !replacement.text) {
-              throw new Error('The server did not return a replacement for the selected line.');
-            }
-            replacement.text = String(replacement.text || '').replace(/^>>> REGENERATE THIS LINE <<<\s*/i, '');
-            const replacementText = normalizedLineText(replacement);
-            if (!replacementText || replacementText === normalizedLineText(line)) {
-              throw new Error('The model returned the same line. Retry regeneration for a different version.');
-            }
-            const duplicateLine = state.lines.some((currentLine, lineIndex) => lineIndex !== idx && normalizedLineText(currentLine) === replacementText);
-            if (duplicateLine) {
-              throw new Error('The model copied another existing line. Retry regeneration for a unique version.');
-            }
-            addLineVersion(line, replacement);
-            state.generationId = data.generation_id;
-            state.selectedLine = idx;
-            showRaw(data.raw);
-            setStatus('Line regenerated as Version ' + ((line.activeVersion || 0) + 1) + '. Other lines were left unchanged.' + (warnings.length ? ' ⚠ ' + warnings.join(' ') : ''), warnings.length ? 'warn' : 'ok');
-          } catch (err) { setStatus(err.message, 'bad'); if (err.raw) showRaw(err.raw); }
-        }
-        renderLines();
-        return;
-      }
-      const select = e.target.closest('[data-line-select]');
-      if (select) {
-        const idx = +select.dataset.lineSelect;
-        state.selectedLine = state.selectedLine === idx ? null : idx;
-        state.editingLine = null;
-        renderLines();
-      }
-    });
-
-    // Prompt templates
-    $('[data-dgen-manage-prompts]').addEventListener('click', () => {
-      const panel = $('[data-dgen-prompt-manager]');
-      panel.hidden = !panel.hidden;
-      if (!panel.hidden) {
-        renderPmSelect();
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    });
-    $('[data-dgen-preview-template]').addEventListener('click', () => {
-      const t = state.promptTemplates.find((x) => x.id == $('[data-dgen-prompt-template]').value);
-      modal(t ? t.name : 'Template', t ? t.body : '(no template selected)');
-    });
-    $('[data-dgen-pm-select]').addEventListener('change', (e) => { state.pmId = +e.target.value; renderPmSelect(); });
-    $('[data-dgen-pm-new]').addEventListener('click', () => { state.pmId = 0; renderPmSelect(); });
-    $('[data-dgen-pm-duplicate]').addEventListener('click', () => {
-      const t = state.promptTemplates.find((x) => x.id == state.pmId);
-      if (!t) return;
-      state.pmId = 0;
-      renderPmSelect();
-      $('[data-dgen-pm-name]').value = t.name + ' (copy)';
-      $('[data-dgen-pm-type]').value = t.type;
-      $('[data-dgen-pm-body]').value = t.body;
-    });
-    $('[data-dgen-pm-save]').addEventListener('click', async () => {
+      const button = event.target.closest('[data-line-action]');
+      if (!button) return;
+      const bundle = await api('load', { draft_id: draftId });
+      const line = bundle.lines.find((item) => item.beat_key === beatKey);
+      if (!line) return;
       try {
-        const data = await api('save_prompt_template', {
-          id: state.pmId,
-          name: $('[data-dgen-pm-name]').value,
-          type: $('[data-dgen-pm-type]').value,
-          body: $('[data-dgen-pm-body]').value,
-          is_current: $('[data-dgen-pm-current]').checked,
+        if (button.dataset.lineAction === 'edit') {
+          if (Number(line.is_locked)) throw new Error('Unlock the line before editing it.');
+          const text = window.prompt('Dialogue line:', line.body);
+          if (text == null || !text.trim()) return;
+          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: text.trim(), action: line.stage_direction || '', locked: false }], source_type: 'manual' });
+          await refreshScene(state.bundle?.draft?.id || draftId);
+        }
+        if (button.dataset.lineAction === 'lock') {
+          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: line.body, action: line.stage_direction || '', locked: !Number(line.is_locked) }], source_type: 'manual' });
+          await refreshScene(state.bundle?.draft?.id || draftId);
+        }
+        if (button.dataset.lineAction === 'regen') {
+          const context = draftAiContext(bundle); context.selected_beat_key = beatKey;
+          launchAi('exchange_draft.line', 'Regenerate selected dialogue line', context, { type: 'line', draftId, beatKey });
+        }
+      } catch (error) { status(error.message, 'bad'); }
+    });
+    $('[data-dgen-ai-target]').addEventListener('input', async (event) => {
+      if (!state.aiPending) return;
+      const pending = state.aiPending;
+      state.aiPending = null;
+      try {
+        status('Validating AI Assist result...', 'busy');
+        await applyAiResult(parseAiJson(event.target.value), pending);
+      } catch (error) { status(error.message, 'bad'); }
+    });
+    $$('[data-dgen-review-close]').forEach((button) => button.addEventListener('click', () => { $('[data-dgen-recipe-review]').hidden = true; }));
+    $('[data-dgen-save-generalized]').addEventListener('click', async () => {
+      try {
+        const result = await api('save_generalized_recipe', {
+          title: $('[data-dgen-generalized-title]').value,
+          use_for: $('[data-dgen-generalized-use]').value,
+          beats: $$('[data-generalized-beat]').map((field) => field.value),
         });
-        state.promptTemplates = data.templates;
-        state.pmId = data.id;
-        renderPmSelect(); renderPromptTemplateOptions();
-        setStatus('Prompt template saved.', 'ok');
-      } catch (e) { setStatus(e.message, 'bad'); }
+        const raw = JSON.parse(result.beats_json || '[]');
+        BOOT.recipes.push({ key: `template:${result.id}`, kind: 'template', id: Number(result.id), title: result.title, summary: result.use_for || '', beats: raw.map((beat) => typeof beat === 'object' ? (beat.label || beat.beat || '') : String(beat)) });
+        BOOT.recipes.sort((a, b) => a.title.localeCompare(b.title));
+        renderRecipes();
+        $('[data-dgen-recipe-review]').hidden = true;
+        status(`Reusable recipe "${result.title}" saved.`, 'ok');
+      } catch (error) { status(error.message, 'bad'); }
     });
-    $('[data-dgen-pm-delete]').addEventListener('click', async () => {
-      if (!state.pmId || !confirm('Delete this prompt template?')) return;
-      try {
-        const data = await api('delete_prompt_template', { id: state.pmId });
-        state.promptTemplates = data.templates;
-        state.pmId = 0;
-        renderPmSelect(); renderPromptTemplateOptions();
-      } catch (e) { setStatus(e.message, 'bad'); }
-    });
-
-    // History
-    $('[data-dgen-history]').addEventListener('click', async (e) => {
-      const btn = e.target.closest('[data-history-id]');
-      if (!btn) return;
-      try {
-        const data = await api('get_generation', { id: +btn.dataset.historyId });
-        const g = data.generation;
-        if (g.lines && g.lines.length) {
-          state.lines = g.lines.map((l) => ({
-            speaker_slot: l.speaker_slot, speaker: l.speaker, beat: l.beat || '', text: l.text,
-            action: l.action || '', locked: !!Number(l.is_locked),
-            status: Number(l.is_accepted) ? 'accepted' : (Number(l.is_locked) ? 'locked' : 'generated'),
-          }));
-          state.generationId = Number(g.id);
-          renderLines();
-        }
-        showRaw(g.raw_response || '');
-        setStatus('Loaded generation #' + g.id + ' (' + g.status + ').', 'ok');
-      } catch (err) { setStatus(err.message, 'bad'); }
-    });
-
-    // Modal
-    $('[data-dgen-modal]').addEventListener('click', (e) => {
-      const saveVoice = e.target.closest('[data-dgen-save-voice-notes]');
-      if (saveVoice) {
-        const slot = saveVoice.dataset.dgenSaveVoiceNotes;
-        const textarea = $('[data-dgen-voice-edit="' + slot + '"]');
-        state.speakers[slot].voiceOverride = textarea ? textarea.value : '';
-        $('[data-dgen-modal]').hidden = true;
-        setStatus('Speaker ' + slot + ' voice context updated for this generation session.', 'ok');
-        renderSpeakers();
-        return;
-      }
-      const resetVoice = e.target.closest('[data-dgen-reset-voice-notes]');
-      if (resetVoice) {
-        const slot = resetVoice.dataset.dgenResetVoiceNotes;
-        state.speakers[slot].voiceOverride = null;
-        openVoiceNotes(slot);
-      }
-    });
-    $('[data-dgen-modal-close]').addEventListener('click', () => { $('[data-dgen-modal]').hidden = true; });
-    $('[data-dgen-modal]').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
   }
 
-  // ---------- Init ----------
   function init() {
-    renderLlm();
-    const initialModel = $('[data-dgen-llm-model]').value.trim();
-    if (initialModel) $('[data-dgen-model-quick]').innerHTML = '<option selected>' + esc(initialModel) + '</option>';
-    $('[data-dgen-scene]').innerHTML = '<option value="">(select scene)</option>' +
-      BOOT.scenes.map((s) => '<option value="' + s.id + '">Act ' + (s.act || '?') + ' / ' + (s.scene_number || '?') + ' — ' + esc(s.title) + '</option>').join('');
-    $('[data-dgen-edit-scene]').href = 'scene-setup.php';
-    const types = Array.from(new Set(BOOT.contextBlocks.map((b) => b.type)));
-    $('[data-dgen-context-type-filter]').innerHTML = '<option value="">All types</option>' + types.map((t) => '<option>' + esc(t) + '</option>').join('');
+    renderScenes();
+    renderRecipes();
+    renderDraftOptions();
     renderSpeakers();
-    renderRecipeOptions();
-    syncRecipeEditorLink();
-    renderRecipeStack();
-    renderPromptTemplateOptions();
-    renderContextTemplateOptions();
-    renderExchangeTargets();
-    renderExchangePlanStack(true);
-    renderGenerationStack();
+    renderContext();
+    renderDraft();
     renderStack();
-    renderLines();
-    renderHistory(BOOT.history);
+    renderDialogue();
     bind();
   }
 

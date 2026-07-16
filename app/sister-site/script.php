@@ -395,6 +395,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'line' => $body,
                 'locked' => !empty($postedLine['locked']),
                 'stage_direction' => $postedLine['stage_direction'] ?? null,
+                'exchange_beat_id' => $postedLine['exchange_beat_id'] ?? null,
+                'beat_key' => $postedLine['beat_key'] ?? null,
+                'speaker_slot' => $postedLine['beat_speaker_slot'] ?? null,
                 'beat_label' => $postedLine['beat_label'] ?? null,
                 'pressure_shift' => $postedLine['pressure_shift'] ?? null,
                 'status_shift' => $postedLine['status_shift'] ?? null,
@@ -460,6 +463,14 @@ $exchangeRecipeListMap = Repository::exchangeRecipeListMap($exchangeIds);
 $exchangeVersionMap = sister_script_exchange_version_map($exchangeIds);
 $requestedVersionIds = sister_script_requested_version_ids($exchangeIds);
 $exchangeDialogueMap = sister_script_selected_exchange_dialogue_map($exchangeIds, $exchangeVersionMap, $requestedVersionIds);
+$exchangeBeatMap = [];
+foreach ($exchangeIds as $mappedExchangeId) {
+    $beatRows = Repository::exchangeBeats((int)$mappedExchangeId);
+    foreach ($beatRows as $beatRow) {
+        $exchangeBeatMap[(int)$mappedExchangeId]['by_id'][(int)$beatRow['id']] = $beatRow;
+        $exchangeBeatMap[(int)$mappedExchangeId]['by_order'][(int)$beatRow['beat_order']] = $beatRow;
+    }
+}
 $lineKeysWereEnsured = false;
 foreach ($exchangeDialogueMap as $dialogue) {
     if (!empty($dialogue['version']['id'])) {
@@ -952,6 +963,9 @@ sister_site_page_start('Script', 'script');
                 </div>
               </details>
 
+              <div class="dialogue-actions script-beat-actions">
+                <button type="button" class="btn" data-ai-rewrite-exchange-beats data-exchange-id="<?= $exchangeId ?>">AI rewrite all beats</button>
+              </div>
               <form method="post" action="script.php?scene_id=<?= $selectedSceneId ?>" class="dialogue-edit-form exchange-script-form" id="exchange-script-form-<?= $exchangeId ?>">
                 <input type="hidden" name="csrf_token" value="<?= h(csrf_token()) ?>">
                 <input type="hidden" name="action" value="save_sister_exchange_script_dialogue">
@@ -966,13 +980,23 @@ sister_site_page_start('Script', 'script');
                       $lineAlternateRows = $lineKey !== '' ? ($lineAlternateMap[$lineKey] ?? []) : [];
                       $originalBody = sister_script_original_body((string)$line['body'], $lineAlternateRows);
                       $alternateRows = sister_script_alternate_rows($lineAlternateRows);
+                      $lineBeatId = (int)($line['exchange_beat_id'] ?? 0);
+                      $lineBeat = $lineBeatId > 0
+                        ? ($exchangeBeatMap[$exchangeId]['by_id'][$lineBeatId] ?? null)
+                        : ($exchangeBeatMap[$exchangeId]['by_order'][$lineIndex + 1] ?? null);
                     ?>
                     <div class="script-line<?= sister_script_stage_speaker((string)$line['speaker']) ? ' is-stage-direction' : '' ?>" data-dialogue-row>
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][id]" value="<?= (int)$line['id'] ?>">
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][line_key]" value="<?= h($lineKey) ?>" data-line-key-input>
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][delete]" value="0" data-delete-input>
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][stage_direction]" value="<?= h((string)($line['stage_direction'] ?? '')) ?>">
-                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_label]" value="<?= h((string)($line['beat_label'] ?? '')) ?>">
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][exchange_beat_id]" value="<?= (int)($lineBeat['id'] ?? 0) ?>" data-beat-id>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_key]" value="<?= h((string)($lineBeat['beat_key'] ?? '')) ?>" data-beat-key>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_order]" value="<?= (int)($lineBeat['beat_order'] ?? ($lineIndex + 1)) ?>" data-beat-order>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_row_version]" value="<?= (int)($lineBeat['row_version'] ?? 0) ?>" data-beat-row-version>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_recipe]" value="<?= h((string)($lineBeat['recipe_beat'] ?? '')) ?>" data-beat-recipe>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_speaker_slot]" value="<?= h((string)($lineBeat['speaker_slot'] ?? '')) ?>" data-beat-speaker-slot>
+                      <input type="hidden" name="lines[<?= (int)$lineIndex ?>][beat_label]" value="<?= h((string)($lineBeat['adapted_beat'] ?? $line['beat_label'] ?? '')) ?>" data-beat-adapted>
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][pressure_shift]" value="<?= h((string)($line['pressure_shift'] ?? '')) ?>">
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][status_shift]" value="<?= h((string)($line['status_shift'] ?? '')) ?>">
                       <input type="hidden" name="lines[<?= (int)$lineIndex ?>][evidence_used]" value="<?= h((string)($line['evidence_used'] ?? '')) ?>">
@@ -986,6 +1010,7 @@ sister_site_page_start('Script', 'script');
                         <?php endforeach; ?>
                       </div>
                       <div class="script-speaker-cell">
+                        <button type="button" class="script-beat-chip" data-open-line-alternates><?= h('Beat ' . (string)($lineBeat['beat_order'] ?? ($lineIndex + 1)) . ' · ' . compact_text((string)($lineBeat['adapted_beat'] ?? $line['beat_label'] ?? 'Needs a beat'), 72)) ?></button>
                         <label class="script-speaker-field">
                           <span class="sr-only">Speaker</span>
                           <select class="script-speaker-select" name="lines[<?= (int)$lineIndex ?>][speaker]" aria-label="Speaker">
@@ -1017,13 +1042,20 @@ sister_site_page_start('Script', 'script');
                       <input type="hidden" name="lines[0][line_key]" value="" data-line-key-input>
                       <input type="hidden" name="lines[0][delete]" value="0" data-delete-input>
                       <input type="hidden" name="lines[0][stage_direction]" value="">
-                      <input type="hidden" name="lines[0][beat_label]" value="">
+                      <input type="hidden" name="lines[0][exchange_beat_id]" value="0" data-beat-id>
+                      <input type="hidden" name="lines[0][beat_key]" value="" data-beat-key>
+                      <input type="hidden" name="lines[0][beat_order]" value="1" data-beat-order>
+                      <input type="hidden" name="lines[0][beat_row_version]" value="0" data-beat-row-version>
+                      <input type="hidden" name="lines[0][beat_recipe]" value="" data-beat-recipe>
+                      <input type="hidden" name="lines[0][beat_speaker_slot]" value="" data-beat-speaker-slot>
+                      <input type="hidden" name="lines[0][beat_label]" value="" data-beat-adapted>
                       <input type="hidden" name="lines[0][pressure_shift]" value="">
                       <input type="hidden" name="lines[0][status_shift]" value="">
                       <input type="hidden" name="lines[0][evidence_used]" value="">
                       <input type="hidden" name="lines[0][alternate_original_body]" value="" data-line-original-body>
                       <div class="line-alternates-store" data-line-alternates-store></div>
                       <div class="script-speaker-cell">
+                        <button type="button" class="script-beat-chip" data-open-line-alternates>Beat 1 · Needs a beat</button>
                         <label class="script-speaker-field">
                           <span class="sr-only">Speaker</span>
                           <select class="script-speaker-select" name="lines[0][speaker]" aria-label="Speaker">
@@ -1056,13 +1088,20 @@ sister_site_page_start('Script', 'script');
                     <input type="hidden" name="lines[__INDEX__][line_key]" value="" data-line-key-input>
                     <input type="hidden" name="lines[__INDEX__][delete]" value="0" data-delete-input>
                     <input type="hidden" name="lines[__INDEX__][stage_direction]" value="">
-                    <input type="hidden" name="lines[__INDEX__][beat_label]" value="">
+                    <input type="hidden" name="lines[__INDEX__][exchange_beat_id]" value="0" data-beat-id>
+                    <input type="hidden" name="lines[__INDEX__][beat_key]" value="" data-beat-key>
+                    <input type="hidden" name="lines[__INDEX__][beat_order]" value="__BEAT_ORDER__" data-beat-order>
+                    <input type="hidden" name="lines[__INDEX__][beat_row_version]" value="0" data-beat-row-version>
+                    <input type="hidden" name="lines[__INDEX__][beat_recipe]" value="" data-beat-recipe>
+                    <input type="hidden" name="lines[__INDEX__][beat_speaker_slot]" value="" data-beat-speaker-slot>
+                    <input type="hidden" name="lines[__INDEX__][beat_label]" value="" data-beat-adapted>
                     <input type="hidden" name="lines[__INDEX__][pressure_shift]" value="">
                     <input type="hidden" name="lines[__INDEX__][status_shift]" value="">
                     <input type="hidden" name="lines[__INDEX__][evidence_used]" value="">
                     <input type="hidden" name="lines[__INDEX__][alternate_original_body]" value="" data-line-original-body>
                     <div class="line-alternates-store" data-line-alternates-store></div>
                     <div class="script-speaker-cell">
+                      <button type="button" class="script-beat-chip" data-open-line-alternates>New beat · Needs a beat</button>
                       <label class="script-speaker-field">
                         <span class="sr-only">Speaker</span>
                         <select class="script-speaker-select" name="lines[__INDEX__][speaker]" aria-label="Speaker">
@@ -1108,7 +1147,7 @@ sister_site_page_start('Script', 'script');
 <?php if ($selectedSceneId > 0): ?><p class="script-song-link"><a class="button primary" href="songs.php?scene_id=<?= (int)$selectedSceneId ?>">Create or assign a song for this scene</a></p><?php endif; ?>
 </main>
 
-  <div class="line-alt-modal" data-line-alt-modal hidden>
+  <div class="line-alt-modal" data-line-alt-modal data-beat-api="exchange-beats-api.php" data-beat-csrf="<?= h(csrf_token()) ?>" hidden>
     <div class="line-alt-backdrop" data-close-line-alternates></div>
     <section class="line-alt-dialog" role="dialog" aria-modal="true" aria-labelledby="line-alt-title">
       <header class="line-alt-header">
@@ -1119,6 +1158,23 @@ sister_site_page_start('Script', 'script');
         <button type="button" class="script-tool danger" data-close-line-alternates aria-label="Close alternate lines">×</button>
       </header>
       <div class="line-alt-body">
+        <section class="line-beat-editor" data-line-beat-editor>
+          <div class="line-beat-editor-head">
+            <div><span class="eyebrow" data-line-beat-number>Exchange beat</span><strong>Writing instruction for this line</strong></div>
+            <button type="button" class="btn" data-ai-rewrite-beat>AI rewrite beat</button>
+          </div>
+          <label class="field">Adapted beat<textarea rows="3" data-line-beat-adapted></textarea></label>
+          <label class="field line-beat-slot">Speaker slot
+            <select data-line-beat-slot><option value="">Any</option><option>A</option><option>B</option><option>C</option><option>D</option></select>
+          </label>
+          <details><summary>Recipe source</summary><p class="muted" data-line-beat-recipe>No recipe source.</p></details>
+          <div class="line-beat-preview" data-line-beat-preview hidden></div>
+          <div class="dialogue-actions">
+            <button type="button" class="btn primary" data-save-line-beat>Save beat</button>
+            <button type="button" class="btn primary" data-apply-line-beat-ai hidden>Apply AI change</button>
+            <span class="muted" data-line-beat-status></span>
+          </div>
+        </section>
         <div class="line-alt-original" data-line-alt-original></div>
         <div class="line-alt-list" data-line-alt-list></div>
         <button type="button" class="btn" data-add-line-alternate>Add alternate</button>

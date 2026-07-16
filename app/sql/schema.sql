@@ -358,11 +358,13 @@ CREATE TABLE IF NOT EXISTS dialogue_lines (
   exchange_id INT NULL,
   exchange_order INT NULL,
   exchange_label VARCHAR(190) NULL,
+  exchange_beat_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_dialogue_lines_version (dialogue_version_id, line_order),
   INDEX idx_dialogue_lines_scene (scene_id, line_order),
   INDEX idx_dialogue_lines_exchange (exchange_id, exchange_order),
+  INDEX idx_dialogue_lines_exchange_beat (exchange_beat_id),
   INDEX idx_dialogue_lines_locked (is_locked),
   CONSTRAINT fk_dialogue_lines_version FOREIGN KEY (dialogue_version_id) REFERENCES dialogue_versions(id) ON DELETE CASCADE,
   CONSTRAINT fk_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
@@ -490,6 +492,29 @@ CREATE TABLE IF NOT EXISTS scene_exchange_recipes (
   CONSTRAINT fk_scene_exchange_recipes_template FOREIGN KEY (template_id) REFERENCES exchange_recipe_templates(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Canonical exchange-owned beat plan. Recipe JSON remains a compatibility projection.
+CREATE TABLE IF NOT EXISTS scene_exchange_beats (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  beat_key VARCHAR(80) NOT NULL UNIQUE,
+  exchange_id INT NOT NULL,
+  source_exchange_recipe_id INT NULL,
+  source_beat_order INT NULL,
+  beat_order INT NULL,
+  speaker_slot VARCHAR(4) NULL,
+  recipe_beat LONGTEXT NULL,
+  adapted_beat LONGTEXT NULL,
+  row_version INT NOT NULL DEFAULT 1,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_by VARCHAR(80) DEFAULT 'user',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_scene_exchange_beats_order (exchange_id, beat_order),
+  INDEX idx_scene_exchange_beats_active (exchange_id, is_active, beat_order),
+  INDEX idx_scene_exchange_beats_recipe (source_exchange_recipe_id),
+  CONSTRAINT fk_scene_exchange_beats_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
+  CONSTRAINT fk_scene_exchange_beats_recipe FOREIGN KEY (source_exchange_recipe_id) REFERENCES scene_exchange_recipes(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS exchange_dialogue_versions (
   id INT AUTO_INCREMENT PRIMARY KEY,
   exchange_id INT NOT NULL,
@@ -520,14 +545,18 @@ CREATE TABLE IF NOT EXISTS exchange_dialogue_lines (
   pressure_shift LONGTEXT NULL,
   status_shift LONGTEXT NULL,
   evidence_used LONGTEXT NULL,
+  exchange_beat_id INT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_exchange_dialogue_lines_version (exchange_dialogue_version_id, line_order),
   INDEX idx_exchange_dialogue_lines_exchange (exchange_id, line_order),
   INDEX idx_exchange_dialogue_lines_locked (is_locked),
+  UNIQUE KEY uniq_exchange_dialogue_line_beat (exchange_dialogue_version_id, exchange_beat_id),
+  INDEX idx_exchange_dialogue_lines_beat (exchange_beat_id),
   CONSTRAINT fk_exchange_dialogue_lines_version FOREIGN KEY (exchange_dialogue_version_id) REFERENCES exchange_dialogue_versions(id) ON DELETE CASCADE,
   CONSTRAINT fk_exchange_dialogue_lines_exchange FOREIGN KEY (exchange_id) REFERENCES scene_exchanges(id) ON DELETE CASCADE,
-  CONSTRAINT fk_exchange_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE
+  CONSTRAINT fk_exchange_dialogue_lines_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_exchange_dialogue_lines_beat FOREIGN KEY (exchange_beat_id) REFERENCES scene_exchange_beats(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS exchange_dialogue_line_keys (
@@ -1082,6 +1111,9 @@ CREATE TABLE IF NOT EXISTS dgen_context_templates (
 CREATE TABLE IF NOT EXISTS dgen_generations (
   id INT AUTO_INCREMENT PRIMARY KEY,
   scene_id INT NULL,
+  exchange_id INT NULL,
+  draft_id INT NULL,
+  operation_type VARCHAR(60) NULL,
   recipe_id INT NULL,
   prompt_template_id INT NULL,
   mode VARCHAR(40) NOT NULL DEFAULT 'single_exchange',
@@ -1094,9 +1126,95 @@ CREATE TABLE IF NOT EXISTS dgen_generations (
   INDEX idx_dgen_generations_scene (scene_id, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS dgen_exchange_drafts (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  draft_key VARCHAR(80) NOT NULL,
+  scene_id INT NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  source_recipe_id INT NULL,
+  source_template_id INT NULL,
+  recipe_snapshot_json LONGTEXT NULL,
+  speaker_map_json LONGTEXT NULL,
+  context_snapshot_json LONGTEXT NULL,
+  user_instructions LONGTEXT NULL,
+  object_context LONGTEXT NULL,
+  workflow_status VARCHAR(40) NOT NULL DEFAULT 'draft',
+  promoted_exchange_id INT NULL,
+  row_version INT NOT NULL DEFAULT 1,
+  is_archived TINYINT(1) NOT NULL DEFAULT 0,
+  created_by VARCHAR(80) DEFAULT 'web-ui',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_exchange_drafts_key (draft_key),
+  UNIQUE KEY uniq_dgen_exchange_drafts_exchange (promoted_exchange_id),
+  INDEX idx_dgen_exchange_drafts_scene (scene_id, is_archived, updated_at),
+  CONSTRAINT fk_dgen_exchange_drafts_scene FOREIGN KEY (scene_id) REFERENCES scenes(id) ON DELETE CASCADE,
+  CONSTRAINT fk_dgen_exchange_drafts_recipe FOREIGN KEY (source_recipe_id) REFERENCES recipes(id) ON DELETE SET NULL,
+  CONSTRAINT fk_dgen_exchange_drafts_template FOREIGN KEY (source_template_id) REFERENCES exchange_recipe_templates(id) ON DELETE SET NULL,
+  CONSTRAINT fk_dgen_exchange_drafts_exchange FOREIGN KEY (promoted_exchange_id) REFERENCES scene_exchanges(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beats (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  draft_id INT NOT NULL,
+  beat_key VARCHAR(80) NOT NULL,
+  source_beat_order INT NULL,
+  beat_order INT NULL,
+  speaker_slot VARCHAR(4) NULL,
+  original_beat LONGTEXT NULL,
+  adapted_beat LONGTEXT NULL,
+  is_locked TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  row_version INT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_draft_beats_key (beat_key),
+  UNIQUE KEY uniq_dgen_draft_beats_order (draft_id, beat_order),
+  INDEX idx_dgen_draft_beats_active (draft_id, is_active, beat_order),
+  CONSTRAINT fk_dgen_draft_beats_draft FOREIGN KEY (draft_id) REFERENCES dgen_exchange_drafts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_exchange_draft_lines (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  draft_id INT NOT NULL,
+  draft_beat_id INT NOT NULL,
+  speaker_slot VARCHAR(4) NULL,
+  speaker VARCHAR(190) NULL,
+  body LONGTEXT NOT NULL,
+  stage_direction LONGTEXT NULL,
+  is_locked TINYINT(1) NOT NULL DEFAULT 0,
+  status VARCHAR(40) NOT NULL DEFAULT 'generated',
+  row_version INT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_draft_line_beat (draft_id, draft_beat_id),
+  INDEX idx_dgen_draft_lines_draft (draft_id, draft_beat_id),
+  CONSTRAINT fk_dgen_draft_lines_draft FOREIGN KEY (draft_id) REFERENCES dgen_exchange_drafts(id) ON DELETE CASCADE,
+  CONSTRAINT fk_dgen_draft_lines_beat FOREIGN KEY (draft_beat_id) REFERENCES dgen_exchange_draft_beats(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_exchange_draft_line_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  draft_line_id INT NOT NULL,
+  generation_id INT NULL,
+  version_number INT NOT NULL,
+  speaker_slot VARCHAR(4) NULL,
+  speaker VARCHAR(190) NULL,
+  body LONGTEXT NOT NULL,
+  stage_direction LONGTEXT NULL,
+  source_type VARCHAR(40) NOT NULL DEFAULT 'generated',
+  is_selected TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_draft_line_version (draft_line_id, version_number),
+  INDEX idx_dgen_draft_line_versions_selected (draft_line_id, is_selected),
+  CONSTRAINT fk_dgen_draft_line_versions_line FOREIGN KEY (draft_line_id) REFERENCES dgen_exchange_draft_lines(id) ON DELETE CASCADE,
+  CONSTRAINT fk_dgen_draft_line_versions_generation FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS dgen_generation_lines (
   id INT AUTO_INCREMENT PRIMARY KEY,
   generation_id INT NOT NULL,
+  exchange_beat_id INT NULL,
   line_order INT NOT NULL DEFAULT 0,
   speaker_slot VARCHAR(4) NOT NULL DEFAULT 'A',
   speaker VARCHAR(190) NOT NULL DEFAULT '',
@@ -1108,5 +1226,21 @@ CREATE TABLE IF NOT EXISTS dgen_generation_lines (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_dgen_generation_lines_gen (generation_id, line_order),
-  CONSTRAINT fk_dgen_generation_lines_gen FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE CASCADE
+  INDEX idx_dgen_generation_lines_beat (exchange_beat_id),
+  CONSTRAINT fk_dgen_generation_lines_gen FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_dgen_generation_lines_beat FOREIGN KEY (exchange_beat_id) REFERENCES scene_exchange_beats(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_prompt_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  prompt_template_id INT NOT NULL,
+  version_number INT NOT NULL,
+  body LONGTEXT NOT NULL,
+  model_params_json LONGTEXT NULL,
+  change_note VARCHAR(255) NULL,
+  created_by VARCHAR(80) DEFAULT 'user',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_prompt_version (prompt_template_id, version_number),
+  INDEX idx_dgen_prompt_versions_template (prompt_template_id, created_at),
+  CONSTRAINT fk_dgen_prompt_versions_template FOREIGN KEY (prompt_template_id) REFERENCES dgen_prompt_templates(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

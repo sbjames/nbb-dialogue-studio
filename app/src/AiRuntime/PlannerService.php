@@ -36,6 +36,10 @@ final class PlannerService
         $selectorText = trim($userRequest . "\n" . $conversationSummary);
         $selectors = $this->extractSelectors($selectorText, $knownSelectors);
         $isMetaToolQuestion = $this->isMetaToolQuestion($userRequest, $conversationSummary);
+        $isNewSceneRequest = preg_match('/\b(create|add|start|make)\b.*\b(new\s+)?scene\b/i', $selectorText) === 1;
+        if ($isNewSceneRequest && !array_key_exists('scene_id', $knownSelectors) && preg_match('/\bscene\s*id\b/i', $selectorText) !== 1) {
+            unset($selectors['scene_id']);
+        }
 
         if (!$selected) {
             $data = [
@@ -57,7 +61,7 @@ final class PlannerService
         if ($selected['intent_key'] === 'dialogue.generate' && empty($selectors['scene_id'])) {
             $missing[] = 'scene_id';
         }
-        if (!$isMetaToolQuestion && in_array($selected['intent_key'], ['story.scene.plan', 'story.scene.move'], true) && empty($selectors['scene_id'])) {
+        if (!$isMetaToolQuestion && !$isNewSceneRequest && in_array($selected['intent_key'], ['story.scene.plan', 'story.scene.move'], true) && empty($selectors['scene_id'])) {
             $missing[] = 'scene_id';
         }
 
@@ -77,6 +81,8 @@ final class PlannerService
                 $notes = 'Fetch the continuity/context guidance and answer from operation_map. Use context.text_blob.save for approved living-bible notes, ramble captures, draft plans, motifs, callbacks, and development notes; no scene selector is required unless the user wants the note tied to one scene.';
             } elseif ($selected['intent_key'] === 'song.setup') {
                 $notes = 'Fetch the song writing context, then use song.packet.get for readback or song.setup.save for explicitly approved song setup/metadata saves. Do not use story continuity tools for song setup fields.';
+            } elseif ($selected['intent_key'] === 'story.scene.plan' && $isNewSceneRequest) {
+                $notes = 'Fetch the story planning guidance, draft the new scene fields in chat, and use scene.upsert only after explicit user approval. Do not require an existing scene selector.';
             } elseif (str_starts_with((string)$selected['intent_key'], 'story.')) {
                 $notes = $isMetaToolQuestion
                     ? 'Fetch the story planning context and explain which operation/context would be used. Do not require a scene selector for workflow, packet, instruction, or capability questions.'
@@ -187,11 +193,9 @@ final class PlannerService
             }
 
             if ($rule['intent_key'] === 'dialogue.generate') {
-                if (preg_match('/\b(write|draft|rewrite|revise|generate|create|improve|punch up)\b/', $text)) {
-                    $score += 35;
-                }
-                if (preg_match('/\b(dialogue|dialog|scene|exchange|conversation|script|line|lines)\b/', $text)) {
-                    $score += 35;
+                if (preg_match('/\b(write|draft|rewrite|revise|generate|create|improve|punch up)\b/', $text)
+                    && preg_match('/\b(dialogue|dialog|exchange|conversation|script|line|lines)\b/', $text)) {
+                    $score += 70;
                 }
             }
             if ($rule['intent_key'] === 'story.outline') {
@@ -206,6 +210,9 @@ final class PlannerService
                 }
             }
             if ($rule['intent_key'] === 'story.scene.plan') {
+                if (preg_match('/\b(create|add|start|make)\b.*\b(new\s+)?scene\b/', $text)) {
+                    $score += 95;
+                }
                 if (preg_match('/\b(scene card|story card|scene engine|story engine|dramatic question|thematic question|value shift|inciting incident|crisis question|climax choice|scene purpose|song function|song trigger)\b/', $text)) {
                     $score += 85;
                 }
@@ -298,6 +305,11 @@ final class PlannerService
                 }
             }
             if ($rule['intent_key'] === 'dialogue.save') {
+                $isExchangeDialogueSave = preg_match('/exchange\.dialogue\.save/', $contextText) === 1
+                    || (preg_match('/\b(save|store|commit|update)\b.*\b(dialogue|dialog|lines)\b/', $text) && preg_match('/\bexchange\b/', $text));
+                if ($isExchangeDialogueSave) {
+                    $score -= 150;
+                }
                 if (preg_match('/\b(save|store|commit|canonise|canonize|keep|update)\b/', $text) && preg_match('/\b(dialogue|dialog|lines|script)\b/', $contextText)) {
                     $score += 70;
                 }
@@ -352,6 +364,10 @@ final class PlannerService
                 if ($negatedExchangeRecipes) {
                     $score -= 120;
                 } else {
+                    if (preg_match('/\b(save|store|update|correct|revise)\b.*\b(?:exchange\s+)?(?:micro[- ]?)?recipes?\b/', $text)
+                        || preg_match('/\brecipes?\b.*\bfor\b.*\bexchange\b/', $text)) {
+                        $score += 95;
+                    }
                     if (preg_match('/\b(exchange recipes?|tailored exchange recipes?|micro[- ]recipes?)\b/', $text)) {
                         $score += 85;
                     }
@@ -383,6 +399,10 @@ final class PlannerService
                 }
             }
             if ($rule['intent_key'] === 'exchange.write') {
+                if (preg_match('/exchange\.dialogue\.save/', $contextText) === 1
+                    || (preg_match('/\b(save|store|commit|update)\b.*\b(dialogue|dialog|lines)\b/', $text) && preg_match('/\bexchange\b/', $text))) {
+                    $score += 120;
+                }
                 if (preg_match('/\b(exchange)\s*#?\s*\d+\b/', $text) || preg_match('/\b(write|rewrite|revise|work on|save)\b.*\bexchange\b/', $text)) {
                     $score += 55;
                 }

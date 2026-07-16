@@ -335,11 +335,11 @@ FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';
 INSERT IGNORE INTO ai_intent_rules
 (gpt_profile_id, intent_key, name, classifier_hint, example_phrases, required_instruction_keys, required_context_bundle_key, allowed_operation_keys, default_operation_key, priority)
 SELECT id, 'story.scene.plan', 'Story Scene Planning',
-'Use when the user asks to pull, inspect, plan, update, revise, define, or discuss one scene story card, scene purpose, value shift, dramatic question, song function, or scene engine.',
-'["pull scene","open scene","scene card","plan this scene","define the scene engine","dramatic question","value shift","song function","update scene card"]',
+'Use when the user asks to create a new scene or pull, inspect, plan, update, revise, define, or discuss one scene story card, scene purpose, value shift, dramatic question, song function, or scene engine.',
+'["create a new scene","add a scene","pull scene","open scene","scene card","plan this scene","define the scene engine","dramatic question","value shift","song function","update scene card"]',
 '["global.runtime.rules","policy.save_confirmation","policy.locked_lines","workflow.action_routing","workflow.operation_map","workflow.story_engine","format.story_engine","writing.character.defaults"]',
 'story.planning.context',
-'["story.scene.packet.get","story.scene_card.save","story.generation.save","story.generations.list","canon.item.save","context.text_blob.save"]',
+'["story.scene.packet.get","story.scene_card.save","story.generation.save","story.generations.list","canon.item.save","context.text_blob.save","scene.upsert"]',
 'story.scene.packet.get',
 7
 FROM ai_gpt_profiles WHERE gpt_key = 'custom_gpt_v2';

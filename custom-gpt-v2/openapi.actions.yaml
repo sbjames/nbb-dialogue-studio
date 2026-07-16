@@ -547,6 +547,19 @@ components:
         exchanges_json:
           type: string
           description: String fallback for exchange.plan.save when the tool UI cannot send an array. Must be a JSON array of exchange objects.
+        recipe:
+          type: object
+          description: Compatibility fallback for exchange.recipes.save when saving one approved exchange recipe.
+          additionalProperties: true
+        recipes:
+          type: array
+          description: Compatibility fallback for exchange.recipes.save. Contains approved exchange recipe objects.
+          items:
+            type: object
+            additionalProperties: true
+        recipes_json:
+          type: string
+          description: String fallback for exchange.recipes.save when the tool UI cannot send an array. Must be a JSON array of exchange recipe objects.
         lines:
           type: array
           description: Compatibility fallback for exchange.dialogue.save and song.lyrics.save. Prefer the named top-level field when available.lines.

@@ -77,14 +77,17 @@ if "active_scene_id" in data:
     parts.append(f"active_scene_id={data['active_scene_id']}")
 if "recipes" in data:
     parts.append(f"recipes={len(data['recipes'])}")
-if data.get("current_dialogue", {}).get("lines") is not None:
-    parts.append(f"dialogue_lines={len(data['current_dialogue']['lines'])}")
-if data.get("focused_exchange", {}).get("label"):
-    parts.append(f"exchange={data['focused_exchange']['label']}")
+current_dialogue = data.get("current_dialogue") or {}
+if current_dialogue.get("lines") is not None:
+    parts.append(f"dialogue_lines={len(current_dialogue['lines'])}")
+focused_exchange = data.get("focused_exchange") or {}
+if focused_exchange.get("label"):
+    parts.append(f"exchange={focused_exchange['label']}")
 if "exchange_summaries" in data:
     parts.append(f"exchange_summaries={len(data['exchange_summaries'])}")
-if data.get("current_exchange_dialogue", {}).get("lines") is not None:
-    parts.append(f"exchange_lines={len(data['current_exchange_dialogue']['lines'])}")
+current_exchange_dialogue = data.get("current_exchange_dialogue") or {}
+if current_exchange_dialogue.get("lines") is not None:
+    parts.append(f"exchange_lines={len(current_exchange_dialogue['lines'])}")
 print(" ".join(parts))
 PY
 }

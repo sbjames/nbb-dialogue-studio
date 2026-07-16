@@ -69,7 +69,8 @@ function dgen_lines_text(array $lines, bool $lockedOnly = false): string
 function dgen_output_contract(): string
 {
     return "Return ONLY valid JSON. No markdown, no commentary. Format:\n"
-        . '{"title":"Exchange title","lines":[{"speaker_slot":"A","speaker":"Name","beat":"beat label","text":"Line text.","action":"optional stage direction","locked":false}],"notes":"Brief explanation."}';
+        . '{"title":"Exchange title","lines":[{"beat_key":"exact supplied beat_key","speaker_slot":"A","speaker":"Name","beat":"exact adapted beat","text":"Line text.","action":"optional stage direction","locked":false}],"notes":"Brief explanation."}'
+        . "\nReturn exactly one line for every supplied active beat_key, in the same order. Never invent, omit, or duplicate a beat_key.";
 }
 
 function dgen_lines_for_editor(array $rows): array
@@ -91,6 +92,8 @@ function dgen_lines_for_editor(array $rows): array
         $locked = !empty($row['is_locked']) || !empty($row['locked']);
         $storedSlot = strtoupper(trim((string)($row['speaker_slot'] ?? '')));
         $lines[] = [
+            'exchange_beat_id' => (int)($row['exchange_beat_id'] ?? 0),
+            'beat_key' => (string)($row['beat_key'] ?? ''),
             'speaker_slot' => in_array($storedSlot, $slots, true) ? $storedSlot : ($speaker !== '' ? ($speakerSlots[$speaker] ?? 'A') : 'A'),
             'speaker' => $speaker,
             'beat' => trim((string)($row['beat_label'] ?? $row['beat'] ?? '')),
@@ -138,6 +141,7 @@ function dgen_prompt_vars(array $payload, string $instruction): array
         'SPEAKER_MAP' => dgen_speaker_map_text(is_array($payload['speakers'] ?? null) ? $payload['speakers'] : []),
         'CONTEXT_STACK' => dgen_context_stack_text(is_array($payload['context_stack'] ?? null) ? $payload['context_stack'] : []),
         'SCENE_CONTEXT' => trim((string)($payload['scene_context'] ?? '')),
+        'BEAT_ROWS' => json_encode(is_array($payload['beats'] ?? null) ? $payload['beats'] : [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
         'PROJECT_CONTEXT' => trim((string)($payload['project_context'] ?? '')),
         'CHARACTER_CONTEXT' => '',
         'RECIPE' => trim((string)($payload['recipe_text'] ?? '')),
@@ -172,6 +176,8 @@ function dgen_normalise_lines(array $parsed, array $speakers): array
             $speakerName = trim((string)($selectedSpeaker['name'] ?? ''));
         }
         $lines[] = [
+            'exchange_beat_id' => (int)($line['exchange_beat_id'] ?? $line['beat_id'] ?? 0),
+            'beat_key' => trim((string)($line['beat_key'] ?? '')),
             'speaker_slot' => $slot,
             'speaker' => $speakerName,
             'beat' => trim((string)($line['beat'] ?? '')),
@@ -182,6 +188,31 @@ function dgen_normalise_lines(array $parsed, array $speakers): array
         ];
     }
     return $lines;
+}
+
+function dgen_bind_lines_to_beats(array $lines, array $beats): array
+{
+    if (!$beats) {
+        return [$lines, null];
+    }
+    $active = array_values(array_filter($beats, static fn($beat): bool => is_array($beat) && empty($beat['archive']) && (!array_key_exists('is_active', $beat) || !empty($beat['is_active']))));
+    if (count($lines) !== count($active)) {
+        return [$lines, 'The local LLM returned ' . count($lines) . ' lines for ' . count($active) . ' active beats.'];
+    }
+    $seen = [];
+    foreach ($lines as $index => &$line) {
+        $expected = $active[$index];
+        $expectedKey = trim((string)($expected['beat_key'] ?? ''));
+        $actualKey = trim((string)($line['beat_key'] ?? ''));
+        if ($expectedKey === '' || $actualKey !== $expectedKey || isset($seen[$actualKey])) {
+            return [$lines, 'The local LLM returned missing, duplicate, unknown, or out-of-order beat keys.'];
+        }
+        $seen[$actualKey] = true;
+        $line['exchange_beat_id'] = (int)($expected['id'] ?? $expected['exchange_beat_id'] ?? 0);
+        $line['beat'] = trim((string)($expected['adapted_beat'] ?? $line['beat'] ?? ''));
+    }
+    unset($line);
+    return [$lines, null];
 }
 
 /** Re-insert locked lines exactly; warn if the LLM changed them. */
@@ -275,9 +306,10 @@ function dgen_line_regeneration_error(array $newLines, array $previousLines): ?s
 function dgen_save_generation(array $payload, string $mode, array $requestMeta, ?array $parsed, string $raw, string $status, array $lines): int
 {
     execute_sql(
-        'INSERT INTO dgen_generations (scene_id, recipe_id, prompt_template_id, mode, source_mode, request_json, response_json, raw_response, status) VALUES (?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO dgen_generations (scene_id, exchange_id, recipe_id, prompt_template_id, mode, source_mode, request_json, response_json, raw_response, status) VALUES (?,?,?,?,?,?,?,?,?,?)',
         [
             (int)($payload['scene_id'] ?? 0) ?: null,
+            (int)($payload['exchange_id'] ?? 0) ?: null,
             (int)($payload['recipe_id'] ?? 0) ?: null,
             (int)($payload['prompt_template_id'] ?? 0) ?: null,
             $mode,
@@ -292,8 +324,8 @@ function dgen_save_generation(array $payload, string $mode, array $requestMeta, 
     $generationId = (int)($generation['id'] ?? 0);
     foreach ($lines as $order => $line) {
         execute_sql(
-            'INSERT INTO dgen_generation_lines (generation_id, line_order, speaker_slot, speaker, beat, text, action, is_locked) VALUES (?,?,?,?,?,?,?,?)',
-            [$generationId, (int)$order, $line['speaker_slot'], $line['speaker'], $line['beat'], $line['text'], $line['action'], !empty($line['locked']) ? 1 : 0]
+            'INSERT INTO dgen_generation_lines (generation_id, exchange_beat_id, line_order, speaker_slot, speaker, beat, text, action, is_locked) VALUES (?,?,?,?,?,?,?,?,?)',
+            [$generationId, (int)($line['exchange_beat_id'] ?? 0) ?: null, (int)$order, $line['speaker_slot'], $line['speaker'], $line['beat'], $line['text'], $line['action'], !empty($line['locked']) ? 1 : 0]
         );
     }
     return $generationId;
@@ -429,6 +461,7 @@ try {
 
             $vars = dgen_prompt_vars($payload, $instruction);
             $prompt = dgen_render_template((string)$template['body'], $vars);
+            $prompt .= "\n\nAUTHORITATIVE EXCHANGE BEATS JSON (one output line per beat_key, same order):\n" . $vars['BEAT_ROWS'];
             $messages = [
                 ['role' => 'system', 'content' => dgen_system_prompt()],
                 ['role' => 'user', 'content' => $prompt],
@@ -448,6 +481,11 @@ try {
             if (!$lines) {
                 dgen_save_generation($payload, $mode, $requestMeta, $parsed, $result['content'], 'parse_failed', []);
                 json_response(['ok' => false, 'error' => 'LLM JSON contained no usable lines.', 'raw' => $result['content']]);
+            }
+            [$lines, $beatError] = dgen_bind_lines_to_beats($lines, is_array($payload['beats'] ?? null) ? $payload['beats'] : []);
+            if ($beatError !== null) {
+                dgen_save_generation($payload, $mode, $requestMeta, $parsed, $result['content'], 'parse_failed', []);
+                json_response(['ok' => false, 'error' => $beatError, 'raw' => $result['content']]);
             }
             $previous = is_array($payload['current_lines'] ?? null) ? $payload['current_lines'] : [];
             [$lines, $warnings] = dgen_preserve_locked_lines($lines, $previous);
@@ -472,9 +510,10 @@ try {
 
         case 'accept_generation': {
             $generationId = (int)($payload['generation_id'] ?? 0);
+            $exchangeId = (int)($payload['exchange_id'] ?? 0);
             $lines = is_array($payload['lines'] ?? null) ? $payload['lines'] : [];
-            if ($generationId <= 0 || !$lines) {
-                throw new RuntimeException('A generation id and lines are required to accept.');
+            if ($generationId <= 0 || $exchangeId <= 0 || !$lines) {
+                throw new RuntimeException('A generation id, exchange, and lines are required to accept.');
             }
             execute_sql('DELETE FROM dgen_generation_lines WHERE generation_id = ?', [$generationId]);
             foreach ($lines as $order => $line) {
@@ -482,9 +521,10 @@ try {
                     continue;
                 }
                 execute_sql(
-                    'INSERT INTO dgen_generation_lines (generation_id, line_order, speaker_slot, speaker, beat, text, action, is_locked, is_accepted) VALUES (?,?,?,?,?,?,?,?,1)',
+                    'INSERT INTO dgen_generation_lines (generation_id, exchange_beat_id, line_order, speaker_slot, speaker, beat, text, action, is_locked, is_accepted) VALUES (?,?,?,?,?,?,?,?,?,1)',
                     [
                         $generationId,
+                        (int)($line['exchange_beat_id'] ?? 0) ?: null,
                         (int)$order,
                         (string)($line['speaker_slot'] ?? 'A'),
                         (string)($line['speaker'] ?? ''),
@@ -495,8 +535,20 @@ try {
                     ]
                 );
             }
+            $dialogueLines = array_map(static fn(array $line, int $order): array => [
+                'order' => $order + 1,
+                'exchange_beat_id' => (int)($line['exchange_beat_id'] ?? 0),
+                'beat_key' => (string)($line['beat_key'] ?? ''),
+                'speaker_slot' => (string)($line['speaker_slot'] ?? ''),
+                'speaker' => (string)($line['speaker'] ?? 'Unknown'),
+                'beat_label' => (string)($line['beat'] ?? ''),
+                'line' => (string)($line['text'] ?? ''),
+                'stage_direction' => (string)($line['action'] ?? ''),
+                'locked' => !empty($line['locked']),
+            ], $lines, array_keys($lines));
+            $versionId = Repository::saveExchangeDialogue($exchangeId, 'Dialogue Generator ' . date('Y-m-d H:i'), $dialogueLines, 'local-llm', 'Accepted from Dialogue Generator generation #' . $generationId, true);
             execute_sql("UPDATE dgen_generations SET status = 'accepted' WHERE id = ?", [$generationId]);
-            json_response(['ok' => true, 'data' => ['generation_id' => $generationId]]);
+            json_response(['ok' => true, 'data' => ['generation_id' => $generationId, 'exchange_dialogue_version_id' => $versionId]]);
             break;
         }
 
@@ -514,11 +566,25 @@ try {
                 execute_sql('INSERT INTO dgen_prompt_templates (name, type, body) VALUES (?,?,?)', [$name, $type, $body]);
                 $id = (int)(row('SELECT LAST_INSERT_ID() AS id')['id'] ?? 0);
             }
+            $nextVersion = (int)(row('SELECT COALESCE(MAX(version_number),0)+1 AS version_number FROM dgen_prompt_versions WHERE prompt_template_id=?', [$id])['version_number'] ?? 1);
+            execute_sql('INSERT INTO dgen_prompt_versions (prompt_template_id, version_number, body, model_params_json, change_note, created_by) VALUES (?,?,?,?,?,?)', [$id, $nextVersion, $body, json_encode($llm, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), trim((string)($payload['change_note'] ?? '')), 'web-ui']);
             if (!empty($payload['is_current'])) {
                 execute_sql('UPDATE dgen_prompt_templates SET is_current = 0 WHERE type = ?', [$type]);
                 execute_sql('UPDATE dgen_prompt_templates SET is_current = 1 WHERE id = ?', [$id]);
             }
-            json_response(['ok' => true, 'data' => ['id' => $id, 'templates' => rows('SELECT * FROM dgen_prompt_templates WHERE is_active = 1 ORDER BY type, name')]]);
+            json_response(['ok' => true, 'data' => ['id' => $id, 'templates' => rows('SELECT * FROM dgen_prompt_templates WHERE is_active = 1 ORDER BY type, name'), 'versions' => rows('SELECT * FROM dgen_prompt_versions ORDER BY prompt_template_id, version_number DESC')]]);
+            break;
+        }
+
+        case 'use_prompt_version': {
+            $templateId = (int)($payload['id'] ?? 0);
+            $versionId = (int)($payload['version_id'] ?? 0);
+            $version = row('SELECT * FROM dgen_prompt_versions WHERE id=? AND prompt_template_id=?', [$versionId, $templateId]);
+            if (!$version) {
+                throw new RuntimeException('Prompt version not found.');
+            }
+            execute_sql('UPDATE dgen_prompt_templates SET body=? WHERE id=?', [(string)$version['body'], $templateId]);
+            json_response(['ok' => true, 'data' => ['templates' => rows('SELECT * FROM dgen_prompt_templates WHERE is_active=1 ORDER BY type,name'), 'versions' => rows('SELECT * FROM dgen_prompt_versions ORDER BY prompt_template_id,version_number DESC')]]);
             break;
         }
 

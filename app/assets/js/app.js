@@ -125,6 +125,34 @@
   function originalBodyInput(row) {
     return row ? row.querySelector('[data-line-original-body]') : null;
   }
+  function beatField(row, selector) {
+    return row ? row.querySelector(selector) : null;
+  }
+  function ensureBeatKey(row) {
+    const input = beatField(row, '[data-beat-key]');
+    if (input && !input.value) input.value = `beat_${generateLineKey().replace('line_', '')}`;
+    return input ? input.value : '';
+  }
+  function updateBeatChip(row) {
+    const chip = beatField(row, '.script-beat-chip');
+    if (!chip) return;
+    const order = beatField(row, '[data-beat-order]')?.value || '?';
+    const text = beatField(row, '[data-beat-adapted]')?.value.trim() || 'Needs a beat';
+    chip.textContent = `Beat ${order} · ${text.length > 72 ? `${text.slice(0, 69)}...` : text}`;
+  }
+  function beatRecord(row) {
+    return {
+      id: Number(beatField(row, '[data-beat-id]')?.value || 0),
+      exchange_beat_id: Number(beatField(row, '[data-beat-id]')?.value || 0),
+      beat_key: ensureBeatKey(row),
+      beat_order: Number(beatField(row, '[data-beat-order]')?.value || 0),
+      row_version: Number(beatField(row, '[data-beat-row-version]')?.value || 0),
+      recipe_beat: beatField(row, '[data-beat-recipe]')?.value || '',
+      speaker_slot: beatField(row, '[data-beat-speaker-slot]')?.value || '',
+      adapted_beat: beatField(row, '[data-beat-adapted]')?.value || '',
+      is_active: 1,
+    };
+  }
   function hiddenInput(name, value, dataName) {
     const input = document.createElement('input');
     input.type = 'hidden';
@@ -171,6 +199,71 @@
 
   const lineAltModal = document.querySelector('[data-line-alt-modal]');
   let activeAltRow = null;
+  let activeBeatProposal = null;
+
+  function exchangeIdForRow(row) {
+    return Number(row?.closest('form')?.querySelector('input[name="exchange_id"]')?.value || 0);
+  }
+  function setBeatStatus(message, danger) {
+    const status = lineAltModal?.querySelector('[data-line-beat-status]');
+    if (!status) return;
+    status.textContent = message || '';
+    status.classList.toggle('danger', Boolean(danger));
+  }
+  function populateBeatEditor(row) {
+    if (!lineAltModal || !row) return;
+    const record = beatRecord(row);
+    lineAltModal.querySelector('[data-line-beat-number]').textContent = `Beat ${record.beat_order || '?'}`;
+    lineAltModal.querySelector('[data-line-beat-adapted]').value = record.adapted_beat;
+    lineAltModal.querySelector('[data-line-beat-slot]').value = record.speaker_slot;
+    lineAltModal.querySelector('[data-line-beat-recipe]').textContent = record.recipe_beat || 'No recipe source. This is a tailored manual beat.';
+    lineAltModal.querySelector('[data-line-beat-preview]').hidden = true;
+    lineAltModal.querySelector('[data-apply-line-beat-ai]').hidden = true;
+    activeBeatProposal = null;
+    setBeatStatus('');
+  }
+  async function beatApi(action, extra) {
+    const endpoint = lineAltModal?.dataset.beatApi;
+    if (!endpoint) throw new Error('Beat endpoint is not configured.');
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(Object.assign({ action, csrf_token: lineAltModal.dataset.beatCsrf }, extra || {})),
+    });
+    const json = await response.json();
+    if (!response.ok || !json.ok) throw new Error(json.error || `HTTP ${response.status}`);
+    return json.data || {};
+  }
+  function setExchangeBeatStatus(button, message, danger) {
+    if (!button) return;
+    let status = button.parentElement?.querySelector('[data-exchange-beat-status]');
+    if (!status) {
+      status = document.createElement('span');
+      status.setAttribute('data-exchange-beat-status', '');
+      status.className = 'muted';
+      button.insertAdjacentElement('afterend', status);
+    }
+    status.textContent = message || '';
+    status.classList.toggle('danger', Boolean(danger));
+  }
+  function writeSavedBeat(row, saved) {
+    if (!row || !saved) return;
+    const values = {
+      '[data-beat-id]': saved.id,
+      '[data-beat-key]': saved.beat_key,
+      '[data-beat-order]': saved.beat_order,
+      '[data-beat-row-version]': saved.row_version,
+      '[data-beat-recipe]': saved.recipe_beat || '',
+      '[data-beat-speaker-slot]': saved.speaker_slot || '',
+      '[data-beat-adapted]': saved.adapted_beat || '',
+    };
+    Object.entries(values).forEach(([selector, value]) => {
+      const input = beatField(row, selector);
+      if (input) input.value = value == null ? '' : String(value);
+    });
+    updateBeatChip(row);
+    populateBeatEditor(row);
+  }
 
   function modalSelectedBody() {
     if (!lineAltModal) return '';
@@ -293,6 +386,7 @@
     const records = alternateRecords(row, true);
     const selectedMatchesAlternate = records.some((record) => record.delete !== '1' && record.body === currentBody);
     activeAltRow = row;
+    populateBeatEditor(row);
 
     const originalSlot = lineAltModal.querySelector('[data-line-alt-original]');
     const list = lineAltModal.querySelector('[data-line-alt-list]');
@@ -329,8 +423,112 @@
         if (textarea) textarea.focus();
       });
     }
+    lineAltModal.querySelector('[data-save-line-beat]')?.addEventListener('click', async () => {
+      if (!activeAltRow) return;
+      const record = beatRecord(activeAltRow);
+      record.adapted_beat = lineAltModal.querySelector('[data-line-beat-adapted]').value.trim();
+      record.speaker_slot = lineAltModal.querySelector('[data-line-beat-slot]').value;
+      setBeatStatus('Saving beat...');
+      try {
+        const data = await beatApi('save_beats', { exchange_id: exchangeIdForRow(activeAltRow), beats: [record], archive_missing: false });
+        const saved = (data.beats || []).find((beat) => beat.beat_key === record.beat_key);
+        const form = activeAltRow.closest('form');
+        (data.beats || []).forEach((beat) => {
+          const sibling = Array.from(form?.querySelectorAll('[data-dialogue-row]') || []).find((row) => beatField(row, '[data-beat-key]')?.value === beat.beat_key);
+          if (sibling && sibling !== activeAltRow) writeSavedBeat(sibling, beat);
+        });
+        writeSavedBeat(activeAltRow, saved || data.beats?.[0]);
+        setBeatStatus('Beat saved.');
+      } catch (error) {
+        setBeatStatus(error.message, true);
+      }
+    });
+    lineAltModal.querySelector('[data-ai-rewrite-beat]')?.addEventListener('click', async () => {
+      if (!activeAltRow) return;
+      setBeatStatus('Generating beat preview...');
+      try {
+        const record = beatRecord(activeAltRow);
+        const data = await beatApi('preview_ai_beats', { exchange_id: exchangeIdForRow(activeAltRow), scope: 'single', beat_key: record.beat_key, goal: lineAltModal.querySelector('[data-line-beat-adapted]').value.trim() });
+        activeBeatProposal = (data.proposal || []).find((proposal) => proposal.beat_key === record.beat_key) || data.proposal?.[0];
+        if (!activeBeatProposal) throw new Error('The local LLM returned no beat change.');
+        const preview = lineAltModal.querySelector('[data-line-beat-preview]');
+        preview.textContent = activeBeatProposal.adapted_beat || '(empty beat)';
+        preview.hidden = false;
+        lineAltModal.querySelector('[data-apply-line-beat-ai]').hidden = false;
+        setBeatStatus('Preview ready.');
+      } catch (error) {
+        setBeatStatus(error.message, true);
+      }
+    });
+    lineAltModal.querySelector('[data-apply-line-beat-ai]')?.addEventListener('click', () => {
+      if (!activeBeatProposal) return;
+      lineAltModal.querySelector('[data-line-beat-adapted]').value = activeBeatProposal.adapted_beat || '';
+      lineAltModal.querySelector('[data-line-beat-slot]').value = activeBeatProposal.speaker_slot || '';
+      lineAltModal.querySelector('[data-save-line-beat]').click();
+    });
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && !lineAltModal.hidden) closeLineAlternateModal();
+    });
+    document.querySelectorAll('[data-ai-rewrite-exchange-beats]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const exchangeId = Number(button.dataset.exchangeId || 0);
+        if (!exchangeId) return;
+        button.disabled = true;
+        setExchangeBeatStatus(button, 'Loading beat plan...');
+        try {
+          const workspace = await beatApi('load', { exchange_id: exchangeId });
+          setExchangeBeatStatus(button, 'Generating beat preview...');
+          const preview = await beatApi('preview_ai_beats', { exchange_id: exchangeId, scope: 'exchange' });
+          const proposal = preview.proposal || [];
+          const summary = proposal.map((change) => `${change.operation || 'update'}: ${change.adapted_beat || change.beat_key || ''}`).join('\n');
+          if (!proposal.length) {
+            setExchangeBeatStatus(button, 'The local LLM returned no beat changes.', true);
+            return;
+          }
+          setExchangeBeatStatus(button, 'Preview ready.');
+          if (!window.confirm(`Apply these beat changes?\n\n${summary}`)) {
+            setExchangeBeatStatus(button, 'AI beat changes were not applied.');
+            return;
+          }
+          setExchangeBeatStatus(button, 'Applying beat changes...');
+          const beats = workspace.beats || [];
+          const byKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
+          proposal.forEach((change) => {
+            const afterIndex = change.after_beat_key ? beats.findIndex((beat) => beat.beat_key === change.after_beat_key) : -1;
+            if (change.operation === 'archive') {
+              byKey.delete(change.beat_key);
+              return;
+            }
+            if (change.operation === 'insert') {
+              const inserted = { beat_key: `beat_${generateLineKey().replace('line_', '')}`, adapted_beat: change.adapted_beat || '', speaker_slot: change.speaker_slot || '', recipe_beat: '', is_active: 1 };
+              if (afterIndex >= 0) {
+                beats.splice(afterIndex + 1, 0, inserted);
+              } else {
+                beats.push(inserted);
+              }
+              return;
+            }
+            const beat = byKey.get(change.beat_key);
+            if (!beat) return;
+            Object.assign(beat, { adapted_beat: change.adapted_beat || beat.adapted_beat, speaker_slot: change.speaker_slot || beat.speaker_slot });
+            if (change.operation === 'reorder' && afterIndex >= 0) {
+              const currentIndex = beats.findIndex((item) => item.beat_key === beat.beat_key);
+              if (currentIndex >= 0) {
+                beats.splice(currentIndex, 1);
+                const insertIndex = beats.findIndex((item) => item.beat_key === change.after_beat_key);
+                beats.splice(insertIndex + 1, 0, beat);
+              }
+            }
+          });
+          beats.forEach((beat, index) => { beat.beat_order = index + 1; });
+          await beatApi('apply_ai_beats', { exchange_id: exchangeId, beats: beats.filter((beat) => !beat.id || byKey.has(beat.beat_key)), archive_missing: true });
+          window.location.reload();
+        } catch (error) {
+          setExchangeBeatStatus(button, error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
     });
   }
   document.querySelectorAll('[data-copy]').forEach((button) => {
@@ -415,7 +613,8 @@
       }
     });
     function buildDialogueLine() {
-      const html = dialogueLineTemplate.innerHTML.replaceAll('__INDEX__', String(nextDialogueIndex));
+      const beatOrder = dialogueEditor.querySelectorAll('[data-dialogue-row]:not(.is-deleted)').length + 1;
+      const html = dialogueLineTemplate.innerHTML.replaceAll('__INDEX__', String(nextDialogueIndex)).replaceAll('__BEAT_ORDER__', String(beatOrder));
       nextDialogueIndex += 1;
       const template = document.createElement('template');
       template.innerHTML = html.trim();
@@ -491,6 +690,13 @@
       }
       inheritExchangeAttribution(row, inheritFrom);
       ensureLineKey(row);
+      ensureBeatKey(row);
+      const rows = Array.from(dialogueEditor.querySelectorAll('[data-dialogue-row]:not(.is-deleted)'));
+      rows.forEach((item, index) => {
+        const orderInput = beatField(item, '[data-beat-order]');
+        if (orderInput) orderInput.value = String(index + 1);
+        updateBeatChip(item);
+      });
       writeAlternateRecords(row, []);
       updateStageDirectionState(row);
       focusDialogueLine(row);
@@ -513,6 +719,12 @@
       if (deleteButton) {
         const row = deleteButton.closest('[data-dialogue-row]');
         if (!row) return;
+        if (Number(beatField(row, '[data-beat-id]')?.value || 0) > 0 && !window.confirm('Delete this line and archive its exchange beat?')) return;
+        const deletedBeat = beatRecord(row);
+        if (deletedBeat.id > 0) {
+          deletedBeat.archive = true;
+          beatApi('save_beats', { exchange_id: exchangeIdForRow(row), beats: [deletedBeat], archive_missing: false }).catch((error) => window.alert(error.message));
+        }
         const group = exchangeGroupForRow(row);
         const idInput = row.querySelector('input[name$="[id]"]');
         const deleteInput = row.querySelector('[data-delete-input]');
@@ -771,7 +983,9 @@
       if (els.version) els.version.value = String(version.id);
       els.system.value = version.system_template || '';
       els.user.value = version.user_template || '';
-      els.contract.value = version.output_contract || '';
+      const lockedContract = state.bootstrap?.field?.locked_output_contract || '';
+      els.contract.value = lockedContract || version.output_contract || '';
+      els.contract.readOnly = Boolean(lockedContract);
     }
     function applyPromptLibrary(data, selectedPromptId) {
       if (!state.bootstrap) return;
@@ -804,6 +1018,7 @@
     }
     function renderBootstrap(data) {
       state.bootstrap = data;
+      els.contract.readOnly = Boolean(data.field.locked_output_contract);
       const defaultPrompt = data.prompts.find((prompt) => Number(prompt.is_default) === 1) || data.prompts[0];
       const preference = llmPreference();
       const preferredProvider = data.providers.find((provider) => String(provider.id) === String(preference.providerId || ''));
@@ -921,11 +1136,12 @@
         comparison.append(before, after);
         const actions = document.createElement('div');
         actions.className = 'dialogue-actions';
-        ['replace', 'append', 'prepend', 'copy', 'rejected'].forEach((action) => {
+        const structuredResult = Boolean(state.bootstrap?.field?.locked_output_contract);
+        (structuredResult ? ['replace', 'copy', 'rejected'] : ['replace', 'append', 'prepend', 'copy', 'rejected']).forEach((action) => {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = action === 'replace' ? 'btn primary' : 'btn';
-          button.textContent = action === 'rejected' ? 'Reject' : action[0].toUpperCase() + action.slice(1);
+          button.textContent = action === 'replace' && structuredResult ? 'Apply' : (action === 'rejected' ? 'Reject' : action[0].toUpperCase() + action.slice(1));
           button.addEventListener('click', () => applyResult(action, Number(result.result_index), result.result_text));
           actions.append(button);
         });
@@ -975,6 +1191,10 @@
       }
     }
     async function applyResult(action, index, text) {
+      if (state.bootstrap?.field?.locked_output_contract && (action === 'append' || action === 'prepend')) {
+        setStatus('Structured AI results can only be applied as a complete validated result.', 'danger');
+        return;
+      }
       if (action !== 'rejected' && state.snapshotHash !== hashText(fieldValue())) {
         const proceed = window.confirm('The field changed since generation started. Apply this result to the current field value anyway?');
         if (!proceed) return;

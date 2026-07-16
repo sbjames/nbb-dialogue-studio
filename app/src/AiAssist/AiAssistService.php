@@ -58,7 +58,14 @@ final class AiAssistService
         $contextValues = $this->contexts->resolveAll($payload + ['current_value' => $currentValue, 'goal' => $goal], $field, $this->contextItemsForRun($payload, $field, $preset));
         $missingRequired = array_values(array_filter($contextValues, static fn(array $v): bool => !empty($v['blocks_generation'])));
         $draft = is_array($payload['draft_prompt'] ?? null) ? $payload['draft_prompt'] : null;
-        $compiled = $this->compiler->compile($field, $version, $contextValues, $instructions, $currentValue, $goal, $adHoc, $draft);
+        $compileVersion = $version;
+        if (!empty($field['locked_output_contract'])) {
+            $compileVersion['output_contract'] = (string)$field['locked_output_contract'];
+            if ($draft !== null) {
+                $draft['output_contract'] = (string)$field['locked_output_contract'];
+            }
+        }
+        $compiled = $this->compiler->compile($field, $compileVersion, $contextValues, $instructions, $currentValue, $goal, $adHoc, $draft);
         $outputMode = (string)($payload['output_mode'] ?? $prompt['output_mode'] ?? 'replacement_text');
         if (!in_array($outputMode, $field['output_modes'], true)) {
             throw new \RuntimeException('Output mode is not supported by this field.');
@@ -133,7 +140,7 @@ final class AiAssistService
                     'max_tokens' => (int)($settings['max_tokens'] ?? 800),
                 ],
             ],
-            'setup_guidance' => 'Start LM Studio server at 127.0.0.1:1234, load qwen3.5-9b-uncensored-hauhaucs-aggressive, and enable CORS.',
+            'setup_guidance' => 'Start LM Studio server at 127.0.0.1:1234, load qwen3.6-35b-a3b-uncensored-hauhaucs-aggressive, and enable CORS.',
         ];
     }
 
@@ -158,6 +165,10 @@ final class AiAssistService
             if (is_string($candidate) && trim($candidate) !== '') {
                 $content = $candidate;
                 break;
+            }
+            $reasoning = $choice['message']['reasoning_content'] ?? '';
+            if (is_string($reasoning) && trim($reasoning) !== '') {
+                $content = $this->lastJsonObject($reasoning) ?? '';
             }
         }
         $field = FieldRegistry::get((string)$run['field_key']);
@@ -460,5 +471,50 @@ final class AiAssistService
         if (!in_array($host, ['127.0.0.1', 'localhost', '::1'], true)) {
             throw new \RuntimeException('Browser-local provider must use a loopback host.');
         }
+    }
+
+    private function lastJsonObject(string $text): ?string
+    {
+        $last = null;
+        $length = strlen($text);
+        for ($start = 0; $start < $length; $start++) {
+            if ($text[$start] !== '{') {
+                continue;
+            }
+            $depth = 0;
+            $inString = false;
+            $escape = false;
+            for ($offset = $start; $offset < $length; $offset++) {
+                $char = $text[$offset];
+                if ($escape) {
+                    $escape = false;
+                    continue;
+                }
+                if ($char === '\\') {
+                    $escape = $inString;
+                    continue;
+                }
+                if ($char === '"') {
+                    $inString = !$inString;
+                    continue;
+                }
+                if ($inString) {
+                    continue;
+                }
+                if ($char === '{') {
+                    $depth++;
+                } elseif ($char === '}') {
+                    $depth--;
+                    if ($depth === 0) {
+                        $candidate = substr($text, $start, $offset - $start + 1);
+                        if (json_decode($candidate, true) !== null) {
+                            $last = $candidate;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return $last;
     }
 }

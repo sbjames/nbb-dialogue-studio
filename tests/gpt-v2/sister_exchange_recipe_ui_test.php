@@ -15,6 +15,7 @@ $js = read_repo_file('app/sister-site/assets/js/sister-site.js');
 $dgenPage = read_repo_file('app/sister-site/dialogue-generator.php');
 $dgenJs = read_repo_file('app/sister-site/assets/js/dialogue-generator.js');
 $dgenApi = read_repo_file('app/sister-site/dialogue-generator-api.php');
+$dgenDraftApi = read_repo_file('app/sister-site/dialogue-generator-drafts-api.php');
 $dgenLib = read_repo_file('app/sister-site/includes/dialogue-generator-lib.php');
 
 assert_contains($script, 'exchangeRecipeListMap', 'Sister script page loads all saved exchange recipes per exchange');
@@ -84,11 +85,12 @@ assert_contains($js, 'Template fields filled.', 'Sister-site JS confirms templat
 
 assert_contains($dgenPage, 'data-dgen-edit-recipes', 'Dialogue generator has an exchange recipe editor handoff link');
 assert_contains($dgenPage, 'data-dgen-object', 'Dialogue generator captures an object/secret/evidence field');
-assert_contains($dgenPage, '{{OBJECT_CONTEXT}}', 'Dialogue generator prompt editor documents the object placeholder');
-assert_contains($dgenJs, 'recipeEditorUrl', 'Dialogue generator builds recipe editor URLs dynamically');
-assert_contains($dgenJs, 'edit_template_id', 'Dialogue generator opens selected exchange templates for editing');
-assert_contains($dgenJs, 'prefill_beats', 'Dialogue generator can open the editor with a prefilled new template');
-assert_contains($dgenJs, 'object_text', 'Dialogue generator sends object context in generation payloads');
+assert_contains($dgenPage, 'data-dgen-ai-adapt', 'Dialogue generator routes beat adaptation through AI Assist');
+assert_contains($dgenPage, 'data-dgen-ai-stack', 'Dialogue generator routes stack generation through AI Assist');
+assert_contains($dgenJs, 'object_context', 'Dialogue generator persists object context in the draft');
+assert_contains($dgenJs, 'exchange_draft.generalize', 'Dialogue generator generalizes successful drafts through AI Assist');
+assert_contains($dgenJs, "api('save_generalized_recipe'", 'Dialogue generator saves reviewed generalized templates');
+assert_contains($dgenDraftApi, 'saveGeneralizedRecipe', 'Persistent draft endpoint saves reusable exchange templates');
 assert_contains($dgenApi, 'OBJECT_CONTEXT', 'Dialogue generator API exposes object context to prompt variables');
 assert_contains($dgenApi, 'DEFINED OBJECT / SECRET / EVIDENCE', 'Dialogue generator API forces object replacement guidance into prompts');
 assert_contains($dgenApi, 'Repository::saveExchangeRecipeTemplate', 'Dialogue generator saves plans as exchange recipe templates');

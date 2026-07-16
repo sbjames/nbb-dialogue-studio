@@ -797,6 +797,14 @@ final class RepositoryOperation implements OperationHandlerInterface
             if (!is_array($recipe)) {
                 continue;
             }
+            if (!array_key_exists('beats', $recipe)) {
+                foreach (['original_structural_beats', 'original_beats', 'recipe_beats'] as $sourceBeatField) {
+                    if (isset($recipe[$sourceBeatField]) && is_array($recipe[$sourceBeatField])) {
+                        $recipe['beats'] = $recipe[$sourceBeatField];
+                        break;
+                    }
+                }
+            }
             $exchangeId = $this->resolveExchangeId($recipe + $payload);
             if ($exchangeId > 0) {
                 $ids[] = \Repository::saveExchangeRecipe($exchangeId, $recipe, 'gpt-v2', (bool)($recipe['make_current'] ?? $payload['make_current'] ?? true));
@@ -822,6 +830,7 @@ final class RepositoryOperation implements OperationHandlerInterface
         if (!is_array($lines) || !$lines) {
             throw new RuntimeError('INVALID_ARGUMENTS', 'lines array or dialogue_text is required.', true, 422);
         }
+        $lines = $this->normalizeExchangeDialogueLines($lines);
         $this->assertLockedExchangeLinesPreserved($exchangeId, $lines);
         $versionId = \Repository::saveExchangeDialogue(
             $exchangeId,
@@ -832,10 +841,42 @@ final class RepositoryOperation implements OperationHandlerInterface
             (bool)($payload['make_current'] ?? true),
             (string)($payload['source_prompt'] ?? 'Saved through Custom GPT v2 request ' . (string)($context['request_id'] ?? ''))
         );
+        $countStmt = \db()->prepare('SELECT COUNT(*) FROM exchange_dialogue_lines WHERE exchange_dialogue_version_id = ?');
+        $countStmt->execute([$versionId]);
+        $savedLineCount = (int)$countStmt->fetchColumn();
+        if ($savedLineCount !== count($lines)) {
+            throw new RuntimeError('DIALOGUE_SAVE_INCOMPLETE', 'The exchange dialogue version did not store every submitted line.', true, 500);
+        }
         return [
             'exchange_dialogue_version_id' => $versionId,
-            'line_count' => count($lines),
+            'line_count' => $savedLineCount,
         ];
+    }
+
+    private function normalizeExchangeDialogueLines(array $lines): array
+    {
+        $normalized = [];
+        foreach (array_values($lines) as $index => $line) {
+            if (!is_array($line)) {
+                throw new RuntimeError('INVALID_DIALOGUE_LINE', 'Every dialogue line must be an object.', true, 422);
+            }
+            $speaker = trim((string)($line['speaker'] ?? $line['speaker_name'] ?? ''));
+            $body = trim((string)($line['body'] ?? $line['line'] ?? $line['text'] ?? $line['dialogue'] ?? ''));
+            if ($speaker === '' || $body === '') {
+                throw new RuntimeError('INVALID_DIALOGUE_LINE', 'Every dialogue line requires speaker and body, line, or text.', true, 422);
+            }
+            $order = max(1, (int)($line['line_order'] ?? $line['order'] ?? ($index + 1)));
+            $line['order'] = $order;
+            $line['line_order'] = $order;
+            $line['speaker'] = $speaker;
+            $line['body'] = $body;
+            $line['beat_label'] = trim((string)($line['beat_label'] ?? $line['beat'] ?? $line['adapted_beat'] ?? ''));
+            if (isset($line['exchange_beat_id']) && $line['exchange_beat_id'] !== '') {
+                $line['exchange_beat_id'] = (int)$line['exchange_beat_id'];
+            }
+            $normalized[] = $line;
+        }
+        return $normalized;
     }
 
     private function assertLockedExchangeLinesPreserved(int $exchangeId, array $proposedLines): void
@@ -1082,9 +1123,12 @@ final class RepositoryOperation implements OperationHandlerInterface
                 'order' => (int)$line['line_order'],
                 'speaker' => (string)$line['speaker'],
                 'line' => (string)$line['body'],
+                'body' => (string)$line['body'],
                 'stage_direction' => $line['stage_direction'],
                 'locked' => (bool)$line['is_locked'],
                 'beat' => $line['beat_label'],
+                'beat_label' => $line['beat_label'],
+                'exchange_beat_id' => isset($line['exchange_beat_id']) && $line['exchange_beat_id'] !== null ? (int)$line['exchange_beat_id'] : null,
                 'pressure_shift' => $line['pressure_shift'],
                 'status_shift' => $line['status_shift'],
                 'evidence_used' => $line['evidence_used'],
@@ -1097,6 +1141,7 @@ final class RepositoryOperation implements OperationHandlerInterface
         if (!$recipe) {
             return null;
         }
+        $originalBeats = json_decode((string)($recipe['beats_json'] ?? ''), true) ?: [];
         return [
             'id' => (int)$recipe['id'],
             'exchange_id' => (int)$recipe['exchange_id'],
@@ -1107,6 +1152,8 @@ final class RepositoryOperation implements OperationHandlerInterface
             'parent_scene_recipe_slug' => $recipe['parent_scene_recipe_slug'] ?? null,
             'relationship_to_scene_recipe' => $recipe['relationship_to_scene_recipe'],
             'use_for' => \compact_text($recipe['use_for'], 350),
+            'beats' => $originalBeats,
+            'original_beats' => $originalBeats,
             'tailored_beats' => json_decode((string)($recipe['tailored_beats'] ?? ''), true) ?: $recipe['tailored_beats'],
             'pressure_path' => json_decode((string)($recipe['pressure_path'] ?? ''), true) ?: $recipe['pressure_path'],
             'required_pivot' => \compact_text($recipe['required_pivot'], 400),
@@ -1293,7 +1340,7 @@ final class RepositoryOperation implements OperationHandlerInterface
         $currentSpeaker = strtolower(trim((string)$currentLine['speaker']));
         $proposedSpeaker = strtolower(trim((string)($proposedLine['speaker'] ?? '')));
         $currentBody = trim((string)$currentLine['body']);
-        $proposedBody = trim((string)($proposedLine['line'] ?? $proposedLine['body'] ?? ''));
+        $proposedBody = trim((string)($proposedLine['body'] ?? $proposedLine['line'] ?? $proposedLine['text'] ?? ''));
         return $currentSpeaker === $proposedSpeaker && $currentBody === $proposedBody;
     }
 
