@@ -149,7 +149,17 @@ final class FieldRegistry
                 'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 30000,
-                'locked_output_contract' => 'Return JSON only: {"beats":[{"beat_key":"exact supplied key","speaker_slot":"A|B|C|D|null","adapted_beat":"character-specific playable beat","is_locked":false}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, use its assigned A-D slot. Return every active beat_key exactly once in supplied order. Locked beats must be returned unchanged. No markdown or commentary.',
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"beats":[{"beat_key":"exact supplied key","speaker_slot":"A|B|C|D|null","original_beat":"generic structural beat using A/B/C/D speaker roles","adapted_beat":"character-specific playable beat","is_locked":false}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, use its assigned A-D slot. Return every active beat_key exactly once in supplied order. Locked beats must be returned unchanged. Include original_beat for every unlocked beat. No markdown, reasoning, analysis, or commentary.',
+            ],
+            'exchange_draft.field' => $common + [
+                'field_key' => 'exchange_draft.field',
+                'label' => 'Rewrite exchange draft field',
+                'entity_type' => 'exchange_draft',
+                'prompt_intents' => ['exchange_draft_field_rewrite'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'minimal',
+                'max_output_length' => 5000,
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"field_key":"exact requested_field","value":"replacement text for that one exchange field"}. Rewrite only the requested field. Keep it concise, playable, and specific to the supplied exchange draft. No markdown, reasoning, analysis, or commentary.',
             ],
             'exchange_draft.beat' => $common + [
                 'field_key' => 'exchange_draft.beat',
@@ -159,7 +169,7 @@ final class FieldRegistry
                 'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 8000,
-                'locked_output_contract' => 'Return JSON only: {"beats":[{"beat_key":"exact selected key","speaker_slot":"A|B|C|D|null","adapted_beat":"rewritten beat"}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, use its assigned A-D slot. Return exactly one known beat_key. Do not alter its original structural beat. No markdown or commentary.',
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"beats":[{"beat_key":"exact selected key","speaker_slot":"A|B|C|D|null","adapted_beat":"rewritten beat"}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, use its assigned A-D slot. Return exactly one known beat_key. Do not alter its original structural beat. No markdown, reasoning, analysis, or commentary.',
             ],
             'exchange_draft.line_to_beats' => $common + [
                 'field_key' => 'exchange_draft.line_to_beats',
@@ -170,6 +180,16 @@ final class FieldRegistry
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 8000,
                 'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"beats":[{"beat_key":"exact selected key","speaker_slot":"A|B|C|D|null","original_beat":"generic structural beat using A/B/C/D speaker roles","adapted_beat":"scene-specific playable beat explaining the supplied dialogue line"}]}. Return exactly one known beat_key. If selected_dialogue_speaker_slot is supplied, speaker_slot must match it. If Stage Directions is the dialogue speaker, use its assigned A-D slot. No markdown, reasoning, analysis, or commentary.',
+            ],
+            'exchange_draft.adapted_to_structural' => $common + [
+                'field_key' => 'exchange_draft.adapted_to_structural',
+                'label' => 'Derive structural beat from adapted beat',
+                'entity_type' => 'exchange_draft',
+                'prompt_intents' => ['exchange_draft_adapted_to_structural'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'minimal',
+                'max_output_length' => 8000,
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"beats":[{"beat_key":"exact selected key","speaker_slot":"A|B|C|D|null","original_beat":"generic structural beat using A/B/C/D speaker roles"}]}. Return exactly one known beat_key. Convert the supplied adapted_beat into reusable structural language. Do not return adapted_beat or dialogue. No markdown, reasoning, analysis, or commentary.',
             ],
             'exchange_draft.lines_to_beats' => $common + [
                 'field_key' => 'exchange_draft.lines_to_beats',
@@ -189,7 +209,7 @@ final class FieldRegistry
                 'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 50000,
-                'locked_output_contract' => 'Return JSON only: {"exchanges":[{"draft_key":"exact supplied draft key","lines":[{"beat_key":"exact supplied beat key","speaker_slot":"A|B|C|D","speaker":"selected character name","text":"one playable dialogue line or stage direction","action":"optional stage direction"}]}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, return speaker as "Stage Directions" and use its assigned A-D slot. Return every supplied draft_key and every active beat_key exactly once and in order. Preserve locked lines exactly. No markdown or commentary.',
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"exchanges":[{"draft_key":"exact supplied draft key","lines":[{"beat_key":"exact supplied beat key","speaker_slot":"A|B|C|D","speaker":"selected character name","text":"one playable dialogue line or stage direction","action":"optional stage direction"}]}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, return speaker as "Stage Directions" and use its assigned A-D slot. Return every supplied draft_key and every active beat_key exactly once and in order. Preserve locked lines exactly. No markdown, reasoning, analysis, or commentary.',
             ],
             'exchange_draft.line' => $common + [
                 'field_key' => 'exchange_draft.line',
@@ -199,7 +219,7 @@ final class FieldRegistry
                 'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 8000,
-                'locked_output_contract' => 'Return JSON only: {"lines":[{"beat_key":"exact selected beat key","speaker_slot":"A|B|C|D","speaker":"selected character name","text":"replacement dialogue line or stage direction","action":"optional stage direction"}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, return speaker as "Stage Directions" and use its assigned A-D slot. Return exactly one known unlocked beat_key. No markdown or commentary.',
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"lines":[{"beat_key":"exact selected beat key","speaker_slot":"A|B|C|D","speaker":"selected character name","text":"replacement dialogue line or stage direction","action":"optional stage direction"}]}. Speaker slots are only A, B, C, or D; if Stage Directions is a speaker, return speaker as "Stage Directions" and use its assigned A-D slot. Return exactly one known unlocked beat_key. No markdown, reasoning, analysis, or commentary.',
             ],
             'exchange_draft.generalize' => $common + [
                 'field_key' => 'exchange_draft.generalize',
@@ -209,7 +229,7 @@ final class FieldRegistry
                 'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'active_writing_rules', 'canon_notes'],
                 'default_context_preset' => 'minimal',
                 'max_output_length' => 16000,
-                'locked_output_contract' => 'Return JSON only: {"title":"reusable recipe title","use_for":"short reusable purpose","beats":[{"beat_key":"exact supplied key","generalized_beat":"structural beat using A/B/C/D and generic objects"}]}. Return every active beat_key exactly once and in order. Remove character names and scene-specific objects without changing dramatic function. No markdown or commentary.',
+                'locked_output_contract' => '/no_think. Start with the JSON object immediately. Return JSON only: {"title":"reusable recipe title","use_for":"short reusable purpose","beats":[{"beat_key":"exact supplied key","generalized_beat":"structural beat using A/B/C/D and generic objects"}]}. Return every active beat_key exactly once and in order. Remove character names and scene-specific objects without changing dramatic function. No markdown, reasoning, analysis, or commentary.',
             ],
             'note.content' => $common + [
                 'field_key' => 'note.content',

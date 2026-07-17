@@ -39,6 +39,7 @@ function sister_site_pages(): array
         ['key' => 'brainstorming', 'label' => 'Brainstorming', 'href' => 'brainstorming.php'],
         ['key' => 'script', 'label' => 'Script', 'href' => 'script.php'],
         ['key' => 'dialogue-generator', 'label' => 'Dialogue Generator', 'href' => 'dialogue-generator.php'],
+        ['key' => 'dialogue-writer', 'label' => 'Dialogue Writer', 'href' => 'dialogue-writer.php'],
         ['key' => 'exchange-recipe-editor', 'label' => 'Exchange Recipes', 'href' => 'exchange-recipe-editor.php'],
         ['key' => 'songs', 'label' => 'Songs', 'href' => 'songs.php'],
         ['key' => 'song-quick-edit', 'label' => 'Quick Lyrics', 'href' => 'song-quick-edit.php'],

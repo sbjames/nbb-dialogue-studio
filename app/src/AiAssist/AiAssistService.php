@@ -120,10 +120,11 @@ final class AiAssistService
             throw new \RuntimeException('Selected provider is not browser-local.');
         }
         $provider['model'] = $this->selectedModel($payload, $provider);
+        $messages = $this->browserLocalMessages($compiled['messages'], (string)$provider['model']);
         $this->assertLoopback((string)$provider['base_url']);
         $requestUuid = $this->uuid();
         $nonce = bin2hex(random_bytes(24));
-        $runId = $this->runs->createRun($this->runData($compiled, $payload, $userId, $requestUuid, $provider, $compiled['messages']), 'pending_local', $nonce);
+        $runId = $this->runs->createRun($this->runData($compiled, $payload, $userId, $requestUuid, $provider, $messages), 'pending_local', $nonce);
         $settings = json_decode((string)($provider['settings_json'] ?? '{}'), true) ?: [];
         return [
             'run_id' => $runId,
@@ -135,7 +136,7 @@ final class AiAssistService
                 'headers' => ['Content-Type' => 'application/json'],
                 'body' => [
                     'model' => (string)$provider['model'],
-                    'messages' => $compiled['messages'],
+                    'messages' => $messages,
                     'temperature' => (float)($settings['temperature'] ?? 0.2),
                     'max_tokens' => (int)($settings['max_tokens'] ?? 800),
                 ],
@@ -455,6 +456,25 @@ final class AiAssistService
             throw new \RuntimeException('Selected model is invalid.');
         }
         return $model;
+    }
+
+    /** @param array<int,array<string,string>> $messages @return array<int,array<string,string>> */
+    private function browserLocalMessages(array $messages, string $model): array
+    {
+        if (!preg_match('/qwen/i', $model)) {
+            return $messages;
+        }
+        foreach ($messages as $index => $message) {
+            if (($message['role'] ?? '') !== 'user') {
+                continue;
+            }
+            $content = (string)($message['content'] ?? '');
+            if (!str_starts_with(ltrim($content), '/no_think')) {
+                $messages[$index]['content'] = "/no_think\nReturn the final JSON only. Do not spend tokens on hidden reasoning.\n\n" . $content;
+            }
+            break;
+        }
+        return $messages;
     }
 
     private function uuid(): string

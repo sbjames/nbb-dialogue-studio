@@ -3374,6 +3374,8 @@ final class Repository
                         execute_sql('UPDATE scene_exchange_beats SET adapted_beat=?, row_version=row_version+1 WHERE id=?', [$beatText, $beatId]);
                     }
                 }
+                $beatLabel = $line['beat'] ?? $line['beat_label'] ?? null;
+                $beatLabel = $beatLabel === null ? null : compact_text((string)$beatLabel, 190);
                 $insert->execute([
                     $versionId,
                     $exchangeId,
@@ -3383,7 +3385,7 @@ final class Repository
                     $body,
                     $line['stage_direction'] ?? null,
                     !empty($line['locked']) ? 1 : 0,
-                    $line['beat'] ?? $line['beat_label'] ?? null,
+                    $beatLabel,
                     $line['pressure_shift'] ?? null,
                     $line['status_shift'] ?? null,
                     $line['evidence_used'] ?? null,
@@ -3975,7 +3977,7 @@ final class Repository
                 $body,
                 $line['stage_direction'] ?? null,
                 !empty($line['locked']) ? 1 : 0,
-                $line['beat'] ?? $line['beat_label'] ?? null,
+                isset($line['beat']) || isset($line['beat_label']) ? compact_text((string)($line['beat'] ?? $line['beat_label']), 190) : null,
                 $line['pressure_shift'] ?? null,
                 $line['status_shift'] ?? null,
                 $line['evidence_used'] ?? null,

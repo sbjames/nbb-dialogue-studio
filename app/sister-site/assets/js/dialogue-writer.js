@@ -11,6 +11,7 @@
   const SLOT_COLORS = { A: '#215c54', B: '#5fa8d3', C: '#c9a145', D: '#d67a73' };
   const SLOT_BG = { A: 'rgba(33,92,84,.15)', B: 'rgba(95,168,211,.15)', C: 'rgba(201,161,69,.12)', D: 'rgba(214,122,115,.12)' };
   const SLOT_BORDER = { A: 'rgba(33,92,84,.3)', B: 'rgba(95,168,211,.3)', C: 'rgba(201,161,69,.25)', D: 'rgba(214,122,115,.25)' };
+  const SCENE_STORAGE_KEY = 'nbb.dialogueWriter.sceneId';
   const ICON = {
     pencil: '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.25V21h3.75L17.81 9.94M3 17.25l13.06-13.06a1 1 0 011.414 0l2.12 2.12a1 1 0 010 1.414L6.5 20.75"></path></svg>',
     pencilSm: '<svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17.25V21h3.75L17.81 9.94M3 17.25l13.06-13.06a1 1 0 011.414 0l2.12 2.12a1 1 0 010 1.414L6.5 20.75"></path></svg>',
@@ -33,10 +34,12 @@
 
   const state = {
     sceneId: 0,
+    activeSceneId: Number(BOOT.activeSceneId || 0),
     drafts: [],
     stack: [],
     bundles: new Map(),
-    ui: { viewOpen: false, showLocks: true, showHeadings: true, showAddLine: true, hideDialog: false },
+    ui: { viewOpen: false, scenePickerOpen: false, sceneEditorOpen: false, sceneEditorTab: 'basics', showLocks: true, showHeadings: true, showAddLine: true, hideDialog: false },
+    sceneEditDraft: null,
     exUi: new Map(),
     savedFlash: false,
     aiPending: null,
@@ -46,7 +49,7 @@
   };
 
   function exUi(id) {
-    if (!state.exUi.has(id)) state.exUi.set(id, { cardOpen: false, setupOpen: false, beatsOpen: true, toolbarOpen: false, selectedBeatKey: '', expandedKey: '', moreKey: '', extraSlots: [], saveFlash: false });
+    if (!state.exUi.has(id)) state.exUi.set(id, { cardOpen: false, setupOpen: false, fieldsOpen: false, beatsOpen: true, toolbarOpen: false, viewOpen: false, showDialog: true, showStructural: true, showAdapted: true, selectedBeatKey: '', expandedKey: '', moreKey: '', extraSlots: [], saveFlash: false });
     return state.exUi.get(id);
   }
 
@@ -123,6 +126,49 @@
     return speakers;
   }
   const speakerMapsDiffer = (a, b) => ['A', 'B', 'C', 'D'].some((slot) => String(a?.[slot]?.name || '') !== String(b?.[slot]?.name || ''));
+  const EXCHANGE_FIELD_DEFS = [
+    { key: 'intent', label: 'Exchange intent', placeholder: 'What this exchange is trying to accomplish dramatically.' },
+    { key: 'pressure', label: 'Local pressure', placeholder: 'The immediate trap, risk, or urgency inside this exchange.' },
+    { key: 'entry_state', label: 'Character state before', placeholder: 'How the important characters enter this exchange.' },
+    { key: 'exit_state', label: 'Character state after', placeholder: 'How the important characters leave this exchange.' },
+    { key: 'stakes', label: 'Stakes / risk', placeholder: 'What becomes costly if the exchange fails.' },
+    { key: 'outcome', label: 'Outcome / turn', placeholder: 'The decision, reversal, exposure, or shift produced by this exchange.' },
+  ];
+
+  function contextSnapshot(bundle) {
+    if (!Array.isArray(bundle?.draft?.context_snapshot)) bundle.draft.context_snapshot = [];
+    return bundle.draft.context_snapshot;
+  }
+
+  function exchangeFields(bundle) {
+    const item = contextSnapshot(bundle).find((entry) => entry && (entry.type === 'exchange_fields' || entry.id === '__exchange_fields'));
+    return item && item.fields && typeof item.fields === 'object' ? { ...item.fields } : {};
+  }
+
+  function exchangeFieldsText(fields) {
+    return EXCHANGE_FIELD_DEFS.map((def) => {
+      const value = String(fields?.[def.key] || '').trim();
+      return value ? `${def.label}: ${value}` : '';
+    }).filter(Boolean).join('\n');
+  }
+
+  function setExchangeField(bundle, key, value) {
+    const context = contextSnapshot(bundle);
+    const fields = exchangeFields(bundle);
+    fields[key] = value;
+    const filtered = context.filter((entry) => !(entry && (entry.type === 'exchange_fields' || entry.id === '__exchange_fields')));
+    const text = exchangeFieldsText(fields);
+    if (text) {
+      filtered.push({
+        id: '__exchange_fields',
+        type: 'exchange_fields',
+        title: 'Exchange fields',
+        text,
+        fields,
+      });
+    }
+    bundle.draft.context_snapshot = filtered;
+  }
 
   function beatsWithDialogueSpeakers(bundle, beats) {
     let changed = false;
@@ -153,12 +199,203 @@
   }
   const compactContext = (items) => (items || []).slice(0, 6).map((item) => ({ id: item.id, type: item.type, title: item.title, text: clipped(item.text, 700) }));
 
+  function defaultSpeakerMapFromScene() {
+    const current = scene() || {};
+    const haystack = [current.pressure, current.emotional_core, current.summary, current.title].join('\n').toLowerCase();
+    const found = [];
+    (BOOT.characters || []).forEach((character) => {
+      const name = String(character.name || '').trim();
+      if (!name || name.toLowerCase() === 'stage directions') return;
+      const needle = name.toLowerCase();
+      const index = haystack.indexOf(needle);
+      if (index === -1) return;
+      found.push({ index, character });
+    });
+    found.sort((a, b) => a.index - b.index || String(a.character.name).localeCompare(String(b.character.name)));
+    const speakers = {};
+    found.slice(0, 4).forEach((item, index) => {
+      const slot = ['A', 'B', 'C', 'D'][index];
+      speakers[slot] = { name: item.character.name, voice: item.character.voice || '' };
+    });
+    return speakers;
+  }
+
   /* ---------- rendering ---------- */
 
   function orderedDrafts() {
     const stackIds = state.stack.map((item) => Number(item.draft_id));
     const rest = state.drafts.map((draft) => Number(draft.id)).filter((id) => !stackIds.includes(id));
     return stackIds.concat(rest).map((id) => state.drafts.find((draft) => Number(draft.id) === id)).filter(Boolean);
+  }
+
+  function sceneLabel(item) {
+    return `Act ${item?.act || '?'} / ${item?.scene_number || '?'} — ${item?.title || 'Untitled scene'}`;
+  }
+
+  function sceneVersionLabel() {
+    if (!state.sceneId) return 'Choose a scene first';
+    const synced = state.drafts.filter((draft) => Number(draft.promoted_exchange_id || 0) > 0).length;
+    const total = state.drafts.length;
+    if (!total) return 'Current working version — no exchanges yet';
+    return `Current working version — ${total} exchange${total === 1 ? '' : 's'}${synced ? `, ${synced} synced` : ''}`;
+  }
+
+  function sceneCharactersFor(sceneId) {
+    return (BOOT.sceneCharacters?.[String(sceneId)] || BOOT.sceneCharacters?.[Number(sceneId)] || []).map((row) => ({
+      character_id: Number(row.character_id || row.id || 0),
+      name: row.name || '',
+      role_label: row.role_label || '',
+      scene_want: row.scene_want || '',
+      tactic: row.tactic || '',
+      leverage_notes: row.leverage_notes || '',
+      risk_notes: row.risk_notes || '',
+      current_state: row.current_state || row.scene_current_state || '',
+    }));
+  }
+
+  function editableScene(current) {
+    const item = current || {};
+    const id = Number(item.id || 0);
+    return {
+      id,
+      slug: item.slug || '',
+      title: item.title || '',
+      act_number: item.act_number ?? item.act ?? '',
+      scene_number: item.scene_number ?? '',
+      location: item.location || '',
+      summary: item.summary || '',
+      pressure: item.pressure || '',
+      emotional_core: item.emotional_core || '',
+      public_witnesses: item.public_witnesses || '',
+      evidence_object: item.evidence_object || '',
+      deadline: item.deadline || '',
+      exit_state: item.exit_state || '',
+      song_trigger: item.song_trigger || '',
+      status: item.status || 'active',
+      characters: sceneCharactersFor(id),
+    };
+  }
+
+  function rememberScene(sceneId) {
+    try {
+      if (sceneId > 0) window.localStorage.setItem(SCENE_STORAGE_KEY, String(sceneId));
+      else window.localStorage.removeItem(SCENE_STORAGE_KEY);
+    } catch (_error) {}
+  }
+
+  async function chooseScene(sceneId) {
+    state.sceneId = Number(sceneId || 0);
+    state.exUi = new Map();
+    state.ui.scenePickerOpen = false;
+    state.ui.sceneEditorOpen = false;
+    state.sceneEditDraft = null;
+    rememberScene(state.sceneId);
+    await refresh();
+  }
+
+  function renderSceneEditor(current) {
+    const draft = state.sceneEditDraft || editableScene(current);
+    const statusOptions = ['active', 'experimental', 'deprecated', 'locked'];
+    const sceneFieldMeta = {
+      title: ['note.content', 'Scene title'],
+      location: ['note.content', 'Scene location'],
+      summary: ['scene.summary', 'Scene summary'],
+      pressure: ['scene.pressure', 'Scene pressure'],
+      emotional_core: ['scene.emotional_core', 'Scene emotional core'],
+      public_witnesses: ['scene.public_witnesses', 'Scene public witnesses'],
+      evidence_object: ['note.content', 'Scene evidence object'],
+      deadline: ['note.content', 'Scene deadline'],
+      exit_state: ['scene.exit_state', 'Scene exit state'],
+      song_trigger: ['scene.song_trigger', 'Scene song trigger'],
+    };
+    const characterFieldMeta = {
+      role_label: ['note.content', 'Character role in this scene'],
+      scene_want: ['character.want', 'Scene want'],
+      tactic: ['note.content', 'Scene tactic'],
+      leverage_notes: ['note.content', 'Scene leverage'],
+      risk_notes: ['note.content', 'Scene risk'],
+      current_state: ['character.state', 'Character current state'],
+    };
+    const sceneAiButton = (field, below) => {
+      const meta = sceneFieldMeta[field];
+      if (!meta) return '';
+      const entity = meta[0].startsWith('scene.') ? ` data-ai-entity-id="${Number(draft.id)}"` : '';
+      return `<button type="button" class="dw-scene-ai${below ? ' is-below' : ''}" data-ai-assist-trigger data-ai-field-key="${esc(meta[0])}" data-ai-field-label="${esc(meta[1])}"${entity} data-ai-parent-scene-id="${Number(draft.id)}" aria-label="AI Assist for ${esc(meta[1])}" title="AI Assist for ${esc(meta[1])}">${ICON.sparkSm}${below ? '<span>AI Assist</span>' : ''}</button>`;
+    };
+    const characterAiButton = (field, index, characterId, below) => {
+      const meta = characterFieldMeta[field];
+      if (!meta) return '';
+      const entity = meta[0].startsWith('character.') && characterId > 0 ? ` data-ai-entity-id="${characterId}"` : '';
+      return `<button type="button" class="dw-scene-ai${below ? ' is-below' : ''}" data-ai-assist-trigger data-ai-field-key="${esc(meta[0])}" data-ai-field-label="${esc(meta[1])}"${entity} data-ai-parent-scene-id="${Number(draft.id)}" aria-label="AI Assist for ${esc(meta[1])}" title="AI Assist for ${esc(meta[1])}">${ICON.sparkSm}${below ? '<span>AI Assist</span>' : ''}</button>`;
+    };
+    const renderTextField = (field, label, placeholder, wide) => `<label class="dw-scene-field${wide ? ' is-wide' : ''}">${esc(label)}<div class="dw-scene-field-row"><input data-scene-field="${field}" value="${esc(draft[field])}" placeholder="${esc(placeholder || '')}">${sceneAiButton(field, false)}</div></label>`;
+    const renderTextArea = (field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-field="${field}" placeholder="${esc(placeholder || '')}">${esc(draft[field])}</textarea>${sceneAiButton(field, true)}</label>`;
+    const renderCharacterTextField = (index, character, field, label, placeholder) => `<label class="dw-scene-field">${esc(label)}<div class="dw-scene-field-row"><input data-scene-character-field="${field}" data-char-index="${index}" value="${esc(character[field] || '')}" placeholder="${esc(placeholder || '')}">${characterAiButton(field, index, Number(character.character_id || 0), false)}</div></label>`;
+    const renderCharacterTextArea = (index, character, field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-character-field="${field}" data-char-index="${index}" placeholder="${esc(placeholder || '')}">${esc(character[field] || '')}</textarea>${characterAiButton(field, index, Number(character.character_id || 0), true)}</label>`;
+    const renderCharacterCard = (character, index) => `<section class="dw-scene-character-card">
+      <div class="dw-scene-character-head">
+        <select data-scene-character-field="character_id" data-char-index="${index}" aria-label="Character">
+          <option value="">Choose character</option>
+          ${BOOT.characters.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(character.character_id) ? ' selected' : ''}>${esc(item.name)}</option>`).join('')}
+        </select>
+        <button type="button" class="dw-btn-danger" data-a="remove-scene-character" data-char-index="${index}">Remove</button>
+      </div>
+      <div class="dw-scene-character-grid">
+        ${renderCharacterTextField(index, character, 'role_label', 'Role', 'Antagonist, witness, pressure source...')}
+        ${renderCharacterTextArea(index, character, 'scene_want', 'Scene want', 'What this character wants right now')}
+        ${renderCharacterTextArea(index, character, 'tactic', 'Tactic', 'How they try to get it')}
+        ${renderCharacterTextArea(index, character, 'leverage_notes', 'Leverage', 'What power, secret, object, or social pressure they use')}
+        ${renderCharacterTextArea(index, character, 'risk_notes', 'Risk', 'What can go wrong for them')}
+        ${renderCharacterTextArea(index, character, 'current_state', 'Current state', 'How they enter this scene emotionally or strategically')}
+      </div>
+    </section>`;
+    const tab = state.ui.sceneEditorTab === 'pressure' ? 'pressure' : 'basics';
+    return `<section class="dw-scene-editor" data-a-stop>
+      <div class="dw-scene-editor-head">
+        <div>
+          <p class="dw-eyebrow">Compact scene form</p>
+          <p>Edit the scene setup fields you need while staying inside the dialogue writer.</p>
+        </div>
+        <button type="button" class="dw-tbtn" data-a="cancel-scene-editor">Collapse</button>
+      </div>
+      <div class="dw-scene-tabs" role="tablist" aria-label="Scene editor sections">
+        <button type="button" class="dw-scene-tab${tab === 'basics' ? ' is-active' : ''}" data-a="scene-editor-tab" data-tab="basics">Basics</button>
+        <button type="button" class="dw-scene-tab${tab === 'pressure' ? ' is-active' : ''}" data-a="scene-editor-tab" data-tab="pressure">Pressure + characters</button>
+      </div>
+      <div class="dw-scene-editor-grid">
+        ${tab === 'basics' ? `
+        ${renderTextField('title', 'Title', 'Scene title', true)}
+        <label class="dw-scene-field">Act<input data-scene-field="act_number" type="number" value="${esc(draft.act_number)}"></label>
+        <label class="dw-scene-field">Scene #<input data-scene-field="scene_number" type="number" step="0.1" value="${esc(draft.scene_number)}"></label>
+        ${renderTextField('location', 'Location', 'Where this scene happens')}
+        <label class="dw-scene-field">Status<select data-scene-field="status">${statusOptions.map((status) => `<option value="${status}"${draft.status === status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
+        ${renderTextArea('summary', 'Summary', 'What happens in this scene?')}
+        ` : `
+        ${renderTextArea('pressure', 'Pressure', 'What pressure forces the scene forward?')}
+        ${renderTextArea('emotional_core', 'Emotional core', 'What emotional turn matters most?')}
+        ${renderTextField('public_witnesses', 'Public witnesses', '')}
+        ${renderTextField('evidence_object', 'Evidence object', '')}
+        ${renderTextField('deadline', 'Deadline', '')}
+        ${renderTextField('exit_state', 'Exit state', '')}
+        ${renderTextArea('song_trigger', 'Song trigger', '')}
+        <div class="dw-scene-character-list">
+          <div class="dw-scene-editor-head">
+            <div>
+              <p class="dw-eyebrow">Scene characters</p>
+              <p>These are the per-scene character states used by AI Assist and scene setup.</p>
+            </div>
+            <button type="button" class="dw-btn-teal" data-a="add-scene-character">+ Add character</button>
+          </div>
+          ${(draft.characters || []).map(renderCharacterCard).join('') || '<p class="dw-empty">No scene characters yet. Add one to capture want, tactic, leverage, risk, and state.</p>'}
+        </div>
+        `}
+      </div>
+      <div class="dw-scene-editor-actions">
+        <button type="button" class="dw-btn-solid" data-a="save-scene-meta">Save scene fields</button>
+        <button type="button" class="dw-tbtn" data-a="cancel-scene-editor">Cancel</button>
+        <a class="dw-tbtn" href="scene-setup.php?scene_id=${Number(draft.id)}">Full setup page</a>
+      </div>
+    </section>`;
   }
 
   function render(force) {
@@ -175,15 +412,19 @@
     root.innerHTML = `
       <div class="dw-head">
         <p class="dw-eyebrow">Now writing</p>
-        <h1 class="dw-title">${current ? esc(current.title) : 'Choose a scene'}</h1>
+        <h1 class="dw-title"><span class="dw-title-row"><button type="button" class="dw-title-btn" data-a="toggle-scene-picker">${current ? esc(current.title) : 'Choose a scene'}</button>${current && Number(current.id) === Number(state.activeSceneId) ? '<span class="dw-active-badge">Active scene</span>' : ''}</span></h1>
+        ${ui.scenePickerOpen ? `<select class="dw-title-picker" data-a="scene">
+          <option value="">Choose scene</option>
+          ${BOOT.scenes.map((item) => `<option value="${item.id}"${Number(item.id) === state.sceneId ? ' selected' : ''}>${esc(sceneLabel(item))}</option>`).join('')}
+        </select>` : ''}
       </div>
       <div class="dw-bar">
-        <select class="dw-scene-select" data-a="scene">
-          <option value="">Choose scene</option>
-          ${BOOT.scenes.map((item) => `<option value="${item.id}"${Number(item.id) === state.sceneId ? ' selected' : ''}>Act ${esc(item.act || '?')} / ${esc(item.scene_number || '?')} — ${esc(item.title)}</option>`).join('')}
+        <select class="dw-version-select" data-a="scene-version" title="Scene versions">
+          <option value="current">${esc(sceneVersionLabel())}</option>
         </select>
         <div class="dw-bar-actions">
-          <a class="dw-pill" href="${current ? `scene-setup.php?scene_id=${current.id}` : 'scene-setup.php'}">${ICON.pencil} Edit scene</a>
+          <button type="button" class="dw-pill${ui.sceneEditorOpen ? ' is-open' : ''}" data-a="toggle-scene-editor"${current ? '' : ' disabled'}>${ICON.pencil} Edit scene</button>
+          <button type="button" class="dw-pill" data-a="set-active"${current ? '' : ' disabled'}>Set active</button>
           <button type="button" class="dw-pill" data-a="save-scene">${ICON.save} ${state.savedFlash ? 'Saved' : 'Save scene'}</button>
           <div class="dw-viewwrap">
             <button type="button" class="dw-pill${ui.viewOpen ? ' is-open' : ''}" data-a="toggle-view">${ICON.eye} View</button>
@@ -202,10 +443,17 @@
           </div>
         </div>
       </div>
+      ${current && ui.sceneEditorOpen ? renderSceneEditor(current) : ''}
       <div class="dw-exchanges" style="gap:${gap};">
         ${state.sceneId ? (orderedDrafts().map(renderExchange).join('') || '<p class="dw-empty">No exchanges yet. Add one below.</p>') : '<p class="dw-empty">Select a scene to begin.</p>'}
       </div>
-      ${state.sceneId ? '<button type="button" class="dw-addex" data-a="add-exchange">+ Add exchange</button>' : ''}
+      ${state.sceneId ? `<div class="dw-card-toolbar" style="justify-content:center;">
+        <select class="dw-speaker-select" data-a="add-exchange-recipe" aria-label="Exchange recipe">
+          <option value="">Blank exchange</option>
+          ${BOOT.recipes.map((recipe) => `<option value="${esc(recipe.key)}">${esc(recipe.title)}</option>`).join('')}
+        </select>
+        <button type="button" class="dw-addex" data-a="add-exchange">+ Add exchange</button>
+      </div>` : ''}
     `;
   }
 
@@ -234,12 +482,22 @@
       <div class="dw-divider"></div>
       <div class="dw-card-toolbar">
         <button type="button" class="dw-tbtn" data-a="toggle-setup">Characters <span style="font-size:10px;">${ui.setupOpen ? '▴' : '▾'}</span></button>
+        <button type="button" class="dw-tbtn${ui.fieldsOpen ? ' is-open' : ''}" data-a="toggle-fields">Fields <span style="font-size:10px;">${ui.fieldsOpen ? '▴' : '▾'}</span></button>
         <a class="dw-tbtn" href="exchange-recipe-editor.php">${ICON.pencilSm} Edit</a>
         <button type="button" class="dw-tbtn" data-a="save-ex">${ui.saveFlash ? 'Saved' : 'Save'}</button>
         <button type="button" class="dw-tbtn" data-a="remap">Remap</button>
         <button type="button" class="dw-tbtn ai" data-a="ai-adapt">Adapt</button>
         <button type="button" class="dw-tbtn ai" data-a="ai-build">Build</button>
         <button type="button" class="dw-tbtn" data-a="recipe">Recipe</button>
+        <div class="dw-ex-viewwrap">
+          <button type="button" class="dw-tbtn${ui.viewOpen ? ' is-open' : ''}" data-a="toggle-ex-view">${ICON.eye} View</button>
+          ${ui.viewOpen ? `<div class="dw-ex-viewpanel" data-a-stop>
+            <p>Show in exchange</p>
+            <label class="dw-check"><input type="checkbox" data-a="ex-view-dialog"${ui.showDialog !== false ? ' checked' : ''}> Dialogue</label>
+            <label class="dw-check"><input type="checkbox" data-a="ex-view-structural"${ui.showStructural !== false ? ' checked' : ''}> Structural beat</label>
+            <label class="dw-check"><input type="checkbox" data-a="ex-view-adapted"${ui.showAdapted !== false ? ' checked' : ''}> Adapted beat</label>
+          </div>` : ''}
+        </div>
         <button type="button" class="dw-tbtn dw-right" data-a="toggle-beats">${ui.beatsOpen ? 'Hide beats' : 'Show beats'}</button>
       </div>
       ${ui.setupOpen ? `<div class="dw-setup">
@@ -255,10 +513,37 @@
           </label>`).join('')}
         </div>
         ${slots.length < 4 ? '<button type="button" class="dw-addspeaker" data-a="add-speaker">+ Add speaker (up to 4)</button>' : ''}
-        <textarea rows="2" data-in="instructions" placeholder="AI instructions — what should this exchange emphasize?">${esc(bundle.draft.user_instructions || '')}</textarea>
-        <textarea rows="2" data-in="object" placeholder="Object / secret / evidence this exchange turns on.">${esc(bundle.draft.object_context || '')}</textarea>
       </div>` : ''}
+      ${ui.fieldsOpen ? renderExchangeFields(bundle) : ''}
       ${ui.beatsOpen ? beats.map((beat, index) => renderBeat(bundle, ui, beat, index, beats.length, slots)).join('') : ''}
+    </div>`;
+  }
+
+  function draftFieldAiButton(field, label, below) {
+    return `<button type="button" class="dw-scene-ai${below ? ' is-below' : ''}" data-a="draft-field-ai" data-field="${esc(field)}" aria-label="AI Assist for ${esc(label)}" title="AI Assist for ${esc(label)}">${ICON.sparkSm}${below ? '<span>AI Assist</span>' : ''}</button>`;
+  }
+
+  function renderExchangeFields(bundle) {
+    const fields = exchangeFields(bundle);
+    const textArea = (field, label, value, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-in="${esc(field)}" placeholder="${esc(placeholder || '')}">${esc(value || '')}</textarea>${draftFieldAiButton(field, label, true)}</label>`;
+    return `<div class="dw-setup dw-ex-field-panel">
+      <div class="dw-scene-editor-head">
+        <div>
+          <h3>Exchange fields</h3>
+          <p>Quick notes for this exchange only. These guide AI Assist and are saved with the draft.</p>
+        </div>
+      </div>
+      <div class="dw-scene-editor-grid">
+        <label class="dw-scene-field is-wide">Exchange title
+          <div class="dw-scene-field-row">
+            <input data-in="title" value="${esc(bundle.draft.title || '')}" placeholder="Exchange title">
+            ${draftFieldAiButton('title', 'Exchange title', false)}
+          </div>
+        </label>
+        ${textArea('instructions', 'AI instructions', bundle.draft.user_instructions, 'What should AI emphasize when adapting beats or generating dialogue?')}
+        ${textArea('object', 'Object / secret / evidence', bundle.draft.object_context, 'The object, secret, evidence, or situation this exchange turns on.')}
+        ${EXCHANGE_FIELD_DEFS.map((def) => textArea(`exchange-field-${def.key}`, def.label, fields[def.key] || '', def.placeholder)).join('')}
+      </div>
     </div>`;
   }
 
@@ -276,15 +561,15 @@
         </select>
         <label class="dw-beat-lock${locked ? ' is-locked' : ''}" title="Lock this beat" data-a-stop><input type="checkbox" data-a="beat-lock"${locked ? ' checked' : ''}> Lock</label>
       </div>
-      <div class="dw-beat-linewrap">
+      ${ui.showDialog !== false ? `<div class="dw-beat-linewrap">
         ${hasVersions ? `<button type="button" class="dw-cyc" title="Previous version" data-a="line-prev">${ICON.prev}</button>` : ''}
         <textarea rows="2" class="dw-beat-line" data-in="beat-line" data-a-stop placeholder="Dialogue line…">${esc(line?.body || '')}</textarea>
         ${hasVersions ? `<button type="button" class="dw-cyc" title="Next version" data-a="line-next">${ICON.next}</button>` : ''}
-      </div>
-      <div class="dw-beat-grid">
-        <label>Structural beat<textarea rows="2" data-in="beat-original" data-a-stop>${esc(beat.original_beat || '')}</textarea></label>
-        <label>Adapted beat<textarea rows="2" data-in="beat-adapted" data-a-stop>${esc(beat.adapted_beat || '')}</textarea></label>
-      </div>
+      </div>` : ''}
+      ${ui.showStructural !== false || ui.showAdapted !== false ? `<div class="dw-beat-grid${ui.showStructural === false || ui.showAdapted === false ? ' is-single' : ''}">
+        ${ui.showStructural !== false ? `<label>Structural beat<textarea rows="2" data-in="beat-original" data-a-stop>${esc(beat.original_beat || '')}</textarea></label>` : ''}
+        ${ui.showAdapted !== false ? `<label>Adapted beat<textarea rows="2" data-in="beat-adapted" data-a-stop>${esc(beat.adapted_beat || '')}</textarea></label>` : ''}
+      </div>` : ''}
       ${selected ? `<div class="dw-beat-tools">
         <div class="dw-beat-tools-row">
           <button type="button" class="dw-icobtn" title="Add above" data-a="beat-above">${ICON.insertAbove}</button>
@@ -293,6 +578,7 @@
           <button type="button" class="dw-icobtn" title="Move down" data-a="beat-down"${index === count - 1 ? ' disabled' : ''}>${ICON.moveDown}</button>
           <button type="button" class="dw-btn-solid" data-a="beat-ai">Adapt beat</button>
           <button type="button" class="dw-btn-teal" data-a="beat-line-to-beats">Dialog to beat</button>
+          <button type="button" class="dw-btn-teal" data-a="beat-adapted-to-structural">Adapted to structural</button>
           <button type="button" class="dw-btn-teal slim" data-a="beat-gen-line" title="AI regenerate line">${ICON.spark}</button>
           <button type="button" class="dw-btn-danger" data-a="beat-archive">Archive</button>
         </div>
@@ -398,7 +684,7 @@
           row_version: Number(bundle.draft.row_version),
           title: bundle.draft.title,
           speakers,
-          context: bundle.draft.context_snapshot || [],
+          context: contextSnapshot(bundle),
           instructions: bundle.draft.user_instructions || '',
           object_context: bundle.draft.object_context || '',
         },
@@ -466,7 +752,7 @@
         row_version: Number(bundle.draft.row_version),
         title: bundle.draft.title,
         speakers: speakerMapOf(bundle),
-        context: bundle.draft.context_snapshot || [],
+        context: contextSnapshot(bundle),
         instructions: bundle.draft.user_instructions || '',
         object_context: bundle.draft.object_context || '',
       },
@@ -525,7 +811,7 @@
       source_kind: recipe?.kind || 'none',
       source_id: Number(recipe?.id || 0),
       title: recipe?.title || 'New exchange',
-      meta: { speakers: {}, context: [], instructions: '', object_context: '' },
+      meta: { speakers: defaultSpeakerMapFromScene(), context: [], instructions: '', object_context: '' },
     });
     exUi(Number(data.draft.id)).cardOpen = true;
     await refresh(Number(data.draft.id));
@@ -557,11 +843,50 @@
         recipe: compactRecipe(bundle.draft.recipe_snapshot),
         instructions: clipped(bundle.draft.user_instructions, 500),
         object_context: clipped(bundle.draft.object_context, 300),
+        exchange_fields: exchangeFields(bundle),
       },
       speakers: compactSpeakers(speakerMapOf(bundle)),
       context: compactContext(bundle.draft.context_snapshot || []),
       beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, beat_order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 400), adapted_beat: clipped(beat.adapted_beat, 400), is_locked: Boolean(Number(beat.is_locked)) })),
       lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), is_locked: Boolean(Number(line.is_locked)) })),
+    };
+  }
+
+  function exchangeFieldAiContext(bundle, field) {
+    const fields = exchangeFields(bundle);
+    const extraDef = EXCHANGE_FIELD_DEFS.find((def) => `exchange-field-${def.key}` === field);
+    const label = field === 'title'
+      ? 'Exchange title'
+      : field === 'instructions'
+        ? 'AI instructions'
+        : field === 'object'
+          ? 'Object / secret / evidence'
+          : (extraDef?.label || 'Exchange field');
+    const value = field === 'title'
+      ? bundle.draft.title
+      : field === 'instructions'
+        ? bundle.draft.user_instructions
+        : field === 'object'
+          ? bundle.draft.object_context
+          : fields[field.replace(/^exchange-field-/, '')] || '';
+    return {
+      scene: compactScene(),
+      requested_field: field,
+      requested_label: label,
+      current_value: clipped(value, 1200),
+      draft: {
+        id: Number(bundle.draft.id),
+        draft_key: bundle.draft.draft_key,
+        title: bundle.draft.title,
+        recipe: compactRecipe(bundle.draft.recipe_snapshot),
+        instructions: clipped(bundle.draft.user_instructions, 500),
+        object_context: clipped(bundle.draft.object_context, 300),
+        exchange_fields: fields,
+      },
+      speakers: compactSpeakers(speakerMapOf(bundle)),
+      beats: activeBeats(bundle).map((beat) => ({ order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 220), adapted_beat: clipped(beat.adapted_beat, 220) })),
+      lines: (bundle.lines || []).map((line) => ({ speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 220), action: clipped(line.stage_direction, 120) })),
+      instruction: 'Rewrite only requested_field. Keep the result concise, playable, and useful for generating this exchange.',
     };
   }
 
@@ -579,6 +904,20 @@
       selected_dialogue_speaker_slot: mappedSlot || null,
       current_beat: { beat_key: beatKey, beat_order: Number(beat.beat_order || 0), speaker_slot: mappedSlot || null, original_beat: clipped(beat.original_beat, 240), adapted_beat: clipped(beat.adapted_beat, 240) },
       instruction: 'Infer this line as beat text. original_beat must be generic structural language using A/B/C/D. adapted_beat must be scene-specific and explain why this exact dialogue line belongs here.',
+    };
+  }
+
+  function adaptedToStructuralAiContext(bundle, beatKey) {
+    const beat = activeBeats(bundle).find((item) => item.beat_key === beatKey) || {};
+    const mappedSlot = normalizedSlot(beat.speaker_slot);
+    return {
+      scene: compactScene(),
+      draft: { id: Number(bundle.draft.id), draft_key: bundle.draft.draft_key, title: bundle.draft.title, instructions: clipped(bundle.draft.user_instructions, 240), object_context: clipped(bundle.draft.object_context, 180) },
+      speakers: Object.fromEntries(Object.entries(compactSpeakers(speakerMapOf(bundle))).map(([slot, speaker]) => [slot, speaker.name])),
+      selected_beat_key: beatKey,
+      selected_adapted_beat: clipped(beat.adapted_beat || '', 500),
+      current_beat: { beat_key: beatKey, beat_order: Number(beat.beat_order || 0), speaker_slot: mappedSlot || null, original_beat: clipped(beat.original_beat, 240), adapted_beat: clipped(beat.adapted_beat, 500) },
+      instruction: 'Infer only the reusable structural beat from selected_adapted_beat. original_beat must use generic A/B/C/D speaker roles, remove character names, and remove scene-specific objects unless they become generic objects.',
     };
   }
 
@@ -620,6 +959,7 @@
         recipe: compactRecipe(bundle.draft.recipe_snapshot),
         instructions: clipped(bundle.draft.user_instructions, 500),
         object_context: clipped(bundle.draft.object_context, 300),
+        exchange_fields: exchangeFields(bundle),
         speaker_map: Object.fromEntries(Object.entries(speakers).map(([slot, speaker]) => [slot, speaker.name])),
         context_ids: context.map((item) => item.id),
         beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original: clipped(beat.original_beat, 320), adapted: clipped(beat.adapted_beat, 320), locked: Boolean(Number(beat.is_locked)) })),
@@ -654,6 +994,28 @@
   }
 
   async function applyAiResult(parsed, pending) {
+    if (pending.type === 'draft_field') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const returnedField = String(parsed.field_key || parsed.requested_field || pending.field || '');
+      if (returnedField !== pending.field) throw new Error('AI field result targeted the wrong exchange field.');
+      const value = String(parsed.value ?? parsed.text ?? parsed.replacement ?? '').trim();
+      if (!value) throw new Error('AI field result was empty.');
+      if (pending.field === 'title') {
+        bundle.draft.title = value;
+      } else if (pending.field === 'instructions') {
+        bundle.draft.user_instructions = value;
+      } else if (pending.field === 'object') {
+        bundle.draft.object_context = value;
+      } else if (pending.field.startsWith('exchange-field-')) {
+        setExchangeField(bundle, pending.field.replace(/^exchange-field-/, ''), value);
+      } else {
+        throw new Error('Unknown exchange field.');
+      }
+      state.bundles.set(Number(pending.draftId), bundle);
+      await saveMeta(pending.draftId);
+      status('Exchange field updated.', 'ok');
+      return;
+    }
     if (pending.type === 'beats' || pending.type === 'beat') {
       const bundle = await api('load', { draft_id: pending.draftId });
       const beats = activeBeats(bundle);
@@ -666,16 +1028,18 @@
       const matches = (wanted) => keys.length === wanted.length && wanted.every((key, index) => keys[index] === key);
       if (!matches(expected) && !matches(allKeys)) throw new Error('AI beat result omitted, duplicated, or reordered a beat key.');
       const currentByKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
-      if (proposals.some((proposal) => {
-        const current = currentByKey.get(String(proposal.beat_key || ''));
-        return current && Number(current.is_locked) && String(proposal.adapted_beat || '').trim() !== String(current.adapted_beat || '').trim();
-      })) throw new Error('AI beat result attempted to change a locked beat.');
       if (proposals.some((beat) => !Number(currentByKey.get(String(beat.beat_key || ''))?.is_locked) && !String(beat.adapted_beat || '').trim())) throw new Error('AI beat result contains an empty adapted beat.');
       const byKey = new Map(proposals.map((beat) => [String(beat.beat_key), beat]));
       const updated = beats.map((beat) => {
         const proposal = byKey.get(beat.beat_key);
         if (!proposal || Number(beat.is_locked)) return beat;
-        return { ...beat, speaker_slot: proposal.speaker_slot || beat.speaker_slot || '', adapted_beat: String(proposal.adapted_beat || '').trim() };
+        const original = String(proposal.original_beat || proposal.structural_beat || '').trim();
+        return {
+          ...beat,
+          speaker_slot: proposal.speaker_slot || beat.speaker_slot || '',
+          original_beat: pending.type === 'beats' && original ? original : beat.original_beat,
+          adapted_beat: String(proposal.adapted_beat || '').trim(),
+        };
       });
       await api('save_beats', { draft_id: pending.draftId, beats: updated, archive_missing: true });
       await refresh(pending.draftId);
@@ -705,6 +1069,26 @@
       status('Original and adapted beats updated from the dialogue line.', 'ok');
       return;
     }
+    if (pending.type === 'adapted_to_structural') {
+      const bundle = await api('load', { draft_id: pending.draftId });
+      const beats = activeBeats(bundle);
+      const proposals = Array.isArray(parsed.beats) ? parsed.beats : [];
+      if (proposals.length !== 1 || String(proposals[0]?.beat_key || '') !== pending.beatKey) throw new Error('AI structural beat result did not return exactly the selected beat key.');
+      const current = beats.find((beat) => beat.beat_key === pending.beatKey);
+      if (!current) throw new Error('Selected beat no longer exists.');
+      if (Number(current.is_locked)) throw new Error('Unlock the beat before deriving structural text from the adapted beat.');
+      const original = String(proposals[0].original_beat || proposals[0].structural_beat || '').trim();
+      if (!original) throw new Error('AI result must include original_beat.');
+      const updated = beats.map((beat) => beat.beat_key === pending.beatKey ? {
+        ...beat,
+        speaker_slot: normalizedSlot(proposals[0].speaker_slot) || normalizedSlot(beat.speaker_slot),
+        original_beat: original,
+      } : beat);
+      await api('save_beats', { draft_id: pending.draftId, beats: updated, archive_missing: true });
+      await refresh(pending.draftId);
+      status('Structural beat updated from the adapted beat.', 'ok');
+      return;
+    }
     if (pending.type === 'lines_to_beats') {
       const bundle = await api('load', { draft_id: pending.draftId });
       const beats = activeBeats(bundle);
@@ -715,12 +1099,6 @@
       const matches = (wanted) => keys.length === wanted.length && wanted.every((key, index) => keys[index] === key);
       if (!matches(expected) && !matches(allKeys)) throw new Error('AI beat result omitted, duplicated, or reordered a beat key.');
       const currentByKey = new Map(beats.map((beat) => [beat.beat_key, beat]));
-      if (proposals.some((proposal) => {
-        const current = currentByKey.get(String(proposal.beat_key || ''));
-        if (!current || !Number(current.is_locked)) return false;
-        return String(proposal.original_beat || '').trim() !== String(current.original_beat || '').trim()
-          || String(proposal.adapted_beat || '').trim() !== String(current.adapted_beat || '').trim();
-      })) throw new Error('AI beat result attempted to change a locked beat.');
       const byKey = new Map(proposals.map((beat) => [String(beat.beat_key), beat]));
       const updated = beats.map((beat) => {
         const proposal = byKey.get(beat.beat_key);
@@ -868,6 +1246,86 @@
         status(`Scene version saved: ${Number(data.saved_count || 0)} exchanges synchronized.`, 'ok');
         return;
       }
+      case 'toggle-scene-editor': {
+        const currentScene = scene();
+        if (!currentScene) return;
+        state.ui.sceneEditorOpen = !state.ui.sceneEditorOpen;
+        state.ui.sceneEditorTab = 'basics';
+        state.sceneEditDraft = state.ui.sceneEditorOpen ? editableScene(currentScene) : null;
+        render(true);
+        return;
+      }
+      case 'scene-editor-tab': {
+        state.ui.sceneEditorTab = target.dataset.tab === 'pressure' ? 'pressure' : 'basics';
+        if (!state.sceneEditDraft) state.sceneEditDraft = editableScene(scene());
+        render(true);
+        return;
+      }
+      case 'add-scene-character': {
+        if (!state.sceneEditDraft) state.sceneEditDraft = editableScene(scene());
+        state.sceneEditDraft.characters = state.sceneEditDraft.characters || [];
+        state.sceneEditDraft.characters.push({ character_id: 0, role_label: '', scene_want: '', tactic: '', leverage_notes: '', risk_notes: '', current_state: '' });
+        render(true);
+        return;
+      }
+      case 'remove-scene-character': {
+        if (!state.sceneEditDraft?.characters) return;
+        const index = Number(target.dataset.charIndex || -1);
+        if (index >= 0) state.sceneEditDraft.characters.splice(index, 1);
+        render(true);
+        return;
+      }
+      case 'cancel-scene-editor': {
+        state.ui.sceneEditorOpen = false;
+        state.sceneEditDraft = null;
+        render(true);
+        return;
+      }
+      case 'save-scene-meta': {
+        if (!state.sceneId || !state.sceneEditDraft) return;
+        const characterRows = (state.sceneEditDraft.characters || []).filter((row) => Number(row.character_id || 0) > 0);
+        const saved = await api('save_scene_meta', { scene_id: state.sceneId, data: state.sceneEditDraft, characters: characterRows });
+        const updated = saved.scene || {};
+        const index = BOOT.scenes.findIndex((item) => Number(item.id) === Number(state.sceneId));
+        const normalized = {
+          ...updated,
+          id: Number(updated.id || state.sceneId),
+          act: updated.act_number,
+          act_number: updated.act_number,
+        };
+        if (index >= 0) BOOT.scenes[index] = { ...BOOT.scenes[index], ...normalized };
+        BOOT.sceneCharacters[String(state.sceneId)] = (saved.characters || []).map((row) => ({
+          character_id: Number(row.character_id || row.id || 0),
+          name: row.name || '',
+          role_label: row.role_label || '',
+          scene_want: row.scene_want || '',
+          tactic: row.tactic || '',
+          leverage_notes: row.leverage_notes || '',
+          risk_notes: row.risk_notes || '',
+          current_state: row.scene_current_state || row.current_state || '',
+        }));
+        state.sceneEditDraft = null;
+        state.ui.sceneEditorOpen = false;
+        render(true);
+        status('Scene fields saved.', 'ok');
+        return;
+      }
+      case 'toggle-scene-picker': state.ui.scenePickerOpen = !state.ui.scenePickerOpen; render(true); return;
+      case 'set-active': {
+        if (!state.sceneId) { status('Choose a scene first.', 'bad'); return; }
+        const form = new FormData();
+        form.append('csrf_token', BOOT.csrfToken);
+        form.append('action', 'set_active_scene');
+        form.append('scene_id', String(state.sceneId));
+        const response = await fetch('../admin-api.php', { method: 'POST', body: form, redirect: 'manual' });
+        if (!response.ok && response.type !== 'opaqueredirect') {
+          throw new Error(`Set active failed (HTTP ${response.status}).`);
+        }
+        status(`Active scene set: ${scene()?.title || 'selected scene'}.`, 'ok');
+        state.activeSceneId = state.sceneId;
+        render(true);
+        return;
+      }
       case 'toggle-view': state.ui.viewOpen = !state.ui.viewOpen; render(true); return;
       case 'close-view': state.ui.viewOpen = false; render(true); return;
       case 'toggle-all': {
@@ -876,22 +1334,16 @@
         render(true); return;
       }
       case 'add-exchange': {
-        let key = '';
-        if (BOOT.recipes.length) {
-          const listing = BOOT.recipes.map((recipe, index) => `${index + 1}. ${recipe.title}`).join('\n');
-          const answer = window.prompt(`Start from a recipe? Enter a number, or leave blank for a blank exchange.\n\n${listing}`, '');
-          if (answer === null) return;
-          const picked = BOOT.recipes[Number(answer) - 1];
-          if (answer.trim() && !picked) { status('Unknown recipe number.', 'bad'); return; }
-          key = picked ? picked.key : '';
-        }
+        const key = $('[data-a="add-exchange-recipe"]', root)?.value || '';
         await createDraft(key);
         return;
       }
       case 'toggle-card': ui.cardOpen = !ui.cardOpen; render(true); return;
       case 'toggle-setup': ui.setupOpen = !ui.setupOpen; render(true); return;
+      case 'toggle-fields': ui.fieldsOpen = !ui.fieldsOpen; render(true); return;
       case 'toggle-beats': ui.beatsOpen = !ui.beatsOpen; render(true); return;
       case 'toggle-dialog-toolbar': ui.toolbarOpen = !ui.toolbarOpen; render(true); return;
+      case 'toggle-ex-view': ui.viewOpen = !ui.viewOpen; render(true); return;
       case 'add-speaker': {
         const used = visibleSlots(bundle, ui);
         const nextSlot = ['A', 'B', 'C', 'D'].find((slot) => !used.includes(slot));
@@ -948,6 +1400,12 @@
         launchAi('exchange_draft.generalize', 'Generalize exchange as recipe', draftAiContext(fresh), { type: 'generalize', draftId });
         return;
       }
+      case 'draft-field-ai': {
+        const field = target.dataset.field || '';
+        if (!field) return;
+        launchAi('exchange_draft.field', 'Rewrite exchange field', exchangeFieldAiContext(bundle, field), { type: 'draft_field', draftId, field });
+        return;
+      }
       case 'generate-dialog': await generateDialogueFor([draftId], 'Generate exchange dialogue'); return;
       case 'add-line': await insertBeat(draftId, '', 1); return;
       case 'select-beat': ui.selectedBeatKey = ui.selectedBeatKey === beatKey ? '' : beatKey; render(true); return;
@@ -971,6 +1429,14 @@
         const synced = await syncBeatSpeakersFromDialogue(draftId);
         if (!synced) return;
         launchAi('exchange_draft.line_to_beats', 'Derive beats from selected dialogue line', lineToBeatsAiContext(synced, beatKey, lineText), { type: 'line_to_beats', draftId, beatKey });
+        return;
+      }
+      case 'beat-adapted-to-structural': {
+        const beat = activeBeats(bundle).find((item) => item.beat_key === beatKey);
+        if (!beat) return;
+        if (Number(beat.is_locked)) { status('Unlock the beat before deriving structural text from it.', 'bad'); return; }
+        if (!String(beat.adapted_beat || '').trim()) { status('Add an adapted beat before deriving the structural beat.', 'bad'); return; }
+        launchAi('exchange_draft.adapted_to_structural', 'Derive structural beat from adapted beat', adaptedToStructuralAiContext(bundle, beatKey), { type: 'adapted_to_structural', draftId, beatKey });
         return;
       }
       case 'beat-gen-line':
@@ -998,7 +1464,7 @@
       if (!actionTarget || !root.contains(actionTarget)) return;
       const action = actionTarget.dataset.a;
       if (!action) return;
-      if (['scene', 'speaker', 'beat-slot', 'beat-lock', 'line-lock', 'lock-all', 'line-slot', 'view-locks', 'view-headings', 'view-addline', 'view-hidedialog'].includes(action)) { event.stopPropagation(); return; }
+      if (['scene', 'speaker', 'beat-slot', 'beat-lock', 'line-lock', 'lock-all', 'line-slot', 'view-locks', 'view-headings', 'view-addline', 'view-hidedialog', 'ex-view-dialog', 'ex-view-structural', 'ex-view-adapted'].includes(action)) { event.stopPropagation(); return; }
       // Prevent container toggles from firing when an inner control was clicked.
       const stopHolder = event.target.closest('[data-a-stop], [data-in]');
       if (stopHolder && !stopHolder.contains(actionTarget) && actionTarget.contains(stopHolder)) return;
@@ -1014,16 +1480,18 @@
       const beatKey = beatKeyOf(target);
       (async () => {
         if (action === 'scene') {
-          state.sceneId = Number(target.value || 0);
-          state.exUi = new Map();
-          await refresh();
+          await chooseScene(Number(target.value || 0));
           return;
         }
+        if (action === 'scene-version') { target.value = 'current'; return; }
         if (action === 'view-locks') { state.ui.showLocks = target.checked; render(true); return; }
         if (action === 'view-headings') { state.ui.showHeadings = target.checked; render(true); return; }
         if (action === 'view-addline') { state.ui.showAddLine = target.checked; render(true); return; }
         if (action === 'view-hidedialog') { state.ui.hideDialog = target.checked; render(true); return; }
         if (!bundle) return;
+        if (action === 'ex-view-dialog') { exUi(draftId).showDialog = target.checked; render(true); return; }
+        if (action === 'ex-view-structural') { exUi(draftId).showStructural = target.checked; render(true); return; }
+        if (action === 'ex-view-adapted') { exUi(draftId).showAdapted = target.checked; render(true); return; }
         if (action === 'speaker') {
           const slot = target.dataset.slot;
           const name = target.value;
@@ -1069,6 +1537,27 @@
     root.addEventListener('input', (event) => {
       const target = event.target;
       const field = target.dataset.in;
+      const sceneField = target.dataset.sceneField;
+      const sceneCharacterField = target.dataset.sceneCharacterField;
+      if (sceneField) {
+        if (!state.sceneEditDraft) state.sceneEditDraft = editableScene(scene());
+        state.sceneEditDraft[sceneField] = target.value;
+        return;
+      }
+      if (sceneCharacterField) {
+        if (!state.sceneEditDraft) state.sceneEditDraft = editableScene(scene());
+        const index = Number(target.dataset.charIndex || -1);
+        const characters = state.sceneEditDraft.characters || [];
+        if (index >= 0 && characters[index]) {
+          characters[index][sceneCharacterField] = sceneCharacterField === 'character_id' ? Number(target.value || 0) : target.value;
+          if (sceneCharacterField === 'character_id') {
+            const selected = BOOT.characters.find((item) => Number(item.id) === Number(target.value || 0));
+            characters[index].name = selected?.name || '';
+            render(true);
+          }
+        }
+        return;
+      }
       if (!field) return;
       const draftId = draftIdOf(target);
       const bundle = draftId ? state.bundles.get(draftId) : null;
@@ -1077,6 +1566,11 @@
       if (field === 'title') { bundle.draft.title = target.value; scheduleMeta(draftId); return; }
       if (field === 'instructions') { bundle.draft.user_instructions = target.value; scheduleMeta(draftId); return; }
       if (field === 'object') { bundle.draft.object_context = target.value; scheduleMeta(draftId); return; }
+      if (field.startsWith('exchange-field-')) {
+        setExchangeField(bundle, field.replace(/^exchange-field-/, ''), target.value);
+        scheduleMeta(draftId);
+        return;
+      }
       const beat = activeBeats(bundle).find((item) => item.beat_key === beatKey);
       if (field === 'beat-original' && beat) { beat.original_beat = target.value; scheduleBeats(draftId); return; }
       if (field === 'beat-adapted' && beat) {
@@ -1139,5 +1633,19 @@
   }
 
   bind();
-  render(true);
+  const initialSceneId = (() => {
+    try {
+      const stored = Number(window.localStorage.getItem(SCENE_STORAGE_KEY) || 0);
+      if (stored && BOOT.scenes.some((item) => Number(item.id) === stored)) return stored;
+    } catch (_error) {}
+    return 0;
+  })();
+  if (initialSceneId) {
+    chooseScene(initialSceneId).catch((error) => {
+      status(error.message, 'bad');
+      render(true);
+    });
+  } else {
+    render(true);
+  }
 })();
