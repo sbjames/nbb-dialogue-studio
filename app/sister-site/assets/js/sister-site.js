@@ -1163,9 +1163,1184 @@
     containers.forEach(addBatchButton);
   }
 
+  function setupAiClusterAssistLegacy(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config?.endpoints?.cluster) return;
+    const scope = root && root.querySelectorAll ? root : document;
+    const triggers = [
+      ...(scope.matches && scope.matches('[data-ai-cluster-open]') ? [scope] : []),
+      ...Array.from(scope.querySelectorAll('[data-ai-cluster-open]')),
+    ];
+    if (!triggers.length) return;
+
+    const cssEscape = (value) => window.CSS?.escape ? window.CSS.escape(String(value)) : String(value).replace(/["\\]/g, '\\$&');
+    const hashText = (text) => {
+      let hash = 2166136261;
+      for (let i = 0; i < text.length; i += 1) {
+        hash ^= text.charCodeAt(i);
+        hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);
+      }
+      return String(hash >>> 0);
+    };
+    const state = window.NBB_AI_CLUSTER_STATE || {
+      modal: null,
+      trigger: null,
+      bootstrap: null,
+      fields: [],
+      locked: new Set(),
+      providerId: '',
+      modelRequestId: 0,
+      busy: false,
+    };
+    window.NBB_AI_CLUSTER_STATE = state;
+
+    async function api(payload) {
+      const response = await fetch(config.endpoints.cluster, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': config.csrfToken },
+        body: JSON.stringify({ csrf_token: config.csrfToken, ...payload }),
+      });
+      const json = await response.json();
+      if (!json.ok) throw new Error(json.error || 'AI Cluster Assist request failed.');
+      return json.data;
+    }
+
+    function modal() {
+      if (state.modal) return state.modal;
+      const element = document.createElement('div');
+      element.className = 'ai-assist-modal ai-cluster-modal';
+      element.setAttribute('role', 'dialog');
+      element.setAttribute('aria-modal', 'true');
+      element.setAttribute('aria-labelledby', 'ai-cluster-title');
+      element.hidden = true;
+      element.innerHTML = `
+        <section class="ai-assist-dialog ai-cluster-dialog">
+          <header class="ai-assist-header">
+            <div>
+              <p class="eyebrow">AI Cluster Assist</p>
+              <h2 id="ai-cluster-title" data-ai-cluster-title>Scene setup</h2>
+            </div>
+            <button type="button" class="btn ghost ai-assist-close" data-ai-cluster-close aria-label="Close AI Cluster Assist">Close</button>
+          </header>
+          <div class="ai-assist-status" data-ai-cluster-status></div>
+          <div class="ai-cluster-grid">
+            <section class="ai-assist-section">
+              <h3>Fields</h3>
+              <div class="ai-cluster-field-list" data-ai-cluster-fields></div>
+            </section>
+            <section class="ai-assist-section">
+              <h3>Run</h3>
+              <label class="field">Goal / request
+                <textarea rows="4" data-ai-cluster-goal placeholder="Coordinate these fields into one stronger scene setup."></textarea>
+              </label>
+              <label class="field">Provider
+                <select data-ai-cluster-provider></select>
+              </label>
+              <label class="field">Model
+                <select data-ai-cluster-model></select>
+              </label>
+              <div class="dialogue-actions">
+                <button type="button" class="btn primary" data-ai-cluster-generate>Generate proposals</button>
+                <button type="button" class="btn" data-ai-cluster-close>Cancel</button>
+              </div>
+            </section>
+            <section class="ai-assist-section wide">
+              <h3>Proposals</h3>
+              <div data-ai-cluster-message class="muted"></div>
+              <div class="ai-cluster-proposals" data-ai-cluster-proposals></div>
+            </section>
+          </div>
+        </section>`;
+      document.body.append(element);
+      element.querySelectorAll('[data-ai-cluster-close]').forEach((button) => button.addEventListener('click', close));
+      element.querySelector('[data-ai-cluster-generate]')?.addEventListener('click', generate);
+      element.querySelector('[data-ai-cluster-provider]')?.addEventListener('change', syncModels);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !element.hidden) close();
+      });
+      state.modal = element;
+      return element;
+    }
+
+    function query(selector) {
+      return modal().querySelector(selector);
+    }
+
+    function setStatus(text, kind) {
+      const status = query('[data-ai-cluster-status]');
+      if (!status) return;
+      status.textContent = text || '';
+      status.className = `ai-assist-status ${kind || ''}`;
+    }
+
+    function populateSelect(select, rows, labelFn, valueFn, defaultValue) {
+      if (!select) return;
+      select.innerHTML = '';
+      rows.forEach((row) => {
+        const option = document.createElement('option');
+        option.value = String(valueFn(row));
+        option.textContent = labelFn(row);
+        if (String(option.value) === String(defaultValue || '')) option.selected = true;
+        select.append(option);
+      });
+    }
+
+    function fieldRows(cluster) {
+      return Object.entries(cluster.fields || {}).map(([fieldKey, field]) => {
+        const target = document.querySelector(`[data-ai-cluster-field="${cssEscape(fieldKey)}"]`);
+        return target ? {
+          fieldKey,
+          label: field.label || fieldKey,
+          role: field.role || '',
+          target,
+          snapshot: target.value || '',
+          snapshotHash: hashText(target.value || ''),
+        } : null;
+      }).filter(Boolean);
+    }
+
+    function renderFields() {
+      const list = query('[data-ai-cluster-fields]');
+      if (!list) return;
+      list.innerHTML = '';
+      state.fields.forEach((field) => {
+        const row = document.createElement('label');
+        row.className = 'ai-cluster-field-row';
+        const checked = state.locked.has(field.fieldKey) ? '' : ' checked';
+        row.innerHTML = `<input type="checkbox" data-ai-cluster-include value="${field.fieldKey}"${checked}><span><strong>${field.label}</strong><small>${field.role}</small></span>`;
+        row.querySelector('input')?.addEventListener('change', (event) => {
+          if (event.target.checked) state.locked.delete(field.fieldKey);
+          else state.locked.add(field.fieldKey);
+        });
+        list.append(row);
+      });
+    }
+
+    async function open(trigger) {
+      state.trigger = trigger;
+      const clusterKey = trigger.dataset.aiClusterKey || 'scene.setup';
+      const entityId = trigger.dataset.aiClusterEntityId || '';
+      const dialog = modal();
+      dialog.hidden = false;
+      document.body.classList.add('has-open-modal');
+      query('[data-ai-cluster-title]').textContent = 'Scene setup';
+      query('[data-ai-cluster-proposals]').innerHTML = '';
+      query('[data-ai-cluster-message]').textContent = '';
+      setStatus('Loading cluster...', '');
+      try {
+        state.bootstrap = await api({ action: 'bootstrap', cluster_key: clusterKey, entity_id: entityId });
+        state.fields = fieldRows(state.bootstrap.cluster);
+        state.locked = new Set();
+        renderFields();
+        const providers = state.bootstrap.providers || [];
+        const defaultProvider = providers.find((provider) => provider.execution_mode === 'browser_local') || providers.find((provider) => Number(provider.is_default) === 1) || providers[0];
+        const providerSelect = query('[data-ai-cluster-provider]');
+        populateSelect(providerSelect, providers, (provider) => `${provider.name} (${provider.execution_mode})`, (provider) => provider.id, defaultProvider?.id);
+        providers.forEach((provider) => {
+          const option = providerSelect?.querySelector(`option[value="${provider.id}"]`);
+          if (!option) return;
+          option.dataset.executionMode = provider.execution_mode;
+          option.dataset.model = provider.model || '';
+          option.dataset.baseUrl = provider.base_url || '';
+        });
+        state.providerId = providerSelect?.value || '';
+        syncModels();
+        setStatus(`${state.fields.length} scene setup fields ready. Locked fields stay manual-editable.`, 'success');
+        query('[data-ai-cluster-goal]')?.focus();
+      } catch (err) {
+        setStatus(err.message, 'danger');
+      }
+    }
+
+    function close() {
+      modal().hidden = true;
+      document.body.classList.remove('has-open-modal');
+    }
+
+    function syncModels() {
+      const providerSelect = query('[data-ai-cluster-provider]');
+      const modelSelect = query('[data-ai-cluster-model]');
+      const selected = providerSelect?.selectedOptions[0];
+      state.providerId = providerSelect?.value || '';
+      const baseModel = String(selected?.dataset.model || '').trim();
+      const baseUrl = String(selected?.dataset.baseUrl || '').replace(/\/+$/, '');
+      populateSelect(modelSelect, baseModel ? [{ id: baseModel }] : [], (model) => model.id, (model) => model.id, baseModel);
+      if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?::\d+)?(?:\/|$)/i.test(baseUrl)) return;
+      const requestId = state.modelRequestId + 1;
+      state.modelRequestId = requestId;
+      fetch(`${baseUrl}/models`, { headers: { Accept: 'application/json' } })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+        .then((json) => {
+          if (state.modelRequestId !== requestId) return;
+          const ids = Array.from(new Set((Array.isArray(json.data) ? json.data : []).map((model) => String(model.id || '').trim()).filter(Boolean)));
+          if (baseModel && !ids.includes(baseModel)) ids.unshift(baseModel);
+          const preferred = ids.find((id) => id.includes('gemma-4-26b-a4b-qat')) || baseModel || ids[0];
+          populateSelect(modelSelect, ids.map((id) => ({ id })), (model) => model.id, (model) => model.id, preferred);
+        })
+        .catch(() => {
+          if (baseModel) populateSelect(modelSelect, [{ id: baseModel }], (model) => model.id, (model) => model.id, baseModel);
+        });
+    }
+
+    function payload(action) {
+      return {
+        action,
+        cluster_key: state.trigger?.dataset.aiClusterKey || 'scene.setup',
+        entity_id: state.trigger?.dataset.aiClusterEntityId || '',
+        fields: Object.fromEntries(state.fields.map((field) => [field.fieldKey, field.target.value || ''])),
+        locked_fields: Array.from(state.locked),
+        goal: query('[data-ai-cluster-goal]')?.value || '',
+        provider_profile_id: Number(query('[data-ai-cluster-provider]')?.value || 0),
+        model: query('[data-ai-cluster-model]')?.value || '',
+      };
+    }
+
+    async function generate() {
+      if (state.busy) return;
+      const selected = state.fields.filter((field) => !state.locked.has(field.fieldKey));
+      if (!selected.length) {
+        setStatus('Select at least one field for AI changes.', 'danger');
+        return;
+      }
+      state.busy = true;
+      query('[data-ai-cluster-generate]').disabled = true;
+      query('[data-ai-cluster-proposals]').innerHTML = '';
+      query('[data-ai-cluster-message]').textContent = '';
+      setStatus('Generating cluster proposals...', '');
+      try {
+        const provider = (state.bootstrap.providers || []).find((item) => Number(item.id) === Number(query('[data-ai-cluster-provider]')?.value || 0));
+        let result;
+        if (String(provider?.execution_mode) === 'browser_local') {
+          const start = await api(payload('start-local-run'));
+          let providerResponse;
+          try {
+            const response = await fetch(start.local_request.url, {
+              method: 'POST',
+              headers: start.local_request.headers,
+              body: JSON.stringify(start.local_request.body),
+            });
+            providerResponse = await response.json();
+          } catch (err) {
+            throw new Error(`LM Studio unavailable or CORS blocked: ${err.message}`);
+          }
+          result = await api({ action: 'complete-local-run', run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse });
+        } else {
+          result = await api(payload('generate'));
+        }
+        renderProposals(result);
+        setStatus('Proposals ready. Apply selected fields, then use the dialogue writer save control to persist.', 'success');
+      } catch (err) {
+        setStatus(err.message, 'danger');
+      } finally {
+        state.busy = false;
+        query('[data-ai-cluster-generate]').disabled = false;
+      }
+    }
+
+    function renderProposals(result) {
+      query('[data-ai-cluster-message]').textContent = result.assistant_message || '';
+      const wrap = query('[data-ai-cluster-proposals]');
+      wrap.innerHTML = '';
+      if (!(result.proposals || []).length) {
+        wrap.innerHTML = '<p class="muted">No field changes proposed.</p>';
+        return;
+      }
+      (result.proposals || []).forEach((proposal) => {
+        const field = state.fields.find((item) => item.fieldKey === proposal.field_key);
+        if (!field) return;
+        const card = document.createElement('section');
+        card.className = 'ai-cluster-proposal';
+        card.innerHTML = `
+          <header><strong>${field.label}</strong><span class="badge">Proposal</span></header>
+          <div class="ai-assist-comparison">
+            <div><strong>Current</strong><pre></pre></div>
+            <label class="field"><strong>Proposed</strong><textarea rows="5" data-ai-cluster-proposal-value></textarea></label>
+          </div>
+          <p class="muted"></p>
+          <div class="dialogue-actions">
+            <button type="button" class="btn primary" data-ai-cluster-apply>Apply to draft</button>
+            <button type="button" class="btn" data-ai-cluster-skip>Skip</button>
+          </div>`;
+        card.querySelector('pre').textContent = field.target.value || '';
+        card.querySelector('textarea').value = proposal.value || '';
+        card.querySelector('p').textContent = proposal.rationale || '';
+        card.querySelector('[data-ai-cluster-apply]')?.addEventListener('click', () => applyProposal(field, card));
+        card.querySelector('[data-ai-cluster-skip]')?.addEventListener('click', () => card.remove());
+        wrap.append(card);
+      });
+    }
+
+    function applyProposal(field, card) {
+      if (field.snapshotHash !== hashText(field.target.value || '') && !window.confirm(`${field.label} changed since proposals were generated. Apply anyway?`)) {
+        return;
+      }
+      const value = card.querySelector('[data-ai-cluster-proposal-value]')?.value || '';
+      field.target.value = value;
+      field.target.dispatchEvent(new Event('input', { bubbles: true }));
+      field.target.dispatchEvent(new Event('change', { bubbles: true }));
+      field.target.closest('.dw-scene-field, label')?.classList.add('is-ai-cluster-changed');
+      field.snapshot = value;
+      field.snapshotHash = hashText(value);
+      card.classList.add('is-applied');
+      setStatus(`${field.label} applied to draft. Save the scene fields to persist.`, 'success');
+      showToast('Applied to draft.');
+    }
+
+    triggers.forEach((trigger) => {
+      if (trigger.dataset.aiClusterEnhanced === '1') return;
+      trigger.dataset.aiClusterEnhanced = '1';
+      trigger.addEventListener('click', () => open(trigger));
+    });
+  }
+
+  function createAiClusterAssistController(config) {
+    const runtime = {
+      sessions: new Map(),
+      modal: null,
+      active: null,
+      trigger: null,
+      scope: null,
+      moved: [],
+      busy: false,
+      modelRequestId: 0,
+      quick: null,
+      contextOpen: false,
+    };
+
+    const qs = (selector, root = runtime.modal) => root?.querySelector(selector) || null;
+    const qsa = (selector, root = runtime.modal) => Array.from(root?.querySelectorAll(selector) || []);
+
+    async function api(payload) {
+      const response = await fetch(config.endpoints.cluster, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': config.csrfToken },
+        body: JSON.stringify({ csrf_token: config.csrfToken, ...payload }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.ok) throw new Error(json.error || `AI Cluster Assist failed (HTTP ${response.status}).`);
+      return json.data;
+    }
+
+    function ensureModal(host) {
+      if (runtime.modal) {
+        if (!runtime.modal.isConnected) host.append(runtime.modal);
+        return runtime.modal;
+      }
+      const modal = document.createElement('div');
+      modal.className = 'ai-cluster-assist';
+      modal.hidden = true;
+      modal.innerHTML = `
+        <div class="ai-cluster-backdrop" data-ai-cluster-close></div>
+        <section class="ai-cluster-workspace" role="dialog" aria-modal="true" aria-labelledby="ai-cluster-heading" aria-busy="false">
+          <header class="ai-cluster-header">
+            <div class="ai-cluster-heading-group">
+              <p class="ai-cluster-eyebrow">AI Cluster Assist</p>
+              <div class="ai-cluster-title-row">
+                <label class="sr-only" for="ai-cluster-selector">Cluster</label>
+                <select id="ai-cluster-selector" data-ai-cluster-selector aria-label="Cluster"></select>
+                <span class="ai-cluster-sync"><span aria-hidden="true"></span> Synced</span>
+              </div>
+              <p class="ai-cluster-goal" data-ai-cluster-main-goal></p>
+            </div>
+            <div class="ai-cluster-header-actions">
+              <button type="button" class="ai-cluster-pill" data-ai-cluster-context>Context</button>
+              <label class="sr-only" for="ai-cluster-prompt">Prompt</label>
+              <select id="ai-cluster-prompt" class="ai-cluster-pill" data-ai-cluster-prompt aria-label="Prompt variant"></select>
+              <button type="button" class="ai-cluster-icon-button" data-ai-cluster-close aria-label="Close AI Cluster Assist" title="Close">x</button>
+            </div>
+          </header>
+          <div class="ai-cluster-status" data-ai-cluster-status role="status"></div>
+          <div class="ai-cluster-layout">
+            <section class="ai-cluster-fields-pane" aria-labelledby="ai-cluster-fields-heading">
+              <div class="ai-cluster-section-head">
+                <h2 id="ai-cluster-fields-heading">Fields</h2>
+                <div class="ai-cluster-section-actions">
+                  <span class="ai-cluster-count" data-ai-cluster-field-count></span>
+                  <button type="button" class="ai-cluster-subtle-button" data-ai-cluster-generate>Generate cluster</button>
+                </div>
+              </div>
+              <div class="ai-cluster-field-cards" data-ai-cluster-field-cards></div>
+            </section>
+            <aside class="ai-cluster-assistant-pane">
+              <section class="ai-cluster-chat-panel" aria-labelledby="ai-cluster-chat-heading">
+                <header class="ai-cluster-panel-head">
+                  <h2 id="ai-cluster-chat-heading">AI Chat</h2>
+                  <div class="ai-cluster-chat-controls">
+                    <label class="sr-only" for="ai-cluster-provider">Provider</label>
+                    <select id="ai-cluster-provider" data-ai-cluster-provider aria-label="AI provider"></select>
+                    <label class="sr-only" for="ai-cluster-model">Model</label>
+                    <select id="ai-cluster-model" data-ai-cluster-model aria-label="AI model"></select>
+                    <label class="sr-only" for="ai-cluster-temperature">Temperature</label>
+                    <input id="ai-cluster-temperature" data-ai-cluster-temperature type="number" min="0" max="2" step="0.1" value="0.7" title="Temperature" aria-label="Temperature">
+                    <button type="button" class="ai-cluster-subtle-button" data-ai-cluster-clear-chat>Clear chat</button>
+                  </div>
+                </header>
+                <div class="ai-cluster-chat" data-ai-cluster-chat aria-live="polite"></div>
+                <div class="ai-cluster-composer">
+                  <label class="sr-only" for="ai-cluster-message">Ask AI Cluster Assist</label>
+                  <textarea id="ai-cluster-message" rows="2" data-ai-cluster-message placeholder="Ask the AI to adjust this cluster..."></textarea>
+                  <button type="button" class="ai-cluster-send" data-ai-cluster-send>Send</button>
+                </div>
+                <button type="button" class="ai-cluster-apply-bar" data-ai-cluster-apply>Apply to draft fields</button>
+              </section>
+              <section class="ai-cluster-proposal-panel" aria-labelledby="ai-cluster-proposals-heading">
+                <header class="ai-cluster-panel-head">
+                  <h2 id="ai-cluster-proposals-heading">Proposed Changes</h2>
+                  <span class="ai-cluster-count" data-ai-cluster-proposal-count>0 changes</span>
+                </header>
+                <div class="ai-cluster-proposals" data-ai-cluster-proposals></div>
+                <footer class="ai-cluster-proposal-actions">
+                  <button type="button" class="ai-cluster-reject" data-ai-cluster-reject>Reject all</button>
+                  <button type="button" class="ai-cluster-change" data-ai-cluster-apply>Change Fields (0)</button>
+                </footer>
+              </section>
+            </aside>
+          </div>
+          <div class="ai-cluster-mobile-bar">
+            <span data-ai-cluster-mobile-count>No proposed changes</span>
+            <button type="button" class="ai-cluster-change" data-ai-cluster-apply>Change Fields</button>
+          </div>
+          <section class="ai-cluster-side-sheet" data-ai-cluster-context-sheet hidden aria-labelledby="ai-cluster-context-heading">
+            <header class="ai-cluster-panel-head">
+              <div><p class="ai-cluster-eyebrow">Included Sources</p><h2 id="ai-cluster-context-heading">Context</h2></div>
+              <button type="button" class="ai-cluster-icon-button" data-ai-cluster-context-close aria-label="Close context">x</button>
+            </header>
+            <p class="ai-cluster-context-note">Current unsaved field values take priority over saved values. Hidden prompts and credentials are never shown here.</p>
+            <div class="ai-cluster-context-list" data-ai-cluster-context-list></div>
+          </section>
+          <div class="ai-cluster-quick-layer" data-ai-cluster-quick-layer hidden>
+            <div class="ai-cluster-quick-backdrop" data-ai-cluster-quick-close></div>
+            <section class="ai-cluster-quick-dialog" role="dialog" aria-modal="true" aria-labelledby="ai-cluster-quick-heading">
+              <header class="ai-cluster-panel-head">
+                <div><p class="ai-cluster-eyebrow">AI Quick Edit</p><h2 id="ai-cluster-quick-heading" data-ai-cluster-quick-title></h2></div>
+                <button type="button" class="ai-cluster-icon-button" data-ai-cluster-quick-close aria-label="Close quick editor">x</button>
+              </header>
+              <label class="ai-cluster-quick-field">Current value<pre data-ai-cluster-quick-current></pre></label>
+              <label class="ai-cluster-quick-field">Instruction<textarea rows="3" data-ai-cluster-quick-instruction placeholder="Tell the AI what to change about this field..."></textarea></label>
+              <div class="ai-cluster-quick-context" data-ai-cluster-quick-context></div>
+              <button type="button" class="ai-cluster-quick-generate" data-ai-cluster-quick-generate>Generate replacement</button>
+              <div class="ai-cluster-quick-result" data-ai-cluster-quick-result hidden>
+                <strong>Proposed replacement</strong>
+                <textarea rows="5" data-ai-cluster-quick-value></textarea>
+                <p data-ai-cluster-quick-reason></p>
+              </div>
+              <footer class="ai-cluster-proposal-actions">
+                <button type="button" class="ai-cluster-reject" data-ai-cluster-quick-close>Cancel</button>
+                <button type="button" class="ai-cluster-change" data-ai-cluster-quick-apply disabled>Apply</button>
+              </footer>
+            </section>
+          </div>
+          <div class="sr-only" data-ai-cluster-live aria-live="polite"></div>
+        </section>`;
+      host.append(modal);
+      runtime.modal = modal;
+
+      qsa('[data-ai-cluster-close]', modal).forEach((button) => button.addEventListener('click', close));
+      qsa('[data-ai-cluster-apply]', modal).forEach((button) => button.addEventListener('click', applySelected));
+      qs('[data-ai-cluster-reject]', modal)?.addEventListener('click', rejectAll);
+      qs('[data-ai-cluster-send]', modal)?.addEventListener('click', sendChat);
+      qs('[data-ai-cluster-generate]', modal)?.addEventListener('click', generateCluster);
+      qs('[data-ai-cluster-clear-chat]', modal)?.addEventListener('click', clearChat);
+      qs('[data-ai-cluster-provider]', modal)?.addEventListener('change', syncModels);
+      qs('[data-ai-cluster-prompt]', modal)?.addEventListener('change', saveControls);
+      qs('[data-ai-cluster-temperature]', modal)?.addEventListener('change', saveControls);
+      qs('[data-ai-cluster-model]', modal)?.addEventListener('change', saveControls);
+      qs('[data-ai-cluster-context]', modal)?.addEventListener('click', openContext);
+      qs('[data-ai-cluster-context-close]', modal)?.addEventListener('click', closeContext);
+      qsa('[data-ai-cluster-quick-close]', modal).forEach((button) => button.addEventListener('click', closeQuick));
+      qs('[data-ai-cluster-quick-generate]', modal)?.addEventListener('click', generateQuick);
+      qs('[data-ai-cluster-quick-apply]', modal)?.addEventListener('click', applyQuick);
+      qs('[data-ai-cluster-message]', modal)?.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          sendChat();
+        }
+      });
+      modal.addEventListener('keydown', handleKeys);
+      return modal;
+    }
+
+    function sessionKey(trigger) {
+      return `${trigger.dataset.aiClusterKey || ''}:${trigger.dataset.aiClusterEntityId || ''}`;
+    }
+
+    function getSession(trigger) {
+      const key = sessionKey(trigger);
+      if (!runtime.sessions.has(key)) {
+        runtime.sessions.set(key, {
+          key,
+          bootstrap: null,
+          fields: [],
+          locked: new Set(),
+          changed: new Map(),
+          proposals: new Map(),
+          chat: [],
+          providerId: '',
+          model: '',
+          promptId: '',
+          temperature: 0.7,
+        });
+      }
+      return runtime.sessions.get(key);
+    }
+
+    function enhance(root) {
+      const scope = root && root.querySelectorAll ? root : document;
+      const triggers = [
+        ...(scope.matches?.('[data-ai-cluster-open]') ? [scope] : []),
+        ...qsa('[data-ai-cluster-open]', scope),
+      ];
+      triggers.forEach((trigger) => {
+        if (trigger.dataset.aiClusterV2Enhanced === '1') return;
+        trigger.dataset.aiClusterV2Enhanced = '1';
+        trigger.addEventListener('click', () => open(trigger));
+      });
+    }
+
+    async function open(trigger) {
+      if (runtime.active) close();
+      const scope = trigger.closest('[data-ai-cluster-scope]');
+      if (!scope) {
+        showToast('Cluster field scope is missing.');
+        return;
+      }
+      const host = trigger.closest('[data-dw-root]') || document.body;
+      ensureModal(host);
+      runtime.trigger = trigger;
+      runtime.scope = scope;
+      runtime.active = getSession(trigger);
+      runtime.modal.hidden = false;
+      document.body.classList.add('has-open-modal');
+      setStatus('Loading cluster context...', 'loading');
+      setBusy(true);
+      try {
+        const session = runtime.active;
+        if (!session.bootstrap) {
+          session.bootstrap = await api({
+            action: 'bootstrap',
+            cluster_key: trigger.dataset.aiClusterKey,
+            entity_id: trigger.dataset.aiClusterEntityId,
+            parent_scene_id: trigger.dataset.aiClusterParentSceneId || '',
+          });
+        }
+        resolveFields(session);
+        renderHeader(session);
+        renderProviderControls(session);
+        moveFields(session);
+        renderChat(session);
+        renderProposals(session);
+        renderContext(session);
+        setStatus('Ready. Current draft fields are synced.', 'ready');
+        qs('[data-ai-cluster-message]')?.focus();
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function resolveFields(session) {
+      const cluster = session.bootstrap.cluster;
+      const fields = [];
+      Object.entries(cluster.fields || {}).forEach(([key, definition]) => {
+        const control = runtime.scope.querySelector(`[data-ai-cluster-field="${cssEscape(key)}"]`);
+        if (!control) throw new Error(`${definition.label || key} is not available in this editor.`);
+        if (!['INPUT', 'TEXTAREA', 'SELECT'].includes(control.tagName)) throw new Error(`${definition.label || key} uses an unsupported control.`);
+        fields.push({ key, definition, control, card: null, placeholder: null, onInput: null });
+      });
+      session.fields = fields;
+    }
+
+    function renderHeader(session) {
+      const cluster = session.bootstrap.cluster;
+      populateSelect(qs('[data-ai-cluster-selector]'), session.bootstrap.clusters || [cluster], (item) => item.label, (item) => item.cluster_key, cluster.cluster_key);
+      qs('[data-ai-cluster-main-goal]').textContent = `Main goal: ${cluster.main_goal}`;
+      qs('[data-ai-cluster-field-count]').textContent = `${session.fields.length} fields`;
+      const prompts = session.bootstrap.prompts || [];
+      const defaultPrompt = prompts.find((item) => item.is_default) || prompts[0];
+      session.promptId = session.promptId || String(defaultPrompt?.id || '');
+      populateSelect(qs('[data-ai-cluster-prompt]'), prompts, (item) => item.is_default ? 'Prompt: Default' : `${item.name}${item.version ? ` v${item.version}` : ''}`, (item) => item.id, session.promptId);
+    }
+
+    function renderProviderControls(session) {
+      const providers = session.bootstrap.providers || [];
+      const preferred = providers.find((item) => item.execution_mode === 'browser_local') || providers.find((item) => Number(item.is_default) === 1) || providers[0];
+      session.providerId = session.providerId || String(preferred?.id || '');
+      const select = qs('[data-ai-cluster-provider]');
+      populateSelect(select, providers, (item) => item.name, (item) => item.id, session.providerId);
+      providers.forEach((provider) => {
+        const option = select?.querySelector(`option[value="${cssEscape(provider.id)}"]`);
+        if (!option) return;
+        option.dataset.executionMode = provider.execution_mode || '';
+        option.dataset.model = provider.model || '';
+        option.dataset.baseUrl = provider.base_url || '';
+        option.dataset.temperature = String(provider.default_temperature ?? 0.7);
+      });
+      qs('[data-ai-cluster-temperature]').value = String(session.temperature ?? preferred?.default_temperature ?? 0.7);
+      syncModels();
+    }
+
+    function populateSelect(select, rows, labelFn, valueFn, selectedValue) {
+      if (!select) return;
+      select.replaceChildren();
+      rows.forEach((row) => {
+        const option = document.createElement('option');
+        option.value = String(valueFn(row));
+        option.textContent = labelFn(row);
+        option.selected = option.value === String(selectedValue || '');
+        select.append(option);
+      });
+    }
+
+    function syncModels() {
+      if (!runtime.active) return;
+      const providerSelect = qs('[data-ai-cluster-provider]');
+      const modelSelect = qs('[data-ai-cluster-model]');
+      const option = providerSelect?.selectedOptions[0];
+      runtime.active.providerId = providerSelect?.value || '';
+      const baseModel = String(option?.dataset.model || '').trim();
+      const baseUrl = String(option?.dataset.baseUrl || '').replace(/\/+$/, '');
+      populateSelect(modelSelect, baseModel ? [{ id: baseModel }] : [], (item) => item.id, (item) => item.id, runtime.active.model || baseModel);
+      if (!/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\]|::1)(?::\d+)?(?:\/|$)/i.test(baseUrl)) return;
+      const requestId = runtime.modelRequestId + 1;
+      runtime.modelRequestId = requestId;
+      fetch(`${baseUrl}/models`, { headers: { Accept: 'application/json' } })
+        .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
+        .then((json) => {
+          if (runtime.modelRequestId !== requestId || !runtime.active) return;
+          const ids = Array.from(new Set((Array.isArray(json.data) ? json.data : []).map((item) => String(item.id || '').trim()).filter(Boolean)));
+          if (baseModel && !ids.includes(baseModel)) ids.unshift(baseModel);
+          const preferred = ids.find((id) => id.includes('gemma-4-26b-a4b-qat')) || runtime.active.model || baseModel || ids[0];
+          populateSelect(modelSelect, ids.map((id) => ({ id })), (item) => item.id, (item) => item.id, preferred);
+          runtime.active.model = preferred || '';
+        })
+        .catch(() => {
+          if (baseModel) populateSelect(modelSelect, [{ id: baseModel }], (item) => item.id, (item) => item.id, baseModel);
+        });
+    }
+
+    function saveControls() {
+      if (!runtime.active) return;
+      runtime.active.providerId = qs('[data-ai-cluster-provider]')?.value || '';
+      runtime.active.model = qs('[data-ai-cluster-model]')?.value || '';
+      runtime.active.promptId = qs('[data-ai-cluster-prompt]')?.value || '';
+      runtime.active.temperature = clampTemperature(qs('[data-ai-cluster-temperature]')?.value);
+      qs('[data-ai-cluster-temperature]').value = String(runtime.active.temperature);
+    }
+
+    function moveFields(session) {
+      restoreFields();
+      const container = qs('[data-ai-cluster-field-cards]');
+      container.replaceChildren();
+      session.fields.forEach((field) => {
+        const card = document.createElement('article');
+        card.className = 'ai-cluster-field-card';
+        card.dataset.fieldKey = field.key;
+        const header = document.createElement('header');
+        const heading = document.createElement('div');
+        const label = document.createElement('strong');
+        label.textContent = field.definition.label;
+        const help = document.createElement('small');
+        help.textContent = field.definition.help || field.definition.role || '';
+        heading.append(label, help);
+        const state = document.createElement('span');
+        state.className = 'ai-cluster-field-state';
+        state.dataset.fieldState = '';
+        header.append(heading, state);
+        const controlWrap = document.createElement('div');
+        controlWrap.className = 'ai-cluster-live-control';
+        const placeholder = document.createComment(`ai-cluster-${field.key}`);
+        field.control.parentNode.insertBefore(placeholder, field.control);
+        field.control.classList.add('ai-cluster-bound-control');
+        controlWrap.append(field.control);
+        const actions = document.createElement('div');
+        actions.className = 'ai-cluster-field-actions';
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'ai-cluster-edit';
+        edit.textContent = '+ AI edit';
+        edit.addEventListener('click', () => openQuick(field));
+        const lock = document.createElement('button');
+        lock.type = 'button';
+        lock.className = 'ai-cluster-lock';
+        lock.dataset.fieldLock = '';
+        lock.addEventListener('click', () => toggleLock(field.key));
+        const revert = document.createElement('button');
+        revert.type = 'button';
+        revert.className = 'ai-cluster-revert';
+        revert.dataset.fieldRevert = '';
+        revert.textContent = 'Revert AI change';
+        revert.addEventListener('click', () => revertField(field.key));
+        actions.append(edit, lock, revert);
+        card.append(header, controlWrap, actions);
+        container.append(card);
+        field.card = card;
+        field.placeholder = placeholder;
+        field.onInput = () => {
+          renderProposals(session);
+        };
+        field.control.addEventListener('input', field.onInput);
+        runtime.moved.push(field);
+        updateFieldCard(session, field);
+      });
+    }
+
+    function restoreFields() {
+      runtime.moved.forEach((field) => {
+        field.control.removeEventListener('input', field.onInput);
+        field.control.classList.remove('ai-cluster-bound-control');
+        if (field.placeholder?.parentNode) {
+          field.placeholder.parentNode.insertBefore(field.control, field.placeholder);
+          field.placeholder.remove();
+        }
+      });
+      runtime.moved = [];
+    }
+
+    function updateFieldCard(session, field) {
+      if (!field.card) return;
+      const locked = session.locked.has(field.key);
+      const changed = (session.changed.get(field.key) || []).length > 0;
+      const proposal = session.proposals.get(field.key);
+      const stale = proposal ? field.control.value !== proposal.base_value : false;
+      field.card.classList.toggle('is-locked', locked);
+      field.card.classList.toggle('is-changed', changed);
+      field.card.classList.toggle('has-proposal', Boolean(proposal));
+      field.card.classList.toggle('is-stale', stale);
+      const state = qs('[data-field-state]', field.card);
+      state.textContent = stale ? 'Proposal stale' : proposal ? 'Change proposed' : changed ? 'AI changed' : '';
+      const lock = qs('[data-field-lock]', field.card);
+      lock.textContent = locked ? 'Locked' : 'Lock';
+      lock.setAttribute('aria-pressed', locked ? 'true' : 'false');
+      lock.title = locked ? 'Allow AI changes; manual editing remains available' : 'Prevent AI changes; manual editing remains available';
+      const revert = qs('[data-field-revert]', field.card);
+      revert.hidden = !changed;
+      qs('.ai-cluster-edit', field.card).disabled = locked;
+    }
+
+    function toggleLock(key) {
+      const session = runtime.active;
+      if (!session) return;
+      if (session.locked.has(key)) session.locked.delete(key);
+      else session.locked.add(key);
+      const field = session.fields.find((item) => item.key === key);
+      if (field) updateFieldCard(session, field);
+      renderProposals(session);
+    }
+
+    function renderChat(session) {
+      const container = qs('[data-ai-cluster-chat]');
+      container.replaceChildren();
+      if (!session.chat.length) {
+        const empty = document.createElement('p');
+        empty.className = 'ai-cluster-chat-empty';
+        empty.textContent = 'Ask for a coordinated adjustment, or generate a complete cluster review.';
+        container.append(empty);
+        return;
+      }
+      session.chat.forEach((message) => {
+        const wrap = document.createElement('div');
+        wrap.className = `ai-cluster-chat-message is-${message.role}`;
+        const body = document.createElement('p');
+        body.textContent = message.content;
+        const time = document.createElement('time');
+        time.textContent = message.time || 'Now';
+        wrap.append(body, time);
+        container.append(wrap);
+      });
+      container.scrollTop = container.scrollHeight;
+    }
+
+    async function sendChat() {
+      if (runtime.busy || !runtime.active) return;
+      const input = qs('[data-ai-cluster-message]');
+      const message = input.value.trim();
+      if (!message) {
+        setStatus('Enter a request for the cluster.', 'error');
+        input.focus();
+        return;
+      }
+      try {
+        const result = await request('cluster_chat', message, null);
+        runtime.active.chat.push({ role: 'user', content: message, time: now() });
+        runtime.active.chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
+        input.value = '';
+        mergeProposals(runtime.active, result.proposals || []);
+        renderChat(runtime.active);
+        renderProposals(runtime.active);
+        setStatus(result.proposals?.length ? 'Proposals ready for review.' : 'Response received. No field changes proposed.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    async function generateCluster() {
+      if (runtime.busy || !runtime.active) return;
+      const input = qs('[data-ai-cluster-message]');
+      const message = input.value.trim() || 'Review the whole cluster and propose only the coordinated changes that materially improve it.';
+      try {
+        const result = await request('generate_cluster', message, null);
+        runtime.active.chat.push({ role: 'user', content: message, time: now() });
+        runtime.active.chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
+        if (input.value.trim()) input.value = '';
+        mergeProposals(runtime.active, result.proposals || []);
+        renderChat(runtime.active);
+        renderProposals(runtime.active);
+        setStatus(result.proposals?.length ? 'Cluster review complete. Select the changes to apply.' : 'Cluster review complete. No changes proposed.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    async function request(mode, message, targetFieldKey) {
+      const session = runtime.active;
+      if (!session) throw new Error('No cluster is open.');
+      saveControls();
+      setBusy(true);
+      setStatus(mode === 'quick_edit' ? 'Generating a field replacement...' : 'AI is reviewing the connected fields...', 'loading');
+      const payload = {
+        schema_version: 1,
+        mode,
+        cluster_key: runtime.trigger.dataset.aiClusterKey,
+        entity_type: runtime.trigger.dataset.aiClusterEntityType,
+        entity_id: runtime.trigger.dataset.aiClusterEntityId,
+        parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '',
+        message,
+        history: session.chat.slice(-8).map(({ role, content }) => ({ role, content })),
+        fields: Object.fromEntries(session.fields.map((field) => [field.key, field.control.value || ''])),
+        locked_fields: Array.from(session.locked),
+        target_field_key: targetFieldKey,
+        prompt_id: Number(session.promptId || 0),
+        provider_profile_id: Number(session.providerId || 0),
+        model: session.model || qs('[data-ai-cluster-model]')?.value || '',
+        temperature: session.temperature,
+        client_request_id: window.crypto?.randomUUID?.() || `cluster-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      };
+      try {
+        const provider = (session.bootstrap.providers || []).find((item) => Number(item.id) === Number(session.providerId));
+        if (provider?.execution_mode === 'browser_local') {
+          const start = await api({ action: 'start-local-run', ...payload });
+          const response = await fetch(start.local_request.url, {
+            method: 'POST',
+            headers: start.local_request.headers,
+            body: JSON.stringify(start.local_request.body),
+          });
+          const providerResponse = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const providerError = typeof providerResponse.error === 'string'
+              ? providerResponse.error
+              : providerResponse.error?.message || providerResponse.message || '';
+            throw new Error(providerError || `Local model request failed (HTTP ${response.status}).`);
+          }
+          return await api({ action: 'complete-local-run', run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse });
+        }
+        return await api({ action: 'generate', ...payload });
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function mergeProposals(session, proposals) {
+      proposals.forEach((proposal) => {
+        session.proposals.set(proposal.field_key, { ...proposal, accepted: true, stale: false });
+      });
+      updateProposalStates(session);
+    }
+
+    function updateProposalStates(session) {
+      session.proposals.forEach((proposal, key) => {
+        const field = session.fields.find((item) => item.key === key);
+        proposal.stale = !field || field.control.value !== proposal.base_value || session.locked.has(key);
+        if (proposal.stale) proposal.accepted = false;
+      });
+    }
+
+    function renderProposals(session) {
+      updateProposalStates(session);
+      const container = qs('[data-ai-cluster-proposals]');
+      container.replaceChildren();
+      if (!session.proposals.size) {
+        const empty = document.createElement('p');
+        empty.className = 'ai-cluster-proposal-empty';
+        empty.textContent = 'No pending changes.';
+        container.append(empty);
+      }
+      session.proposals.forEach((proposal, key) => {
+        const field = session.fields.find((item) => item.key === key);
+        if (!field) return;
+        const card = document.createElement('article');
+        card.className = `ai-cluster-proposal${proposal.stale ? ' is-stale' : ''}`;
+        const label = document.createElement('label');
+        label.className = 'ai-cluster-proposal-label';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(proposal.accepted) && !proposal.stale;
+        checkbox.disabled = proposal.stale;
+        checkbox.setAttribute('aria-label', `Include ${field.definition.label} change`);
+        checkbox.addEventListener('change', () => {
+          proposal.accepted = checkbox.checked;
+          renderProposalActions(session);
+        });
+        const title = document.createElement('strong');
+        title.textContent = field.definition.label;
+        label.append(checkbox, title);
+        const oldValue = document.createElement('div');
+        oldValue.className = 'ai-cluster-old-value';
+        oldValue.textContent = proposal.base_value || '(empty)';
+        const newValue = document.createElement('div');
+        newValue.className = 'ai-cluster-new-value';
+        newValue.textContent = proposal.proposed_value || proposal.value || '';
+        const reason = document.createElement('p');
+        reason.className = 'ai-cluster-proposal-reason';
+        reason.textContent = proposal.stale ? 'This field changed or was locked after generation. Generate again to avoid overwriting the edit.' : (proposal.reason || proposal.rationale || 'Coordinated field improvement.');
+        card.append(label, oldValue, newValue, reason);
+        container.append(card);
+      });
+      session.fields.forEach((field) => updateFieldCard(session, field));
+      renderProposalActions(session);
+    }
+
+    function renderProposalActions(session) {
+      const count = Array.from(session.proposals.values()).filter((proposal) => proposal.accepted && !proposal.stale).length;
+      const total = session.proposals.size;
+      qs('[data-ai-cluster-proposal-count]').textContent = `${total} change${total === 1 ? '' : 's'}`;
+      qsa('[data-ai-cluster-apply]').forEach((button) => {
+        button.disabled = count === 0;
+        button.textContent = button.classList.contains('ai-cluster-apply-bar') ? 'Apply to draft fields' : `Change Fields (${count})`;
+      });
+      qs('[data-ai-cluster-mobile-count]').textContent = total ? `${count} of ${total} changes selected` : 'No proposed changes';
+      qs('[data-ai-cluster-reject]').disabled = total === 0;
+    }
+
+    function applySelected() {
+      const session = runtime.active;
+      if (!session) return;
+      updateProposalStates(session);
+      let applied = 0;
+      let skipped = 0;
+      Array.from(session.proposals.entries()).forEach(([key, proposal]) => {
+        if (!proposal.accepted) return;
+        if (applyOne(session, key, proposal)) {
+          session.proposals.delete(key);
+          applied += 1;
+        } else {
+          skipped += 1;
+        }
+      });
+      renderProposals(session);
+      const message = applied ? `${applied} field${applied === 1 ? '' : 's'} applied to the draft.${skipped ? ` ${skipped} stale or locked change${skipped === 1 ? '' : 's'} skipped.` : ''}` : 'No current selected proposals could be applied.';
+      setStatus(message, applied ? 'ready' : 'error');
+      announce(message);
+      if (applied) showToast('Applied to draft.');
+    }
+
+    function applyOne(session, key, proposal, editedValue = null) {
+      const field = session.fields.find((item) => item.key === key);
+      if (!field || session.locked.has(key) || field.control.disabled || field.control.readOnly || field.control.value !== proposal.base_value) return false;
+      const previous = field.control.value;
+      const stack = session.changed.get(key) || [];
+      stack.push(previous);
+      session.changed.set(key, stack);
+      field.control.value = editedValue === null ? (proposal.proposed_value || proposal.value || '') : editedValue;
+      field.control.dispatchEvent(new Event('input', { bubbles: true }));
+      field.control.dispatchEvent(new Event('change', { bubbles: true }));
+      updateFieldCard(session, field);
+      return true;
+    }
+
+    function revertField(key) {
+      const session = runtime.active;
+      const field = session?.fields.find((item) => item.key === key);
+      const stack = session?.changed.get(key) || [];
+      if (!field || !stack.length) return;
+      field.control.value = stack.pop();
+      field.control.dispatchEvent(new Event('input', { bubbles: true }));
+      field.control.dispatchEvent(new Event('change', { bubbles: true }));
+      if (!stack.length) session.changed.delete(key);
+      updateFieldCard(session, field);
+      announce(`${field.definition.label} reverted to its value before the latest AI apply.`);
+    }
+
+    function rejectAll() {
+      if (!runtime.active) return;
+      runtime.active.proposals.clear();
+      renderProposals(runtime.active);
+      setStatus('Pending proposals rejected. Draft fields and chat were not changed.', 'ready');
+    }
+
+    function clearChat() {
+      if (!runtime.active) return;
+      runtime.active.chat = [];
+      renderChat(runtime.active);
+      setStatus('Chat cleared. Pending proposals and draft fields were preserved.', 'ready');
+    }
+
+    function openContext() {
+      runtime.contextOpen = true;
+      qs('[data-ai-cluster-context-sheet]').hidden = false;
+      qs('[data-ai-cluster-context-close]')?.focus();
+    }
+
+    function closeContext() {
+      runtime.contextOpen = false;
+      qs('[data-ai-cluster-context-sheet]').hidden = true;
+      qs('[data-ai-cluster-context]')?.focus();
+    }
+
+    function renderContext(session) {
+      const container = qs('[data-ai-cluster-context-list]');
+      container.replaceChildren();
+      (session.bootstrap.context_summary || []).forEach((source) => {
+        const row = document.createElement('div');
+        row.className = 'ai-cluster-context-row';
+        const label = document.createElement('strong');
+        label.textContent = source.label;
+        const status = document.createElement('span');
+        status.textContent = source.status || 'included';
+        row.append(label, status);
+        container.append(row);
+      });
+    }
+
+    function openQuick(field) {
+      const session = runtime.active;
+      if (!session || session.locked.has(field.key)) return;
+      runtime.quick = { field, origin: document.activeElement, proposal: null };
+      qs('[data-ai-cluster-quick-layer]').hidden = false;
+      qs('[data-ai-cluster-quick-title]').textContent = field.definition.label;
+      qs('[data-ai-cluster-quick-current]').textContent = field.control.value || '(empty)';
+      qs('[data-ai-cluster-quick-context]').textContent = `Uses the ${session.bootstrap.cluster.label} goal, sibling fields, locks, and canonical context. Only ${field.definition.label} may be proposed.`;
+      qs('[data-ai-cluster-quick-instruction]').value = '';
+      qs('[data-ai-cluster-quick-result]').hidden = true;
+      qs('[data-ai-cluster-quick-apply]').disabled = true;
+      qs('[data-ai-cluster-quick-instruction]').focus();
+    }
+
+    function closeQuick() {
+      if (!runtime.quick) return;
+      qs('[data-ai-cluster-quick-layer]').hidden = true;
+      const origin = runtime.quick.origin;
+      runtime.quick = null;
+      origin?.focus?.();
+    }
+
+    async function generateQuick() {
+      if (!runtime.quick || runtime.busy) return;
+      const instruction = qs('[data-ai-cluster-quick-instruction]').value.trim();
+      if (!instruction) {
+        setStatus('Tell the AI what to change about this field.', 'error');
+        qs('[data-ai-cluster-quick-instruction]').focus();
+        return;
+      }
+      try {
+        const result = await request('quick_edit', instruction, runtime.quick.field.key);
+        const proposal = (result.proposals || [])[0] || null;
+        runtime.quick.proposal = proposal;
+        qs('[data-ai-cluster-quick-result]').hidden = !proposal;
+        qs('[data-ai-cluster-quick-apply]').disabled = !proposal;
+        if (proposal) {
+          qs('[data-ai-cluster-quick-value]').value = proposal.proposed_value || proposal.value || '';
+          qs('[data-ai-cluster-quick-reason]').textContent = proposal.reason || proposal.rationale || result.assistant_message || '';
+          setStatus('Quick edit proposal ready.', 'ready');
+        } else {
+          setStatus(result.assistant_message || 'No replacement was proposed.', 'ready');
+        }
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    function applyQuick() {
+      const quick = runtime.quick;
+      const session = runtime.active;
+      if (!quick?.proposal || !session) return;
+      const value = qs('[data-ai-cluster-quick-value]').value;
+      if (!applyOne(session, quick.field.key, quick.proposal, value)) {
+        setStatus('This field changed or was locked after the quick proposal. Generate again.', 'error');
+        return;
+      }
+      setStatus(`${quick.field.definition.label} applied to draft.`, 'ready');
+      announce(`${quick.field.definition.label} applied to draft.`);
+      closeQuick();
+    }
+
+    function setBusy(busy) {
+      runtime.busy = busy;
+      qs('.ai-cluster-workspace')?.setAttribute('aria-busy', busy ? 'true' : 'false');
+      qsa('[data-ai-cluster-send], [data-ai-cluster-generate], [data-ai-cluster-quick-generate]').forEach((button) => { button.disabled = busy; });
+    }
+
+    function setStatus(message, kind) {
+      const node = qs('[data-ai-cluster-status]');
+      if (!node) return;
+      node.textContent = message || '';
+      node.dataset.kind = kind || '';
+    }
+
+    function announce(message) {
+      qs('[data-ai-cluster-live]').textContent = '';
+      window.setTimeout(() => { if (runtime.modal) qs('[data-ai-cluster-live]').textContent = message; }, 20);
+    }
+
+    function close() {
+      if (!runtime.modal || runtime.modal.hidden) return;
+      if (runtime.quick) closeQuick();
+      if (runtime.contextOpen) closeContext();
+      restoreFields();
+      runtime.modal.hidden = true;
+      document.body.classList.remove('has-open-modal');
+      const trigger = runtime.trigger;
+      runtime.active = null;
+      runtime.trigger = null;
+      runtime.scope = null;
+      trigger?.focus?.();
+    }
+
+    function handleKeys(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (runtime.quick) closeQuick();
+        else if (runtime.contextOpen) closeContext();
+        else close();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const trap = runtime.quick ? qs('[data-ai-cluster-quick-layer]') : runtime.contextOpen ? qs('[data-ai-cluster-context-sheet]') : qs('.ai-cluster-workspace');
+      const focusable = qsa('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href]', trap).filter((node) => !node.hidden && node.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    }
+
+    function cssEscape(value) {
+      return window.CSS?.escape ? window.CSS.escape(String(value)) : String(value).replace(/["\\]/g, '\\$&');
+    }
+
+    function clampTemperature(value) {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.max(0, Math.min(2, Math.round(number * 10) / 10)) : 0.7;
+    }
+
+    function now() {
+      return new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' }).format(new Date());
+    }
+
+    return { enhance, open, close };
+  }
+
+  function setupAiClusterAssist(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config?.endpoints?.cluster) return;
+    if (!window.NbbAiClusterAssist) window.NbbAiClusterAssist = createAiClusterAssistController(config);
+    window.NbbAiClusterAssist.enhance(root);
+  }
+
   setupExchangeRecipeForms(document);
   setupSisterAiAssistFields(document);
   setupSisterAiAssistBatches(document);
+  setupAiClusterAssist(document);
   const aiAssistObserver = new MutationObserver((mutations) => {
     mutations.forEach((mutation) => {
       mutation.addedNodes.forEach((node) => {
@@ -1173,6 +2348,7 @@
           setupExchangeRecipeForms(node);
           setupSisterAiAssistFields(node);
           setupSisterAiAssistBatches(node);
+          setupAiClusterAssist(node);
         }
       });
     });

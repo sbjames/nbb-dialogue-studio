@@ -192,7 +192,8 @@ function sister_site_page_end(): void
           recordDecision: '../api/ai-assist/record-decision.php',
           savePromptVersion: '../api/ai-assist/save-prompt-version.php',
           managePrompt: '../api/ai-assist/manage-prompt.php',
-          testProvider: '../api/ai-assist/test-provider.php'
+          testProvider: '../api/ai-assist/test-provider.php',
+          cluster: '../api/ai-assist/cluster.php'
         }
       };
     </script>

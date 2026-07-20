@@ -328,16 +328,18 @@
       const entity = meta[0].startsWith('character.') && characterId > 0 ? ` data-ai-entity-id="${characterId}"` : '';
       return `<button type="button" class="dw-scene-ai${below ? ' is-below' : ''}" data-ai-assist-trigger data-ai-field-key="${esc(meta[0])}" data-ai-field-label="${esc(meta[1])}"${entity} data-ai-parent-scene-id="${Number(draft.id)}" aria-label="AI Assist for ${esc(meta[1])}" title="AI Assist for ${esc(meta[1])}">${ICON.sparkSm}${below ? '<span>AI Assist</span>' : ''}</button>`;
     };
-    const renderTextField = (field, label, placeholder, wide) => `<label class="dw-scene-field${wide ? ' is-wide' : ''}">${esc(label)}<div class="dw-scene-field-row"><input data-scene-field="${field}" value="${esc(draft[field])}" placeholder="${esc(placeholder || '')}">${sceneAiButton(field, false)}</div></label>`;
-    const renderTextArea = (field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-field="${field}" placeholder="${esc(placeholder || '')}">${esc(draft[field])}</textarea>${sceneAiButton(field, true)}</label>`;
-    const renderCharacterTextField = (index, character, field, label, placeholder) => `<label class="dw-scene-field">${esc(label)}<div class="dw-scene-field-row"><input data-scene-character-field="${field}" data-char-index="${index}" value="${esc(character[field] || '')}" placeholder="${esc(placeholder || '')}">${characterAiButton(field, index, Number(character.character_id || 0), false)}</div></label>`;
-    const renderCharacterTextArea = (index, character, field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-character-field="${field}" data-char-index="${index}" placeholder="${esc(placeholder || '')}">${esc(character[field] || '')}</textarea>${characterAiButton(field, index, Number(character.character_id || 0), true)}</label>`;
-    const renderCharacterCard = (character, index) => `<section class="dw-scene-character-card">
+    const clusterAttr = (field) => ['summary', 'pressure', 'emotional_core', 'public_witnesses', 'evidence_object', 'deadline', 'exit_state', 'song_trigger'].includes(field) ? ` data-ai-cluster-field="${field}"` : '';
+    const renderTextField = (field, label, placeholder, wide) => `<label class="dw-scene-field${wide ? ' is-wide' : ''}">${esc(label)}<div class="dw-scene-field-row"><input data-scene-field="${field}"${clusterAttr(field)} value="${esc(draft[field])}" placeholder="${esc(placeholder || '')}">${sceneAiButton(field, false)}</div></label>`;
+    const renderTextArea = (field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-field="${field}"${clusterAttr(field)} placeholder="${esc(placeholder || '')}">${esc(draft[field])}</textarea>${sceneAiButton(field, true)}</label>`;
+    const renderCharacterTextField = (index, character, field, label, placeholder) => `<label class="dw-scene-field">${esc(label)}<div class="dw-scene-field-row"><input data-scene-character-field="${field}" data-ai-cluster-field="${field}" data-char-index="${index}" value="${esc(character[field] || '')}" placeholder="${esc(placeholder || '')}">${characterAiButton(field, index, Number(character.character_id || 0), false)}</div></label>`;
+    const renderCharacterTextArea = (index, character, field, label, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-scene-character-field="${field}" data-ai-cluster-field="${field}" data-char-index="${index}" placeholder="${esc(placeholder || '')}">${esc(character[field] || '')}</textarea>${characterAiButton(field, index, Number(character.character_id || 0), true)}</label>`;
+    const renderCharacterCard = (character, index) => `<section class="dw-scene-character-card" data-ai-cluster-scope="character-${index}">
       <div class="dw-scene-character-head">
         <select data-scene-character-field="character_id" data-char-index="${index}" aria-label="Character">
           <option value="">Choose character</option>
           ${BOOT.characters.map((item) => `<option value="${Number(item.id)}"${Number(item.id) === Number(character.character_id) ? ' selected' : ''}>${esc(item.name)}</option>`).join('')}
         </select>
+        ${Number(character.character_id || 0) > 0 ? `<button type="button" class="dw-btn-teal" data-ai-cluster-open data-ai-cluster-key="character.setup" data-ai-cluster-entity-type="character" data-ai-cluster-entity-id="${Number(character.character_id)}" data-ai-cluster-parent-scene-id="${Number(draft.id)}">${ICON.sparkSm} Character Assist</button>` : ''}
         <button type="button" class="dw-btn-danger" data-a="remove-scene-character" data-char-index="${index}">Remove</button>
       </div>
       <div class="dw-scene-character-grid">
@@ -350,7 +352,7 @@
       </div>
     </section>`;
     const tab = state.ui.sceneEditorTab === 'pressure' ? 'pressure' : 'basics';
-    return `<section class="dw-scene-editor" data-a-stop>
+    return `<section class="dw-scene-editor" data-a-stop data-ai-cluster-scope="scene-${Number(draft.id)}">
       <div class="dw-scene-editor-head">
         <div>
           <p class="dw-eyebrow">Compact scene form</p>
@@ -361,6 +363,7 @@
       <div class="dw-scene-tabs" role="tablist" aria-label="Scene editor sections">
         <button type="button" class="dw-scene-tab${tab === 'basics' ? ' is-active' : ''}" data-a="scene-editor-tab" data-tab="basics">Basics</button>
         <button type="button" class="dw-scene-tab${tab === 'pressure' ? ' is-active' : ''}" data-a="scene-editor-tab" data-tab="pressure">Pressure + characters</button>
+        ${tab === 'pressure' ? `<button type="button" class="dw-scene-tab ai-cluster-tab" data-ai-cluster-open data-ai-cluster-key="scene.setup" data-ai-cluster-entity-type="scene" data-ai-cluster-entity-id="${Number(draft.id)}" data-ai-cluster-parent-scene-id="${Number(draft.id)}">${ICON.sparkSm} Scene Assist</button>` : ''}
       </div>
       <div class="dw-scene-editor-grid">
         ${tab === 'basics' ? `
@@ -371,6 +374,7 @@
         <label class="dw-scene-field">Status<select data-scene-field="status">${statusOptions.map((status) => `<option value="${status}"${draft.status === status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
         ${renderTextArea('summary', 'Summary', 'What happens in this scene?')}
         ` : `
+        ${renderTextArea('summary', 'Scene purpose', 'What must become different because this scene exists?')}
         ${renderTextArea('pressure', 'Pressure', 'What pressure forces the scene forward?')}
         ${renderTextArea('emotional_core', 'Emotional core', 'What emotional turn matters most?')}
         ${renderTextField('public_witnesses', 'Public witnesses', '')}
@@ -525,24 +529,25 @@
 
   function renderExchangeFields(bundle) {
     const fields = exchangeFields(bundle);
-    const textArea = (field, label, value, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-in="${esc(field)}" placeholder="${esc(placeholder || '')}">${esc(value || '')}</textarea>${draftFieldAiButton(field, label, true)}</label>`;
-    return `<div class="dw-setup dw-ex-field-panel">
+    const textArea = (field, clusterField, label, value, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-in="${esc(field)}" data-ai-cluster-field="${esc(clusterField)}" placeholder="${esc(placeholder || '')}">${esc(value || '')}</textarea>${draftFieldAiButton(field, label, true)}</label>`;
+    return `<div class="dw-setup dw-ex-field-panel" data-ai-cluster-scope="exchange-${Number(bundle.draft.id)}">
       <div class="dw-scene-editor-head">
         <div>
           <h3>Exchange fields</h3>
           <p>Quick notes for this exchange only. These guide AI Assist and are saved with the draft.</p>
         </div>
+        <button type="button" class="dw-btn-teal" data-ai-cluster-open data-ai-cluster-key="exchange.setup" data-ai-cluster-entity-type="exchange_draft" data-ai-cluster-entity-id="${Number(bundle.draft.id)}" data-ai-cluster-parent-scene-id="${Number(state.sceneId)}">${ICON.sparkSm} Exchange Assist</button>
       </div>
       <div class="dw-scene-editor-grid">
         <label class="dw-scene-field is-wide">Exchange title
           <div class="dw-scene-field-row">
-            <input data-in="title" value="${esc(bundle.draft.title || '')}" placeholder="Exchange title">
+            <input data-in="title" data-ai-cluster-field="title" value="${esc(bundle.draft.title || '')}" placeholder="Exchange title">
             ${draftFieldAiButton('title', 'Exchange title', false)}
           </div>
         </label>
-        ${textArea('instructions', 'AI instructions', bundle.draft.user_instructions, 'What should AI emphasize when adapting beats or generating dialogue?')}
-        ${textArea('object', 'Object / secret / evidence', bundle.draft.object_context, 'The object, secret, evidence, or situation this exchange turns on.')}
-        ${EXCHANGE_FIELD_DEFS.map((def) => textArea(`exchange-field-${def.key}`, def.label, fields[def.key] || '', def.placeholder)).join('')}
+        ${textArea('instructions', 'instructions', 'AI instructions', bundle.draft.user_instructions, 'What should AI emphasize when adapting beats or generating dialogue?')}
+        ${textArea('object', 'object_context', 'Object / secret / evidence', bundle.draft.object_context, 'The object, secret, evidence, or situation this exchange turns on.')}
+        ${EXCHANGE_FIELD_DEFS.map((def) => textArea(`exchange-field-${def.key}`, def.key, def.label, fields[def.key] || '', def.placeholder)).join('')}
       </div>
     </div>`;
   }

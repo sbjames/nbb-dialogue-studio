@@ -16,6 +16,36 @@ final class FieldRegistry
             'max_output_length' => 12000,
         ];
         $definitions = [
+            'cluster.scene_setup' => $common + [
+                'field_key' => 'cluster.scene_setup',
+                'label' => 'Scene setup cluster',
+                'entity_type' => 'scene',
+                'output_modes' => ['cluster_proposals'],
+                'prompt_intents' => ['cluster_scene_setup'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_entry_state', 'scene_exit_state', 'scene_characters', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+                'max_output_length' => 30000,
+            ],
+            'cluster.exchange_setup' => $common + [
+                'field_key' => 'cluster.exchange_setup',
+                'label' => 'Exchange setup cluster',
+                'entity_type' => 'exchange_draft',
+                'output_modes' => ['cluster_proposals'],
+                'prompt_intents' => ['cluster_exchange_setup'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'scene_title', 'scene_summary', 'scene_pressure', 'scene_characters', 'active_writing_rules', 'active_recipe', 'canon_notes'],
+                'default_context_preset' => 'scene_aware',
+                'max_output_length' => 30000,
+            ],
+            'cluster.character_setup' => $common + [
+                'field_key' => 'cluster.character_setup',
+                'label' => 'Character scene setup cluster',
+                'entity_type' => 'character',
+                'output_modes' => ['cluster_proposals'],
+                'prompt_intents' => ['cluster_character_setup'],
+                'allowed_context_keys' => ['field_value', 'field_label', 'entity_type', 'goal', 'character_name', 'character_description', 'character_want', 'character_need', 'character_fear', 'character_voice', 'character_relationships', 'scene_title', 'scene_summary', 'scene_pressure', 'active_writing_rules', 'canon_notes'],
+                'default_context_preset' => 'character_aware',
+                'max_output_length' => 30000,
+            ],
             'character.description' => $common + [
                 'field_key' => 'character.description',
                 'label' => 'Character description',
