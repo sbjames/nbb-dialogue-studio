@@ -5,6 +5,7 @@ namespace App\AiClusterAssist;
 
 use App\AiAssist\ContextRegistry;
 use App\AiAssist\Database;
+use App\AiAssist\DynamicContextService;
 use App\AiAssist\FieldRegistry;
 use App\AiAssist\PromptCompiler;
 use App\AiAssist\PromptRepository;
@@ -21,6 +22,7 @@ final class ClusterAssistService
         private ContextRegistry $contexts = new ContextRegistry(),
         private PromptCompiler $compiler = new PromptCompiler(),
         private ClusterResponseValidator $responses = new ClusterResponseValidator(),
+        private DynamicContextService $dynamicContexts = new DynamicContextService(),
     ) {}
 
     /** @return array<string,mixed> */
@@ -56,6 +58,9 @@ final class ClusterAssistService
                 'label' => $label,
                 'status' => 'included',
             ], array_values(array_map('strval', $context['source_labels'] ?? []))),
+            'context_templates' => $this->dynamicContexts->bootstrap([
+                'scene_id' => $context['scene_id'] ?? null,
+            ])['templates'],
         ];
     }
 
@@ -152,6 +157,27 @@ final class ClusterAssistService
         $definition = $this->definitions->require((string)($payload['cluster_key'] ?? ''));
         $request = $this->requests->validate($payload, $definition);
         $canonicalContext = $this->contextBuilder->build($definition, $request);
+        $dynamicPacket = $this->dynamicContexts->resolveForCluster(
+            (int)$canonicalContext['scene_id'],
+            (string)$request['entity_type'] === 'exchange_draft' ? (int)$request['entity_id'] : null,
+            $request['context_template_id'],
+            $request['context_template_version'],
+            $request['context_selection']
+        );
+        if ($dynamicPacket !== null) {
+            if (empty($dynamicPacket['usable'])) {
+                throw new \RuntimeException('The selected context packet contains no usable values for this scene.');
+            }
+            $dynamicPacket['focused_exchange_override'] = [
+                'rule' => 'Current unsaved Exchange Assist fields override saved context values for the focused exchange.',
+                'fields' => $request['fields'],
+            ];
+            $canonicalContext['canonical']['selected_context_packet'] = $dynamicPacket;
+            $templateName = trim((string)($dynamicPacket['template']['name'] ?? ''));
+            $canonicalContext['source_labels'][] = $templateName !== ''
+                ? 'Dynamic context: ' . $templateName
+                : 'Dynamic context: one-off selection';
+        }
         $field = FieldRegistry::get((string)$definition['field_key']);
         $prompt = $this->selectedPrompt((string)$field['field_key'], $request['prompt_id']);
         $version = $this->prompts->requireVersion((int)$prompt['id'], null);

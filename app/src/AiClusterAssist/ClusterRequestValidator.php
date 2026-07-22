@@ -96,6 +96,16 @@ final class ClusterRequestValidator
             throw new \RuntimeException('Client request ID is invalid.');
         }
 
+        $contextTemplateId = $this->positiveInt($payload['context_template_id'] ?? null);
+        $contextTemplateVersion = $this->positiveInt($payload['context_template_version'] ?? null);
+        $contextSelection = is_array($payload['context_selection'] ?? null) ? $payload['context_selection'] : null;
+        if ($contextTemplateVersion !== null && $contextTemplateId === null) {
+            throw new \RuntimeException('Context template version requires a saved template.');
+        }
+        if ($contextTemplateId !== null && $contextSelection !== null) {
+            throw new \RuntimeException('Use either a saved context template or a one-off context selection.');
+        }
+
         return [
             'schema_version' => 1,
             'mode' => $mode,
@@ -112,6 +122,9 @@ final class ClusterRequestValidator
             'model' => trim((string)($payload['model'] ?? '')),
             'temperature' => max(0.0, min(2.0, (float)($payload['temperature'] ?? 0.7))),
             'client_request_id' => $clientRequestId,
+            'context_template_id' => $contextTemplateId,
+            'context_template_version' => $contextTemplateVersion,
+            'context_selection' => $contextSelection,
         ];
     }
 

@@ -967,6 +967,34 @@ CREATE TABLE IF NOT EXISTS ai_assist_context_preset_items (
   CONSTRAINT fk_ai_assist_context_preset_items_preset FOREIGN KEY (context_preset_id) REFERENCES ai_assist_context_presets(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS ai_assist_dynamic_context_templates (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  template_key VARCHAR(160) NOT NULL UNIQUE,
+  name VARCHAR(190) NOT NULL,
+  description LONGTEXT NULL,
+  template_type VARCHAR(80) NOT NULL DEFAULT 'exchange_packet',
+  status ENUM('active','archived') NOT NULL DEFAULT 'active',
+  current_version_number INT NOT NULL DEFAULT 1,
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_ai_assist_dynamic_context_templates_status (template_type, status, name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ai_assist_dynamic_context_template_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  template_id INT NOT NULL,
+  version_number INT NOT NULL,
+  config_json LONGTEXT NOT NULL,
+  change_note VARCHAR(255) NULL,
+  checksum CHAR(64) NOT NULL,
+  created_by VARCHAR(80) DEFAULT 'system',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_ai_assist_dynamic_context_template_version (template_id, version_number),
+  INDEX idx_ai_assist_dynamic_context_template_versions_template (template_id, created_at),
+  CONSTRAINT fk_ai_assist_dynamic_context_template_versions_template FOREIGN KEY (template_id) REFERENCES ai_assist_dynamic_context_templates(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS ai_assist_instruction_blocks (
   id INT AUTO_INCREMENT PRIMARY KEY,
   instruction_key VARCHAR(160) NOT NULL UNIQUE,

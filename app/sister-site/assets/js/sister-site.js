@@ -1505,6 +1505,7 @@
       modelRequestId: 0,
       quick: null,
       contextOpen: false,
+      contextBuilder: null,
     };
 
     const qs = (selector, root = runtime.modal) => root?.querySelector(selector) || null;
@@ -1602,11 +1603,11 @@
           </div>
           <section class="ai-cluster-side-sheet" data-ai-cluster-context-sheet hidden aria-labelledby="ai-cluster-context-heading">
             <header class="ai-cluster-panel-head">
-              <div><p class="ai-cluster-eyebrow">Included Sources</p><h2 id="ai-cluster-context-heading">Context</h2></div>
+              <div><p class="ai-cluster-eyebrow">Packet Builder</p><h2 id="ai-cluster-context-heading">Context</h2></div>
               <button type="button" class="ai-cluster-icon-button" data-ai-cluster-context-close aria-label="Close context">x</button>
             </header>
             <p class="ai-cluster-context-note">Current unsaved field values take priority over saved values. Hidden prompts and credentials are never shown here.</p>
-            <div class="ai-cluster-context-list" data-ai-cluster-context-list></div>
+            <div class="ai-cluster-context-list" data-ai-cluster-context-builder></div>
           </section>
           <div class="ai-cluster-quick-layer" data-ai-cluster-quick-layer hidden>
             <div class="ai-cluster-quick-backdrop" data-ai-cluster-quick-close></div>
@@ -1679,6 +1680,8 @@
           model: '',
           promptId: '',
           temperature: 0.7,
+          contextPayload: null,
+          contextPacket: null,
         });
       }
       return runtime.sessions.get(key);
@@ -2015,6 +2018,7 @@
         model: session.model || qs('[data-ai-cluster-model]')?.value || '',
         temperature: session.temperature,
         client_request_id: window.crypto?.randomUUID?.() || `cluster-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        ...(session.contextPayload || {}),
       };
       try {
         const provider = (session.bootstrap.providers || []).find((item) => Number(item.id) === Number(session.providerId));
@@ -2188,17 +2192,27 @@
     }
 
     function renderContext(session) {
-      const container = qs('[data-ai-cluster-context-list]');
-      container.replaceChildren();
-      (session.bootstrap.context_summary || []).forEach((source) => {
-        const row = document.createElement('div');
-        row.className = 'ai-cluster-context-row';
-        const label = document.createElement('strong');
-        label.textContent = source.label;
-        const status = document.createElement('span');
-        status.textContent = source.status || 'included';
-        row.append(label, status);
-        container.append(row);
+      const container = qs('[data-ai-cluster-context-builder]');
+      if (!container || !window.NbbDynamicContext || !config.endpoints.contextTemplates) return;
+      const queryTemplate = Number(new URLSearchParams(window.location.search).get('context_template') || 0);
+      runtime.contextBuilder = window.NbbDynamicContext.mount(container, {
+        compact: true,
+        endpoint: config.endpoints.contextTemplates,
+        csrfToken: config.csrfToken,
+        sceneId: Number(runtime.trigger.dataset.aiClusterParentSceneId || 0),
+        focusedDraftId: runtime.trigger.dataset.aiClusterEntityType === 'exchange_draft'
+          ? Number(runtime.trigger.dataset.aiClusterEntityId || 0)
+          : 0,
+        templateId: session.contextPayload?.context_template_id || queryTemplate || 0,
+        selectionConfig: session.contextPayload?.context_selection || null,
+        onUse: ({ selection, packet }) => {
+          session.contextPayload = selection;
+          session.contextPacket = packet;
+          const stats = packet.stats || {};
+          qs('[data-ai-cluster-context]').textContent = `Context · ${stats.field_count || 0}`;
+          setStatus(`Context packet ready: ${stats.field_count || 0} fields, ${stats.dialogue_line_count || 0} dialogue lines.`, 'ready');
+          closeContext();
+        },
       });
     }
 

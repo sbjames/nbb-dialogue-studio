@@ -193,7 +193,8 @@ function sister_site_page_end(): void
           savePromptVersion: '../api/ai-assist/save-prompt-version.php',
           managePrompt: '../api/ai-assist/manage-prompt.php',
           testProvider: '../api/ai-assist/test-provider.php',
-          cluster: '../api/ai-assist/cluster.php'
+          cluster: '../api/ai-assist/cluster.php',
+          contextTemplates: '../api/ai-assist/context-templates.php'
         }
       };
     </script>
@@ -300,6 +301,8 @@ function sister_site_page_end(): void
       })();
     </script>
     <script src="../assets/js/app.js"></script>
+    <script src="<?= h(sister_site_asset_url('assets/js/context-presets.js')) ?>"></script>
+    <script src="<?= h(sister_site_asset_url('assets/js/quick-data-editor.js')) ?>"></script>
     <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>
     </body>
     </html>
