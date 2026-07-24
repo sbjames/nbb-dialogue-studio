@@ -42,12 +42,16 @@ final class DynamicContextTree
     ];
 
     private const PLAN_FIELDS = ['label', 'notes', 'status', 'parent_scene_recipe_title'];
+    private const WRITING_STYLE_FIELDS = ['title', 'slug', 'rules_text', 'status', 'active'];
+    private const CANON_FIELDS = ['entity_type', 'entity_name', 'item_key', 'item_value', 'status', 'priority', 'source_label', 'scope'];
+    private const CONTEXT_ITEM_FIELDS = ['item_type', 'title', 'body', 'status', 'tags', 'character', 'source_label', 'scope'];
     private const RECIPE_FIELDS = ['title', 'category', 'relationship', 'summary', 'required_pivot', 'tone_intensity', 'beats', 'pressure_path', 'risk_notes'];
     private const BEAT_FIELDS = ['speaker_slot', 'structural', 'adapted', 'locked'];
     private const DIALOGUE_FIELDS = ['speaker', 'text', 'stage_direction', 'locked'];
+    private const WINDOW_SCOPES = ['before', 'current', 'after'];
 
     /** @return array<string,mixed> */
-    public function tree(int $sceneId, ?int $focusedDraftId = null): array
+    public function tree(int $sceneId, ?int $focusedDraftId = null, bool $includeArchived = false): array
     {
         $scene = \Repository::findScene($sceneId);
         if (!$scene) {
@@ -58,6 +62,8 @@ final class DynamicContextTree
         foreach (self::SCENE_FIELDS as $key => $label) {
             $sceneFields[] = $this->leaf('scene.' . $key, $label, $scene[$key] ?? '', 'scenes.' . $key);
         }
+        $writingStyleNode = $this->writingStyleNode($warnings);
+        $bibleNode = $this->bibleNode($sceneId, $includeArchived);
 
         $plan = \Repository::currentExchangePlan($sceneId);
         $planFields = [];
@@ -118,7 +124,7 @@ final class DynamicContextTree
         $root = $this->branch(
             'scene',
             (string)$scene['title'],
-            array_merge($sceneFields, [$planNode]),
+            array_merge([$writingStyleNode, $bibleNode], $sceneFields, [$planNode]),
             'available',
             'Current scene'
         );
@@ -136,9 +142,87 @@ final class DynamicContextTree
     }
 
     /** @param array<string,mixed> $config @return array<string,mixed> */
-    public function preview(int $sceneId, array $config, ?int $focusedDraftId = null): array
+    public function genericTree(int $sceneId, array $config, ?int $focusedDraftId = null, ?int $focusedExchangeOrder = null): array
     {
         $config = $this->normalizeConfig($config);
+        if ((int)$config['schema_version'] !== 2) {
+            throw new \RuntimeException('Generic context trees require a version 2 context preset.');
+        }
+        $context = $this->exchangeWindowContext($sceneId, $focusedDraftId, $focusedExchangeOrder, $config);
+        $actualRoot = (array)$context['actual']['tree'];
+        $sceneNode = $actualRoot;
+        $sceneNode['label'] = 'Generic scene';
+        $sceneNode['source'] = 'Previewing ' . (string)$context['binding']['scene_title'];
+        $sceneChildren = [];
+        foreach ((array)($sceneNode['children'] ?? []) as $child) {
+            if (!is_array($child)) {
+                continue;
+            }
+            if ((string)($child['path'] ?? '') === 'scene.exchange_plan') {
+                $child['children'] = array_values(array_filter(
+                    (array)($child['children'] ?? []),
+                    static fn(mixed $planChild): bool => is_array($planChild)
+                        && (string)($planChild['path'] ?? '') !== 'scene.exchange_plan.exchanges.*'
+                ));
+            }
+            $sceneChildren[] = $child;
+        }
+        $sceneNode['children'] = $sceneChildren;
+
+        $scopeNodes = [];
+        foreach (self::WINDOW_SCOPES as $scope) {
+            $label = match ($scope) {
+                'before' => 'Before current exchange',
+                'after' => 'After current exchange',
+                default => 'Current exchange',
+            };
+            $scopeNodes[] = $this->genericScopeNode(
+                $scope,
+                $label,
+                (array)$context['scopes'][$scope],
+                (array)$config['exchange_window'][$scope]
+            );
+        }
+        $windowNode = $this->branch(
+            'exchange_window',
+            'Focused exchange window',
+            $scopeNodes,
+            !empty($context['exchange_nodes']) ? 'available' : 'unavailable',
+            'Resolved around the exchange being edited'
+        );
+        $root = $this->branch(
+            'context',
+            'Reusable context preset',
+            [$sceneNode, $windowNode],
+            'available',
+            'Generic selectors resolved at AI run time'
+        );
+
+        return [
+            'binding' => $context['binding'],
+            'tree' => $root,
+            'warnings' => array_values(array_unique((array)$context['warnings'])),
+        ];
+    }
+
+    /** @param array<string,mixed> $config @return array<string,mixed> */
+    public function preview(
+        int $sceneId,
+        array $config,
+        ?int $focusedDraftId = null,
+        ?int $focusedExchangeOrder = null
+    ): array
+    {
+        $config = $this->normalizeConfig($config);
+        if ((int)$config['schema_version'] === 2) {
+            return $this->previewGeneric($sceneId, $config, $focusedDraftId, $focusedExchangeOrder);
+        }
+        return $this->previewLegacy($sceneId, $config, $focusedDraftId);
+    }
+
+    /** @param array<string,mixed> $config @return array<string,mixed> */
+    private function previewLegacy(int $sceneId, array $config, ?int $focusedDraftId = null): array
+    {
         $treeResult = $this->tree($sceneId, $focusedDraftId);
         $leaves = [];
         $this->flattenLeaves((array)$treeResult['tree'], $leaves);
@@ -183,6 +267,9 @@ final class DynamicContextTree
         }
 
         foreach ($config['include_paths'] as $rule) {
+            if ($rule === 'context') {
+                continue;
+            }
             $matched = false;
             foreach ($leaves as $leaf) {
                 if ($this->patternMatches($rule, (string)$leaf['path'])) {
@@ -221,17 +308,188 @@ final class DynamicContextTree
     }
 
     /** @param array<string,mixed> $config @return array<string,mixed> */
+    private function previewGeneric(
+        int $sceneId,
+        array $config,
+        ?int $focusedDraftId,
+        ?int $focusedExchangeOrder
+    ): array {
+        $context = $this->exchangeWindowContext($sceneId, $focusedDraftId, $focusedExchangeOrder, $config);
+        $genericTree = $this->genericTree($sceneId, $config, $focusedDraftId, $focusedExchangeOrder);
+        $warnings = array_values(array_unique(array_merge(
+            (array)$context['warnings'],
+            (array)$genericTree['warnings']
+        )));
+        $selected = [];
+        $selectedPaths = [];
+        $sceneFields = [];
+        $scopePackets = ['before' => [], 'current' => [], 'after' => []];
+        $exchangeIds = [];
+        $dialogueLines = [];
+
+        $actualLeaves = [];
+        $this->flattenLeaves((array)$context['actual']['tree'], $actualLeaves);
+        foreach ($actualLeaves as $leaf) {
+            $path = (string)$leaf['path'];
+            if (str_starts_with($path, 'scene.exchange_plan.exchanges.')) {
+                continue;
+            }
+            if (!$this->isSelected($path, $config)) {
+                continue;
+            }
+            if (trim((string)($leaf['value'] ?? '')) === '') {
+                $warnings[] = (string)$leaf['label'] . ' is selected but empty.';
+                continue;
+            }
+            $item = $this->packetField($leaf, $path, 'scene', null, null);
+            $selected[] = $item;
+            $sceneFields[] = $item;
+            $selectedPaths[$path] = true;
+        }
+
+        foreach (self::WINDOW_SCOPES as $scope) {
+            $scopeConfig = (array)$config['exchange_window'][$scope];
+            $scopeNodes = (array)$context['scopes'][$scope];
+            if (!$scopeNodes && $this->hasSelectedPrefix('exchange_window.' . $scope, $config)) {
+                $warnings[] = match ($scope) {
+                    'before' => 'No exchange is available before the focused exchange.',
+                    'after' => 'No exchange is available after the focused exchange.',
+                    default => 'No focused exchange is available for this preview.',
+                };
+            }
+            foreach ($scopeNodes as $node) {
+                if (!is_array($node)) {
+                    continue;
+                }
+                $order = $this->exchangeOrderFromNode($node);
+                $lineOrders = $this->limitedDialogueOrders($node, (array)$scopeConfig['dialogue']);
+                $nodeLeaves = [];
+                $this->flattenLeaves($node, $nodeLeaves);
+                $packetFields = [];
+                foreach ($nodeLeaves as $leaf) {
+                    $path = (string)$leaf['path'];
+                    $suffix = preg_replace('/^scene\.exchange_plan\.exchanges\.\d+\./', '', $path);
+                    if (!is_string($suffix) || $suffix === $path) {
+                        continue;
+                    }
+                    $logicalPath = 'exchange_window.' . $scope . '.' . $this->genericSuffix($suffix);
+                    if (!$this->isSelected($logicalPath, $config)) {
+                        continue;
+                    }
+                    if (preg_match('/^dialogue\.lines\.(\d+)\./', $suffix, $lineMatch)) {
+                        $lineOrder = (int)$lineMatch[1];
+                        if (!isset($lineOrders[$lineOrder])) {
+                            continue;
+                        }
+                        $dialogueLines[$order . ':' . $lineOrder] = true;
+                    }
+                    if (trim((string)($leaf['value'] ?? '')) === '') {
+                        continue;
+                    }
+                    $relativeOffset = (int)($context['relative_offsets'][$order] ?? 0);
+                    $item = $this->packetField($leaf, $logicalPath, $scope, $order, $relativeOffset);
+                    $selected[] = $item;
+                    $packetFields[] = $item;
+                    $selectedPaths[$logicalPath] = true;
+                }
+                if (!$packetFields) {
+                    continue;
+                }
+                $exchangeId = (int)($node['meta']['exchange_id'] ?? 0);
+                if ($exchangeId > 0) {
+                    $exchangeIds[$exchangeId] = true;
+                } else {
+                    $exchangeIds['order:' . $order] = true;
+                }
+                $scopePackets[$scope][] = [
+                    'exchange_order' => $order,
+                    'relative_offset' => (int)($context['relative_offsets'][$order] ?? 0),
+                    'exchange_id' => $exchangeId > 0 ? $exchangeId : null,
+                    'label' => (string)($node['label'] ?? ('Exchange ' . $order)),
+                    'selected_fields' => $packetFields,
+                ];
+            }
+        }
+
+        $genericLeaves = [];
+        $this->flattenLeaves((array)$genericTree['tree'], $genericLeaves);
+        foreach ($config['include_paths'] as $rule) {
+            $matched = false;
+            foreach ($genericLeaves as $leaf) {
+                if ($this->patternMatches($rule, (string)$leaf['path'])) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if (!$matched) {
+                $warnings[] = 'Generic selection is unavailable: ' . $rule;
+            }
+        }
+
+        $characters = array_sum(array_map(static fn(array $leaf): int => mb_strlen((string)$leaf['value']), $selected));
+        $packet = [
+            'schema_version' => 2,
+            'packet_type' => 'focused_exchange_context_window',
+            'binding' => $context['binding'],
+            'selection' => $config,
+            'content_tree' => [
+                'scene' => $sceneFields,
+                'exchange_window' => [
+                    'focus' => [
+                        'exchange_order' => $context['binding']['focused_exchange_order'],
+                        'exchange_id' => $context['binding']['focused_exchange_id'],
+                        'label' => $context['binding']['focused_exchange_label'],
+                    ],
+                    'before' => $scopePackets['before'],
+                    'current' => $scopePackets['current'],
+                    'after' => $scopePackets['after'],
+                ],
+            ],
+            'selected_fields' => $selected,
+            'warnings' => array_values(array_unique($warnings)),
+            'stats' => [
+                'field_count' => count($selected),
+                'exchange_count' => count($exchangeIds),
+                'dialogue_line_count' => count($dialogueLines),
+                'estimated_tokens' => (int)ceil($characters / 4),
+                'before_exchange_count' => count($scopePackets['before']),
+                'current_exchange_count' => count($scopePackets['current']),
+                'after_exchange_count' => count($scopePackets['after']),
+            ],
+        ];
+        $packet['usable'] = count($selected) > 0;
+        return $packet;
+    }
+
+    /** @param array<string,mixed> $config @return array<string,mixed> */
     public function normalizeConfig(array $config): array
     {
         $schemaVersion = (int)($config['schema_version'] ?? 1);
-        if ($schemaVersion !== 1) {
+        if (!in_array($schemaVersion, [1, 2], true)) {
             throw new \RuntimeException('Unsupported context template schema version.');
+        }
+        if ($schemaVersion === 2) {
+            if (($config['root'] ?? 'focused_exchange') !== 'focused_exchange') {
+                throw new \RuntimeException('Generic context templates must bind to the focused exchange.');
+            }
+            $window = is_array($config['exchange_window'] ?? null) ? $config['exchange_window'] : [];
+            return [
+                'schema_version' => 2,
+                'root' => 'focused_exchange',
+                'include_paths' => $this->normalizePaths($config['include_paths'] ?? [], 2),
+                'exclude_paths' => $this->normalizePaths($config['exclude_paths'] ?? [], 2),
+                'exchange_window' => [
+                    'before' => $this->normalizeWindowScope((array)($window['before'] ?? []), 'before'),
+                    'current' => $this->normalizeWindowScope((array)($window['current'] ?? []), 'current'),
+                    'after' => $this->normalizeWindowScope((array)($window['after'] ?? []), 'after'),
+                ],
+            ];
         }
         if (($config['root'] ?? 'current_scene') !== 'current_scene') {
             throw new \RuntimeException('Context templates must bind to the current scene.');
         }
-        $include = $this->normalizePaths($config['include_paths'] ?? []);
-        $exclude = $this->normalizePaths($config['exclude_paths'] ?? []);
+        $include = $this->normalizePaths($config['include_paths'] ?? [], 1);
+        $exclude = $this->normalizePaths($config['exclude_paths'] ?? [], 1);
         $dialogue = is_array($config['dialogue'] ?? null) ? $config['dialogue'] : [];
         return [
             'schema_version' => 1,
@@ -245,7 +503,7 @@ final class DynamicContextTree
     }
 
     /** @param array<int,mixed> $paths @return array<int,string> */
-    private function normalizePaths(mixed $paths): array
+    private function normalizePaths(mixed $paths, int $schemaVersion): array
     {
         if (!is_array($paths) || count($paths) > 500) {
             throw new \RuntimeException('Context selection contains too many paths.');
@@ -253,12 +511,84 @@ final class DynamicContextTree
         $normalized = [];
         foreach ($paths as $path) {
             $path = trim((string)$path);
-            if ($path === '' || mb_strlen($path) > 220 || !$this->isAllowedPath($path)) {
+            $allowed = $schemaVersion === 2 ? $this->isAllowedGenericPath($path) : $this->isAllowedPath($path);
+            if ($path === '' || mb_strlen($path) > 220 || !$allowed) {
                 throw new \RuntimeException('Context selection contains an invalid path.');
             }
             $normalized[$path] = true;
         }
         return array_keys($normalized);
+    }
+
+    /** @param array<string,mixed> $scope @return array<string,mixed> */
+    private function normalizeWindowScope(array $scope, string $name): array
+    {
+        $dialogue = is_array($scope['dialogue'] ?? null) ? $scope['dialogue'] : [];
+        $defaultTake = $name === 'before' ? 'last' : 'first';
+        $take = (string)($dialogue['take'] ?? $defaultTake);
+        if (!in_array($take, ['first', 'last'], true)) {
+            $take = $defaultTake;
+        }
+        $range = (string)($scope['range'] ?? 'nearest');
+        if ($name === 'current') {
+            $range = 'current';
+        } elseif (!in_array($range, ['nearest', 'all'], true)) {
+            $range = 'nearest';
+        }
+        return [
+            'range' => $range,
+            'count' => max(1, min(20, (int)($scope['count'] ?? 1))),
+            'dialogue' => [
+                'line_limit_per_exchange' => max(1, min(20, (int)($dialogue['line_limit_per_exchange'] ?? 5))),
+                'take' => $take,
+            ],
+        ];
+    }
+
+    private function isAllowedGenericPath(string $path): bool
+    {
+        if (in_array($path, ['context', 'scene', 'exchange_window'], true)) {
+            return true;
+        }
+        if (str_starts_with($path, 'scene.')) {
+            return !str_starts_with($path, 'scene.exchange_plan.exchanges.') && $this->isAllowedPath($path);
+        }
+        $parts = explode('.', $path);
+        if (($parts[0] ?? '') !== 'exchange_window' || !in_array($parts[1] ?? '', self::WINDOW_SCOPES, true)) {
+            return false;
+        }
+        if (count($parts) === 2) {
+            return true;
+        }
+        $branch = $parts[2] ?? '';
+        if ($branch === 'fields') {
+            return count($parts) === 3 || (count($parts) === 4 && isset(self::EXCHANGE_FIELDS[$parts[3]]));
+        }
+        if ($branch === 'speaker_map') {
+            if (count($parts) === 3) {
+                return true;
+            }
+            if (!in_array($parts[3] ?? '', ['A', 'B', 'C', 'D'], true)) {
+                return false;
+            }
+            return count($parts) === 4 || (count($parts) === 5 && in_array($parts[4], ['name', 'voice'], true));
+        }
+        if ($branch === 'recipe') {
+            return count($parts) === 3 || (count($parts) === 4 && in_array($parts[3], self::RECIPE_FIELDS, true));
+        }
+        if ($branch === 'beats') {
+            return count($parts) === 3
+                || (count($parts) === 5 && ($parts[3] ?? '') === '*' && in_array($parts[4], self::BEAT_FIELDS, true));
+        }
+        if ($branch === 'dialogue') {
+            return count($parts) === 3
+                || (count($parts) === 4 && ($parts[3] ?? '') === 'lines')
+                || (count($parts) === 6
+                    && ($parts[3] ?? '') === 'lines'
+                    && ($parts[4] ?? '') === '*'
+                    && in_array($parts[5], self::DIALOGUE_FIELDS, true));
+        }
+        return false;
     }
 
     private function isAllowedPath(string $path): bool
@@ -271,7 +601,27 @@ final class DynamicContextTree
             return false;
         }
         if (count($parts) === 2) {
-            return isset(self::SCENE_FIELDS[$parts[1]]) || $parts[1] === 'exchange_plan';
+            return isset(self::SCENE_FIELDS[$parts[1]]) || in_array($parts[1], ['writing_style', 'bible', 'exchange_plan'], true);
+        }
+        if (($parts[1] ?? '') === 'writing_style') {
+            if (($parts[2] ?? '') !== 'active_rule_set') {
+                return false;
+            }
+            return count($parts) === 3 || (count($parts) === 4 && in_array($parts[3], self::WRITING_STYLE_FIELDS, true));
+        }
+        if (($parts[1] ?? '') === 'bible') {
+            $collection = $parts[2] ?? '';
+            $fields = $collection === 'canon' ? self::CANON_FIELDS : ($collection === 'context_items' ? self::CONTEXT_ITEM_FIELDS : []);
+            if (!$fields) {
+                return false;
+            }
+            if (count($parts) === 3) {
+                return true;
+            }
+            if (!$this->isPosition($parts[3] ?? '')) {
+                return false;
+            }
+            return count($parts) === 4 || (count($parts) === 5 && in_array($parts[4], $fields, true));
         }
         if (($parts[1] ?? '') !== 'exchange_plan') {
             return false;
@@ -331,6 +681,393 @@ final class DynamicContextTree
     private function isPosition(string $value): bool
     {
         return $value === '*' || (ctype_digit($value) && (int)$value > 0);
+    }
+
+    /** @param array<string,mixed> $config @return array<string,mixed> */
+    private function exchangeWindowContext(
+        int $sceneId,
+        ?int $focusedDraftId,
+        ?int $focusedExchangeOrder,
+        array $config
+    ): array {
+        $actual = $this->tree($sceneId, $focusedDraftId);
+        $warnings = (array)$actual['warnings'];
+        $exchangeBranch = $this->findNodeByPath((array)$actual['tree'], 'scene.exchange_plan.exchanges.*');
+        $exchangeNodes = array_values(array_filter(
+            (array)($exchangeBranch['children'] ?? []),
+            static fn(mixed $node): bool => is_array($node)
+        ));
+        $focusIndex = null;
+        $focusedDraft = $focusedDraftId ? $this->draftById($focusedDraftId, $sceneId) : null;
+        $promotedExchangeId = (int)($focusedDraft['promoted_exchange_id'] ?? 0);
+        foreach ($exchangeNodes as $index => $node) {
+            $order = $this->exchangeOrderFromNode($node);
+            if ($focusedDraftId !== null && (
+                (int)($node['meta']['draft_id'] ?? 0) === $focusedDraftId
+                || ($promotedExchangeId > 0 && (int)($node['meta']['exchange_id'] ?? 0) === $promotedExchangeId)
+            )) {
+                $focusIndex = $index;
+                break;
+            }
+            if ($focusedDraftId === null && $focusedExchangeOrder !== null && $order === $focusedExchangeOrder) {
+                $focusIndex = $index;
+            }
+        }
+        if ($focusIndex === null && $exchangeNodes) {
+            $focusIndex = 0;
+            if ($focusedExchangeOrder !== null || $focusedDraftId !== null) {
+                $warnings[] = 'The requested focused exchange is unavailable; the first exchange is used for this preview.';
+            }
+        }
+
+        $beforeAll = $focusIndex === null ? [] : array_slice($exchangeNodes, 0, $focusIndex);
+        $afterAll = $focusIndex === null ? [] : array_slice($exchangeNodes, $focusIndex + 1);
+        $current = $focusIndex === null ? [] : [$exchangeNodes[$focusIndex]];
+        $before = $this->windowNodes($beforeAll, (array)$config['exchange_window']['before'], true);
+        $after = $this->windowNodes($afterAll, (array)$config['exchange_window']['after'], false);
+        $focusedNode = $current[0] ?? null;
+        $focusedOrder = is_array($focusedNode) ? $this->exchangeOrderFromNode($focusedNode) : null;
+        $relativeOffsets = [];
+        if ($focusIndex !== null) {
+            foreach ($exchangeNodes as $index => $node) {
+                $relativeOffsets[$this->exchangeOrderFromNode($node)] = $index - $focusIndex;
+            }
+        }
+        $options = array_map(fn(array $node): array => [
+            'order' => $this->exchangeOrderFromNode($node),
+            'exchange_id' => ($id = (int)($node['meta']['exchange_id'] ?? 0)) > 0 ? $id : null,
+            'draft_id' => ($id = (int)($node['meta']['draft_id'] ?? 0)) > 0 ? $id : null,
+            'label' => (string)($node['label'] ?? ('Exchange ' . $this->exchangeOrderFromNode($node))),
+        ], $exchangeNodes);
+
+        $binding = array_merge((array)$actual['binding'], [
+            'binding_type' => 'focused_exchange',
+            'preview_scene_id' => $sceneId,
+            'focused_exchange_order' => $focusedOrder,
+            'focused_exchange_id' => is_array($focusedNode) && (int)($focusedNode['meta']['exchange_id'] ?? 0) > 0
+                ? (int)$focusedNode['meta']['exchange_id']
+                : null,
+            'focused_exchange_label' => is_array($focusedNode) ? (string)$focusedNode['label'] : null,
+            'exchange_count' => count($exchangeNodes),
+            'exchange_options' => $options,
+        ]);
+        if (!$exchangeNodes) {
+            $warnings[] = 'This preview scene has no exchanges. The preset can still be configured and will resolve when an exchange is available.';
+        }
+
+        return [
+            'actual' => $actual,
+            'binding' => $binding,
+            'warnings' => $warnings,
+            'exchange_nodes' => $exchangeNodes,
+            'relative_offsets' => $relativeOffsets,
+            'scopes' => ['before' => $before, 'current' => $current, 'after' => $after],
+        ];
+    }
+
+    /** @param array<int,array<string,mixed>> $nodes @param array<string,mixed> $scope @return array<int,array<string,mixed>> */
+    private function windowNodes(array $nodes, array $scope, bool $fromEnd): array
+    {
+        if (($scope['range'] ?? 'nearest') === 'all') {
+            return $nodes;
+        }
+        $count = max(1, min(20, (int)($scope['count'] ?? 1)));
+        return $fromEnd ? array_slice($nodes, -$count) : array_slice($nodes, 0, $count);
+    }
+
+    /** @param array<int,array<string,mixed>> $nodes @return array<string,mixed> */
+    private function genericScopeNode(string $scope, string $label, array $nodes, array $scopeConfig): array
+    {
+        $base = 'exchange_window.' . $scope;
+        $source = match ($scope) {
+            'before' => 'Previous exchange context',
+            'after' => 'Following exchange context',
+            default => 'Focused exchange context',
+        };
+        $fieldLeaves = [];
+        foreach (self::EXCHANGE_FIELDS as $key => $fieldLabel) {
+            $fieldLeaves[] = $this->aggregateGenericLeaf($base . '.fields.' . $key, $fieldLabel, $nodes, 'fields.' . $key, $source);
+        }
+        $speakerNodes = [];
+        foreach (['A', 'B', 'C', 'D'] as $slot) {
+            $speakerNodes[] = $this->branch($base . '.speaker_map.' . $slot, 'Speaker ' . $slot, [
+                $this->aggregateGenericLeaf($base . '.speaker_map.' . $slot . '.name', 'Name', $nodes, 'speaker_map.' . $slot . '.name', $source),
+                $this->aggregateGenericLeaf($base . '.speaker_map.' . $slot . '.voice', 'Voice profile', $nodes, 'speaker_map.' . $slot . '.voice', $source),
+            ], $nodes ? 'available' : 'unavailable', $source);
+        }
+        $recipeLeaves = [];
+        $recipeLabels = [
+            'title' => 'Recipe title', 'category' => 'Category', 'relationship' => 'Relationship to scene recipe',
+            'summary' => 'Use for / summary', 'required_pivot' => 'Required pivot', 'tone_intensity' => 'Tone intensity',
+            'beats' => 'Recipe beats', 'pressure_path' => 'Pressure path', 'risk_notes' => 'Risk notes',
+        ];
+        foreach ($recipeLabels as $key => $fieldLabel) {
+            $recipeLeaves[] = $this->aggregateGenericLeaf($base . '.recipe.' . $key, $fieldLabel, $nodes, 'recipe.' . $key, $source);
+        }
+        $beatLabels = ['speaker_slot' => 'Speaker slot', 'structural' => 'Structural beat', 'adapted' => 'Adapted beat', 'locked' => 'Locked'];
+        $beatLeaves = [];
+        foreach ($beatLabels as $key => $fieldLabel) {
+            $beatLeaves[] = $this->aggregateGenericLeaf($base . '.beats.*.' . $key, $fieldLabel, $nodes, 'beats.*.' . $key, $source);
+        }
+        $dialogueLabels = ['speaker' => 'Speaker', 'text' => 'Dialogue', 'stage_direction' => 'Stage direction', 'locked' => 'Locked'];
+        $dialogueLeaves = [];
+        foreach ($dialogueLabels as $key => $fieldLabel) {
+            $dialogueLeaves[] = $this->aggregateGenericLeaf(
+                $base . '.dialogue.lines.*.' . $key,
+                $fieldLabel,
+                $nodes,
+                'dialogue.lines.*.' . $key,
+                $source,
+                (array)$scopeConfig['dialogue']
+            );
+        }
+        $children = [
+            $this->branch($base . '.fields', 'Exchange fields', $fieldLeaves, $nodes ? 'available' : 'unavailable', $source),
+            $this->branch($base . '.speaker_map', 'Speaker map', $speakerNodes, $nodes ? 'available' : 'unavailable', $source),
+            $this->branch($base . '.recipe', 'Current recipe', $recipeLeaves, $nodes ? 'available' : 'unavailable', $source),
+            $this->branch($base . '.beats', 'Beats', $beatLeaves, $nodes ? 'available' : 'unavailable', $source),
+            $this->branch($base . '.dialogue.lines', 'Dialogue lines', $dialogueLeaves, $nodes ? 'available' : 'unavailable', $source),
+        ];
+        return $this->branch(
+            $base,
+            $label,
+            $children,
+            $nodes ? 'available' : 'unavailable',
+            $nodes ? count($nodes) . ' exchange' . (count($nodes) === 1 ? '' : 's') . ' in this preview' : 'No matching exchange in this preview'
+        );
+    }
+
+    /** @param array<int,array<string,mixed>> $nodes @return array<string,mixed> */
+    private function aggregateGenericLeaf(
+        string $path,
+        string $label,
+        array $nodes,
+        string $suffixPattern,
+        string $source,
+        ?array $dialogue = null
+    ): array {
+        $pattern = preg_quote($suffixPattern, '/');
+        $pattern = str_replace('\\*', '(\\d+)', $pattern);
+        $values = [];
+        foreach ($nodes as $node) {
+            $order = $this->exchangeOrderFromNode($node);
+            $allowedLineOrders = $dialogue !== null ? $this->limitedDialogueOrders($node, $dialogue) : null;
+            $leaves = [];
+            $this->flattenLeaves($node, $leaves);
+            foreach ($leaves as $leaf) {
+                $suffix = preg_replace('/^scene\.exchange_plan\.exchanges\.\d+\./', '', (string)$leaf['path']);
+                if (!is_string($suffix) || !preg_match('/^' . $pattern . '$/', $suffix)) {
+                    continue;
+                }
+                if ($allowedLineOrders !== null
+                    && preg_match('/^dialogue\.lines\.(\d+)\./', $suffix, $lineMatch)
+                    && !isset($allowedLineOrders[(int)$lineMatch[1]])) {
+                    continue;
+                }
+                $value = trim((string)($leaf['value'] ?? ''));
+                if ($value === '') {
+                    continue;
+                }
+                $prefix = 'Exchange ' . $order;
+                if (preg_match('/^beats\.(\d+)\./', $suffix, $match)) {
+                    $prefix .= ' · Beat ' . (int)$match[1];
+                } elseif (preg_match('/^dialogue\.lines\.(\d+)\./', $suffix, $match)) {
+                    $prefix .= ' · Line ' . (int)$match[1];
+                }
+                $values[] = $prefix . ': ' . $value;
+            }
+        }
+        return $this->leaf($path, $label, implode("\n", $values), $source);
+    }
+
+    /** @return array<string,mixed>|null */
+    private function findNodeByPath(array $node, string $path): ?array
+    {
+        if ((string)($node['path'] ?? '') === $path) {
+            return $node;
+        }
+        foreach ((array)($node['children'] ?? []) as $child) {
+            if (!is_array($child)) {
+                continue;
+            }
+            $found = $this->findNodeByPath($child, $path);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+        return null;
+    }
+
+    private function exchangeOrderFromNode(array $node): int
+    {
+        return preg_match('/^scene\.exchange_plan\.exchanges\.(\d+)$/', (string)($node['path'] ?? ''), $match)
+            ? (int)$match[1]
+            : 0;
+    }
+
+    private function genericSuffix(string $suffix): string
+    {
+        $suffix = preg_replace('/^beats\.\d+\./', 'beats.*.', $suffix) ?? $suffix;
+        return preg_replace('/^dialogue\.lines\.\d+\./', 'dialogue.lines.*.', $suffix) ?? $suffix;
+    }
+
+    /** @param array<string,mixed> $dialogue @return array<int,bool> */
+    private function limitedDialogueOrders(array $node, array $dialogue): array
+    {
+        $leaves = [];
+        $this->flattenLeaves($node, $leaves);
+        $orders = [];
+        foreach ($leaves as $leaf) {
+            if (preg_match('/\.dialogue\.lines\.(\d+)\./', (string)$leaf['path'], $match)) {
+                $orders[(int)$match[1]] = true;
+            }
+        }
+        $values = array_keys($orders);
+        sort($values, SORT_NUMERIC);
+        $limit = max(1, min(20, (int)($dialogue['line_limit_per_exchange'] ?? 5)));
+        $values = ($dialogue['take'] ?? 'first') === 'last'
+            ? array_slice($values, -$limit)
+            : array_slice($values, 0, $limit);
+        return array_fill_keys($values, true);
+    }
+
+    /** @return array<string,mixed> */
+    private function packetField(
+        array $leaf,
+        string $logicalPath,
+        string $scope,
+        ?int $exchangeOrder,
+        ?int $relativeOffset
+    ): array {
+        return [
+            'path' => (string)$leaf['path'],
+            'logical_path' => $logicalPath,
+            'label' => (string)$leaf['label'],
+            'value' => (string)$leaf['value'],
+            'source' => (string)($leaf['source'] ?? ''),
+            'scope' => $scope,
+            'exchange_order' => $exchangeOrder,
+            'relative_offset' => $relativeOffset,
+        ];
+    }
+
+    /** @param array<string,mixed> $config */
+    private function hasSelectedPrefix(string $prefix, array $config): bool
+    {
+        foreach (['include_paths', 'exclude_paths'] as $key) {
+            foreach ((array)$config[$key] as $path) {
+                if ($path === 'context' || $this->patternMatches($path, $prefix) || $this->patternMatches($prefix, $path)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** @param array<int,string> $warnings @return array<string,mixed> */
+    private function writingStyleNode(array &$warnings): array
+    {
+        $active = \Repository::getActiveRuleSet();
+        $children = [];
+        if ($active) {
+            $base = 'scene.writing_style.active_rule_set';
+            $children = [
+                $this->leaf($base . '.title', 'Style title', $active['title'] ?? '', 'rule_sets.title'),
+                $this->leaf($base . '.slug', 'Style key', $active['slug'] ?? '', 'rule_sets.slug'),
+                $this->leaf($base . '.rules_text', 'Writing rules', $active['rules_text'] ?? '', 'rule_sets.rules_text'),
+                $this->leaf($base . '.status', 'Status', $active['status'] ?? '', 'rule_sets.status'),
+                $this->leaf($base . '.active', 'Currently active', !empty($active['is_active']), 'rule_sets.is_active'),
+            ];
+        } else {
+            $warnings[] = 'No active writing style rule set is available.';
+        }
+        $activeNode = $this->branch(
+            'scene.writing_style.active_rule_set',
+            $active ? (string)$active['title'] : 'Active writing style',
+            $children,
+            $active ? 'available' : 'unavailable',
+            'Current active writing rules',
+            ['rule_set_id' => $active ? (int)$active['id'] : 0]
+        );
+        return $this->branch(
+            'scene.writing_style',
+            'Writing style',
+            [$activeNode],
+            $active ? 'available' : 'unavailable',
+            'Project writing rules'
+        );
+    }
+
+    /** @return array<string,mixed> */
+    private function bibleNode(int $sceneId, bool $includeArchived): array
+    {
+        $canonNodes = [];
+        foreach (\Repository::canonItems($sceneId, [], 200, $includeArchived) as $item) {
+            $id = (int)$item['id'];
+            $base = 'scene.bible.canon.' . $id;
+            $scope = !empty($item['scene_id']) ? 'Current scene' : 'Global';
+            $entity = trim((string)($item['entity_name'] ?? ''));
+            $label = ($entity !== '' ? $entity . ' · ' : '') . (string)$item['item_key'];
+            $canonNodes[] = $this->branch($base, $label, [
+                $this->leaf($base . '.entity_type', 'Entity type', $item['entity_type'] ?? '', 'canon_items.entity_type'),
+                $this->leaf($base . '.entity_name', 'Entity name', $item['entity_name'] ?? '', 'canon_items.entity_name'),
+                $this->leaf($base . '.item_key', 'Canon key', $item['item_key'] ?? '', 'canon_items.item_key'),
+                $this->leaf($base . '.item_value', 'Canon value', $item['item_value'] ?? '', 'canon_items.item_value'),
+                $this->leaf($base . '.status', 'Status', $item['status'] ?? '', 'canon_items.status'),
+                $this->leaf($base . '.priority', 'Priority', $item['priority'] ?? '', 'canon_items.priority'),
+                $this->leaf($base . '.source_label', 'Source', $item['source_label'] ?? '', 'canon_items.source_label'),
+                $this->leaf($base . '.scope', 'Scope', $scope, 'canon_items.scene_id'),
+            ], (string)($item['status'] ?? 'available'), $scope . ' canon variable', ['canon_item_id' => $id]);
+        }
+
+        $contextNodes = [];
+        $contextRows = \rows(
+            'SELECT ci.*, c.name AS character_name
+             FROM context_items ci
+             LEFT JOIN characters c ON c.id = ci.character_id
+             WHERE ci.status IN ("active","locked","scene_specific","arc_future","experimental","deprecated","contradiction")
+               AND (ci.scene_id IS NULL OR ci.scene_id = ?)
+             ORDER BY FIELD(ci.status,"locked","active","scene_specific","arc_future","experimental","deprecated","contradiction"), ci.updated_at DESC
+             LIMIT 200',
+            [$sceneId]
+        );
+        foreach ($contextRows as $item) {
+            $id = (int)$item['id'];
+            $base = 'scene.bible.context_items.' . $id;
+            $scope = !empty($item['scene_id']) ? 'Current scene' : 'Global';
+            $contextNodes[] = $this->branch($base, (string)$item['title'], [
+                $this->leaf($base . '.item_type', 'Bible item type', $item['item_type'] ?? '', 'context_items.item_type'),
+                $this->leaf($base . '.title', 'Bible item title', $item['title'] ?? '', 'context_items.title'),
+                $this->leaf($base . '.body', 'Bible item body', $item['body'] ?? '', 'context_items.body'),
+                $this->leaf($base . '.status', 'Status', $item['status'] ?? '', 'context_items.status'),
+                $this->leaf($base . '.tags', 'Tags', $item['tags'] ?? '', 'context_items.tags'),
+                $this->leaf($base . '.character', 'Character', $item['character_name'] ?? '', 'context_items.character_id'),
+                $this->leaf($base . '.source_label', 'Source', $item['source_label'] ?? '', 'context_items.source_label'),
+                $this->leaf($base . '.scope', 'Scope', $scope, 'context_items.scene_id'),
+            ], (string)($item['status'] ?? 'available'), $scope . ' living bible item', ['context_item_id' => $id]);
+        }
+
+        $canonBranch = $this->branch(
+            'scene.bible.canon.*',
+            'Canon variables',
+            $canonNodes,
+            $canonNodes ? 'available' : 'empty',
+            'Global and current-scene canon'
+        );
+        $contextBranch = $this->branch(
+            'scene.bible.context_items.*',
+            'Bible notes and callbacks',
+            $contextNodes,
+            $contextNodes ? 'available' : 'empty',
+            'Global and current-scene context items'
+        );
+        return $this->branch(
+            'scene.bible',
+            'Story bible',
+            [$canonBranch, $contextBranch],
+            ($canonNodes || $contextNodes) ? 'available' : 'empty',
+            'Canon, continuity, callbacks, and story notes'
+        );
     }
 
     /** @param array<string,mixed>|null $exchange @param array<string,mixed>|null $draft @return array<string,mixed> */
@@ -542,7 +1279,10 @@ final class DynamicContextTree
         $specificity = -1;
         foreach (['include_paths' => true, 'exclude_paths' => false] as $key => $included) {
             foreach ($config[$key] as $pattern) {
-                if (!$this->patternMatches($pattern, $path)) {
+                $matches = (int)($config['schema_version'] ?? 1) === 2 && $pattern === 'context'
+                    ? true
+                    : $this->patternMatches($pattern, $path);
+                if (!$matches) {
                     continue;
                 }
                 $score = $this->specificity($pattern);

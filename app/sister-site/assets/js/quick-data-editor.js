@@ -11,11 +11,20 @@
       this.csrfToken = options.csrfToken;
       this.bootstrap = null;
       this.treeResult = null;
-      this.expanded = new Set(['scene', 'scene.exchange_plan', 'scene.exchange_plan.exchanges.*']);
+      this.expanded = new Set([
+        'scene',
+        'scene.writing_style',
+        'scene.writing_style.active_rule_set',
+        'scene.bible',
+        'scene.exchange_plan',
+        'scene.exchange_plan.exchanges.*',
+      ]);
       this.query = '';
       this.editableOnly = false;
+      this.showArchived = false;
       this.activeEdit = null;
       this.savedPath = '';
+      this.lastUndo = null;
       this.renderShell();
       this.bind();
       this.start().catch((error) => this.setStatus(error.message, 'danger'));
@@ -31,10 +40,14 @@
           </label>
           <label class="quick-data-search"><span class="sr-only">Search story data</span><input type="search" data-quick-search placeholder="Search labels, values, and sources..."></label>
           <label class="quick-data-filter"><input type="checkbox" data-quick-editable-only> Editable fields only</label>
+          <label class="quick-data-filter"><input type="checkbox" data-quick-show-archived> Show archived canon</label>
+          <button type="button" class="btn primary" data-quick-add-canon>Add canon variable</button>
+          <button type="button" class="btn" data-quick-undo disabled>Undo last change</button>
           <button type="button" class="btn" data-quick-expand>Expand all</button>
           <button type="button" class="btn" data-quick-collapse>Collapse all</button>
           <button type="button" class="btn" data-quick-refresh>Refresh</button>
         </div>
+        <section class="quick-canon-form" data-quick-canon-form hidden aria-labelledby="quick-canon-form-title"></section>
         <div class="quick-data-summary">
           <span data-quick-binding>Current scene</span>
           <span data-quick-count></span>
@@ -53,6 +66,8 @@
         this.sceneId = Number(event.target.value || 0);
         this.focusedDraftId = 0;
         this.activeEdit = null;
+        this.clearUndo();
+        this.closeCanonForm();
         await this.loadTree(true);
         window.history.replaceState({}, '', `quick-data-editor.php?scene_id=${encodeURIComponent(this.sceneId)}`);
       });
@@ -63,6 +78,14 @@
       this.root.querySelector('[data-quick-editable-only]').addEventListener('change', (event) => {
         this.editableOnly = event.target.checked;
         this.renderTree();
+      });
+      this.root.querySelector('[data-quick-show-archived]').addEventListener('change', async (event) => {
+        if (!this.canLeaveEdit()) {
+          event.target.checked = this.showArchived;
+          return;
+        }
+        this.showArchived = event.target.checked;
+        await this.loadTree(false);
       });
       this.root.querySelector('[data-quick-expand]').addEventListener('click', () => {
         this.walk(this.treeResult?.tree, (node) => {
@@ -78,6 +101,11 @@
       this.root.querySelector('[data-quick-refresh]').addEventListener('click', () => {
         if (this.canLeaveEdit()) this.loadTree(false);
       });
+      this.root.querySelector('[data-quick-add-canon]').addEventListener('click', () => {
+        if (!this.canLeaveEdit()) return;
+        this.openCanonForm();
+      });
+      this.root.querySelector('[data-quick-undo]').addEventListener('click', () => this.undoLastChange());
       window.addEventListener('beforeunload', (event) => {
         if (this.activeEdit && this.editChanged()) {
           event.preventDefault();
@@ -116,6 +144,100 @@
       });
     }
 
+    openCanonForm() {
+      const form = this.root.querySelector('[data-quick-canon-form]');
+      form.hidden = false;
+      form.replaceChildren();
+      const title = document.createElement('h2');
+      title.id = 'quick-canon-form-title';
+      title.textContent = 'Add canon variable';
+      const hint = document.createElement('p');
+      hint.className = 'help-text';
+      hint.textContent = 'Archive removes a variable from live AI context without deleting it. To stack values, keep the same subject and key, then use “Add + stack next”.';
+      const fields = document.createElement('div');
+      fields.className = 'form-grid quick-canon-fields';
+      const selectField = (labelText, name, options, selected = '') => {
+        const label = document.createElement('label');
+        label.className = 'field';
+        label.append(`${labelText}`);
+        const select = document.createElement('select');
+        select.name = name;
+        options.forEach((option) => select.append(new Option(option.label, option.value)));
+        select.value = selected;
+        label.append(select);
+        return { label, control: select };
+      };
+      const inputField = (labelText, name, type = 'text') => {
+        const label = document.createElement('label');
+        label.className = 'field';
+        label.append(`${labelText}`);
+        const input = document.createElement(type === 'textarea' ? 'textarea' : 'input');
+        input.name = name;
+        if (type === 'textarea') {
+          input.rows = 5;
+        } else {
+          input.type = type;
+        }
+        label.append(input);
+        return { label, control: input };
+      };
+      const config = this.bootstrap?.canon_form || {};
+      const scope = selectField('Scope', 'scope', [
+        { value: 'global', label: 'Global project' },
+        { value: 'current_scene', label: 'Current scene only' },
+      ]);
+      const entityType = selectField('Entity type', 'entity_type', (config.entity_types || []).map((value) => ({ value, label: value })));
+      const character = selectField('Character', 'entity_id', [
+        { value: '', label: 'Choose a character' },
+        ...(config.characters || []).map((item) => ({ value: String(item.id), label: item.name })),
+      ]);
+      const entityName = inputField('Subject / entity name', 'entity_name');
+      const key = inputField('Canon key', 'item_key');
+      const value = inputField('Canon value', 'item_value', 'textarea');
+      const status = selectField('Status', 'status', (config.statuses || []).map((item) => ({ value: item, label: item })), 'active');
+      const priority = selectField('Priority', 'priority', (config.priorities || []).map((item) => ({ value: String(item), label: String(item) })), '5');
+      character.label.hidden = true;
+      const updateSubjectControl = () => {
+        const isCharacter = entityType.control.value === 'character';
+        character.label.hidden = !isCharacter;
+        entityName.label.hidden = isCharacter;
+        character.control.required = isCharacter;
+        entityName.control.required = !isCharacter;
+      };
+      entityType.control.addEventListener('change', updateSubjectControl);
+      updateSubjectControl();
+      [scope, entityType, character, entityName, key, value, status, priority].forEach((field) => fields.append(field.label));
+      const actions = document.createElement('div');
+      actions.className = 'toolbar';
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'btn';
+      cancel.textContent = 'Cancel';
+      cancel.addEventListener('click', () => {
+        this.closeCanonForm();
+      });
+      const create = document.createElement('button');
+      create.type = 'button';
+      create.className = 'btn primary';
+      create.textContent = 'Add variable';
+      create.addEventListener('click', () => this.createCanon(create, false));
+      const stack = document.createElement('button');
+      stack.type = 'button';
+      stack.className = 'btn';
+      stack.textContent = 'Add + stack next';
+      stack.addEventListener('click', () => this.createCanon(stack, true));
+      actions.append(cancel, create, stack);
+      form.append(title, hint, fields, actions);
+      entityType.control.focus();
+    }
+
+    closeCanonForm() {
+      const form = this.root.querySelector('[data-quick-canon-form]');
+      if (!form) return;
+      form.hidden = true;
+      form.replaceChildren();
+    }
+
     async loadTree(resetExpansion) {
       if (!this.sceneId) {
         this.setStatus('Create a scene before using the quick editor.', 'danger');
@@ -127,6 +249,7 @@
           action: 'tree',
           scene_id: this.sceneId,
           focused_draft_id: this.focusedDraftId || null,
+          include_archived: this.showArchived,
         });
         if (resetExpansion) this.primeExpansion();
         this.renderSummary();
@@ -138,7 +261,14 @@
     }
 
     primeExpansion() {
-      this.expanded = new Set(['scene', 'scene.exchange_plan', 'scene.exchange_plan.exchanges.*']);
+      this.expanded = new Set([
+        'scene',
+        'scene.writing_style',
+        'scene.writing_style.active_rule_set',
+        'scene.bible',
+        'scene.exchange_plan',
+        'scene.exchange_plan.exchanges.*',
+      ]);
       const firstExchange = (this.treeResult?.tree?.children || [])
         .flatMap((node) => node.path === 'scene.exchange_plan' ? (node.children || []) : [])
         .flatMap((node) => node.path === 'scene.exchange_plan.exchanges.*' ? (node.children || []) : [])[0];
@@ -224,6 +354,18 @@
         disclosure.addEventListener('click', toggle);
         label.addEventListener('click', toggle);
         header.append(disclosure, label, badge, source);
+        if (node.canon?.item_id && node.canon.status !== 'deprecated') {
+          const archive = document.createElement('button');
+          archive.type = 'button';
+          archive.className = 'btn danger quick-tree-archive';
+          archive.textContent = 'Archive';
+          archive.setAttribute('aria-label', `Archive ${node.label}`);
+          archive.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this.archiveCanon(node, archive);
+          });
+          header.append(archive);
+        }
         branch.append(header);
         container.append(branch);
         if (open) (node.children || []).forEach((child) => append(child, depth + 1));
@@ -272,6 +414,84 @@
       value.textContent = String(node.value || '').trim() ? node.value : '(empty)';
       item.append(header, value);
       return item;
+    }
+
+    async createCanon(button, keepForStacking) {
+      const form = this.root.querySelector('[data-quick-canon-form]');
+      if (!form || button.disabled) return;
+      const read = (name) => form.querySelector(`[name="${name}"]`);
+      const entityType = read('entity_type').value;
+      const entityId = entityType === 'character' ? read('entity_id').value : '';
+      const entityName = entityType === 'character' ? '' : read('entity_name').value.trim();
+      const canon = {
+        scope: read('scope').value,
+        entity_type: entityType,
+        entity_id: entityId || null,
+        entity_name: entityName,
+        item_key: read('item_key').value.trim(),
+        item_value: read('item_value').value.trim(),
+        status: read('status').value,
+        priority: read('priority').value,
+      };
+      if (!canon.item_key || !canon.item_value || (entityType === 'character' && !canon.entity_id)) {
+        this.setStatus('Choose a character when needed, then provide a canon key and value.', 'danger');
+        return;
+      }
+      button.disabled = true;
+      this.setStatus('Adding canon variable...', 'loading');
+      try {
+        const result = await this.request({
+          action: 'create_canon',
+          scene_id: this.sceneId,
+          focused_draft_id: this.focusedDraftId || null,
+          include_archived: this.showArchived,
+          canon,
+        });
+        this.treeResult = result.tree_result;
+        this.expanded.add('scene');
+        this.expanded.add('scene.bible');
+        this.expanded.add('scene.bible.canon.*');
+        this.expanded.add(result.created.path);
+        this.renderSummary();
+        this.renderTree();
+        this.setUndo(result.undo);
+        this.setStatus(`${result.created.label} added.`, 'success');
+        if (keepForStacking) {
+          read('item_value').value = '';
+          read('item_value').focus();
+        } else {
+          this.closeCanonForm();
+        }
+      } catch (error) {
+        this.setStatus(error.message, 'danger');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    async archiveCanon(node, button) {
+      const label = node.label || 'this canon variable';
+      if (!window.confirm(`Archive “${label}”? It will be removed from live AI context, but kept as a deprecated revision that you can restore later.`)) return;
+      button.disabled = true;
+      this.setStatus(`Archiving ${label}...`, 'loading');
+      try {
+        const result = await this.request({
+          action: 'archive_canon',
+          scene_id: this.sceneId,
+          focused_draft_id: this.focusedDraftId || null,
+          include_archived: this.showArchived,
+          canon_item_id: node.canon.item_id,
+          expected_status: node.canon.status,
+        });
+        this.treeResult = result.tree_result;
+        this.renderSummary();
+        this.renderTree();
+        this.setUndo(result.undo);
+        this.setStatus(`${result.archived.label} archived. Change its status from deprecated to restore it.`, 'success');
+      } catch (error) {
+        button.disabled = false;
+        this.setStatus(error.message, 'danger');
+      }
     }
 
     openEdit(node, item) {
@@ -380,6 +600,7 @@
           action: 'save',
           scene_id: this.sceneId,
           focused_draft_id: this.focusedDraftId || null,
+          include_archived: this.showArchived,
           path: node.path,
           expected_value: node.value || '',
           value: this.controlValue(),
@@ -388,6 +609,7 @@
         this.savedPath = result.saved.path;
         this.activeEdit = null;
         this.setNavigationDisabled(false);
+        this.setUndo(result.undo);
         this.renderSummary();
         this.renderTree();
         this.setStatus(`${result.saved.label} saved.`, 'success');
@@ -410,13 +632,65 @@
         '[data-quick-scene]',
         '[data-quick-search]',
         '[data-quick-editable-only]',
+        '[data-quick-show-archived]',
+        '[data-quick-add-canon]',
+        '[data-quick-undo]',
         '[data-quick-expand]',
         '[data-quick-collapse]',
         '[data-quick-refresh]',
       ].forEach((selector) => {
         const control = this.root.querySelector(selector);
-        if (control) control.disabled = disabled;
+        if (control) control.disabled = disabled || (selector === '[data-quick-undo]' && !this.lastUndo);
       });
+      this.root.querySelectorAll('[data-quick-canon-form] button, [data-quick-canon-form] input, [data-quick-canon-form] select, [data-quick-canon-form] textarea').forEach((control) => {
+        control.disabled = disabled;
+      });
+    }
+
+    setUndo(undo) {
+      this.lastUndo = undo && undo.action ? undo : null;
+      const button = this.root.querySelector('[data-quick-undo]');
+      if (!button) return;
+      button.disabled = !this.lastUndo;
+      button.textContent = this.lastUndo ? `Undo: ${this.lastUndo.label}` : 'Undo last change';
+    }
+
+    clearUndo() {
+      this.setUndo(null);
+    }
+
+    async undoLastChange() {
+      if (!this.lastUndo || !this.canLeaveEdit()) return;
+      const undo = this.lastUndo;
+      const button = this.root.querySelector('[data-quick-undo]');
+      if (button) button.disabled = true;
+      this.setStatus(`Undoing ${undo.label}...`, 'loading');
+      try {
+        const payload = {
+          action: undo.action,
+          scene_id: this.sceneId,
+          focused_draft_id: this.focusedDraftId || null,
+          include_archived: Boolean(undo.include_archived || this.showArchived),
+        };
+        if (undo.action === 'save') {
+          payload.path = undo.path;
+          payload.expected_value = undo.expected_value;
+          payload.value = undo.value;
+        } else if (undo.action === 'archive_canon') {
+          payload.canon_item_id = undo.canon_item_id;
+          payload.expected_status = undo.expected_status;
+        } else {
+          throw new Error('This change cannot be undone here.');
+        }
+        const result = await this.request(payload);
+        this.clearUndo();
+        this.treeResult = result.tree_result;
+        await this.loadTree(false);
+        this.setStatus(`${undo.label} restored.`, 'success');
+      } catch (error) {
+        if (button) button.disabled = false;
+        this.setStatus(error.message, 'danger');
+      }
     }
 
     cssEscape(value) {

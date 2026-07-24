@@ -41,6 +41,17 @@ $request = $requestValidator->validate([
 ], $scene);
 assert_true($request['target_field_key'] === 'pressure', 'Quick edit validates one registered target field');
 
+$fieldChatRequest = $requestValidator->validate([
+    'schema_version' => 1,
+    'mode' => 'field_chat',
+    'entity_id' => 12,
+    'entity_type' => 'scene',
+    'fields' => array_fill_keys(array_keys($scene['fields']), ''),
+    'target_field_key' => 'pressure',
+    'message' => 'Help me develop the pressure in more detail.',
+], $scene);
+assert_true($fieldChatRequest['target_field_key'] === 'pressure', 'Focused field chat validates one registered target field');
+
 $validator = new ClusterResponseValidator();
 $normalized = $validator->normalize(json_encode([
     'assistant_message' => 'Ready.',
@@ -67,6 +78,14 @@ try {
 }
 assert_true($threw, 'Unknown proposal fields are rejected');
 
+$threw = false;
+try {
+    $validator->normalize('{"proposals":[{"field_key":"deadline","value":"Tonight."}]}', $scene, [], [], 'field_chat', 'pressure');
+} catch (RuntimeException $e) {
+    $threw = true;
+}
+assert_true($threw, 'Focused field chat rejects proposals for other fields');
+
 $dialogueWriter = file_get_contents(__DIR__ . '/../../app/sister-site/assets/js/dialogue-writer.js') ?: '';
 $sisterJs = file_get_contents(__DIR__ . '/../../app/sister-site/assets/js/sister-site.js') ?: '';
 $endpoint = file_get_contents(__DIR__ . '/../../app/api/ai-assist/cluster.php') ?: '';
@@ -78,6 +97,8 @@ assert_true(str_contains($dialogueWriter, 'character.setup'), 'Dialogue writer e
 assert_true(str_contains($sisterJs, 'setupAiClusterAssist'), 'Sister-site JS boots AI Cluster Assist');
 assert_true(str_contains($sisterJs, 'AI Chat'), 'Cluster workspace includes the chat interface');
 assert_true(str_contains($sisterJs, 'data-ai-cluster-quick-generate'), 'Cluster workspace includes target-only quick edit');
+assert_true(str_contains($sisterJs, 'Focus chat'), 'Cluster workspace exposes a field-focused chat control');
+assert_true(str_contains($sisterJs, "'field_chat'"), 'Focused chat sends an isolated field-chat request mode');
 assert_true(str_contains($sisterJs, 'field.control.value !== proposal.base_value'), 'Cluster workspace blocks stale proposals');
 assert_true(str_contains($endpoint, 'ClusterAssistService'), 'Cluster endpoint routes to the service');
 assert_true(!str_contains($endpoint, 'save_scene_meta'), 'Cluster endpoint does not write scene records');

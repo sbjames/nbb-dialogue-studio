@@ -43,8 +43,19 @@ function quick_editor_leaf(array $node, string $path): ?array
 $stamp = (string)round(microtime(true) * 1000) . random_int(100, 999);
 $sceneId = 0;
 $draftId = 0;
+$canonItemId = 0;
+$createdCanonItemId = 0;
+$contextItemId = 0;
+$styleTitle = 'Quick writing style ' . $stamp;
+$previousActiveRuleIds = array_map('intval', array_column(rows('SELECT id FROM rule_sets WHERE is_active = 1'), 'id'));
 
 try {
+    execute_sql('UPDATE rule_sets SET is_active = 0 WHERE is_active = 1');
+    execute_sql(
+        'INSERT INTO rule_sets (slug, title, rules_text, status, is_active) VALUES (?, ?, ?, "active", 1)',
+        ['quick-writing-style-' . $stamp, $styleTitle, 'Original quick writing rules.',]
+    );
+    $originalRuleSetId = (int)db()->lastInsertId();
     execute_sql(
         "INSERT INTO scenes (slug, title, sort_order, act_number, scene_number, summary, pressure, emotional_core, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')",
         [
@@ -59,6 +70,16 @@ try {
         ]
     );
     $sceneId = (int)db()->lastInsertId();
+    execute_sql(
+        'INSERT INTO canon_items (entity_type, entity_name, item_key, item_value, status, source_label, priority) VALUES (?, ?, ?, ?, "active", ?, ?)',
+        ['character', 'Alicia', 'quick_secret_' . $stamp, 'Original canon value', 'quick-editor-test', 3]
+    );
+    $canonItemId = (int)db()->lastInsertId();
+    execute_sql(
+        'INSERT INTO context_items (item_type, title, body, status, tags, scene_id, source_label) VALUES (?, ?, ?, "active", ?, ?, ?)',
+        ['callback', 'Quick bible note ' . $stamp, 'Original bible body', 'envelope,callback', $sceneId, 'quick-editor-test']
+    );
+    $contextItemId = (int)db()->lastInsertId();
     $planId = Repository::saveSceneExchangePlan($sceneId, null, 'Quick plan ' . $stamp, [
         [
             'order' => 1,
@@ -154,8 +175,50 @@ try {
     $scenePressure = quick_editor_leaf((array)$tree['tree'], 'scene.pressure');
     quick_editor_assert(($scenePressure['value'] ?? '') === 'Original scene pressure', 'Tree displays the actual stored scene value');
     quick_editor_assert(!empty($scenePressure['editable']), 'Scene value is editable');
+    $styleRules = quick_editor_leaf((array)$tree['tree'], 'scene.writing_style.active_rule_set.rules_text');
+    quick_editor_assert(($styleRules['value'] ?? '') === 'Original quick writing rules.', 'Tree displays the active writing style');
+    quick_editor_assert(!empty($styleRules['editable']), 'Active writing rules are editable');
+    $canonValue = quick_editor_leaf((array)$tree['tree'], 'scene.bible.canon.' . $canonItemId . '.item_value');
+    quick_editor_assert(($canonValue['value'] ?? '') === 'Original canon value' && !empty($canonValue['editable']), 'Tree displays editable canon values');
+    $bibleBody = quick_editor_leaf((array)$tree['tree'], 'scene.bible.context_items.' . $contextItemId . '.body');
+    quick_editor_assert(($bibleBody['value'] ?? '') === 'Original bible body' && !empty($bibleBody['editable']), 'Tree displays editable living-bible notes');
     $parentRecipe = quick_editor_leaf((array)$tree['tree'], 'scene.exchange_plan.parent_scene_recipe_title');
     quick_editor_assert(empty($parentRecipe['editable']), 'Derived parent recipe title stays read-only');
+
+    $editor->save($sceneId, 'scene.writing_style.active_rule_set.rules_text', 'Updated quick writing rules.', 'Original quick writing rules.', null, 'quick-editor-test');
+    $activeStyle = Repository::getActiveRuleSet();
+    quick_editor_assert((int)($activeStyle['id'] ?? 0) !== $originalRuleSetId, 'Writing style edit creates an additive active version');
+    quick_editor_assert(($activeStyle['rules_text'] ?? '') === 'Updated quick writing rules.', 'New writing style version contains the edit');
+    quick_editor_assert((int)(row('SELECT is_active FROM rule_sets WHERE id = ?', [$originalRuleSetId])['is_active'] ?? 1) === 0, 'Previous writing style version is preserved as inactive');
+
+    $canonSave = $editor->save($sceneId, 'scene.bible.canon.' . $canonItemId . '.item_value', 'Updated canon value', 'Original canon value', null, 'quick-editor-test');
+    quick_editor_assert((string)(row('SELECT item_value FROM canon_items WHERE id = ?', [$canonItemId])['item_value'] ?? '') === 'Updated canon value', 'Canon value persists');
+    $editor->save($sceneId, (string)$canonSave['undo']['path'], $canonSave['undo']['value'], (string)$canonSave['undo']['expected_value'], null, 'quick-editor-test');
+    quick_editor_assert((string)(row('SELECT item_value FROM canon_items WHERE id = ?', [$canonItemId])['item_value'] ?? '') === 'Original canon value', 'Quick editor save result provides a concurrency-safe undo');
+    $createdCanon = $editor->createCanon($sceneId, [
+        'scope' => 'current_scene',
+        'entity_type' => 'object',
+        'entity_name' => 'Quick test envelope',
+        'item_key' => 'quick_stack_' . $stamp,
+        'item_value' => 'A second saved value',
+        'status' => 'active',
+        'priority' => 4,
+    ], null, 'quick-editor-test');
+    $createdCanonItemId = (int)($createdCanon['created']['id'] ?? 0);
+    quick_editor_assert($createdCanonItemId > 0, 'Quick editor can add a canon variable with typed metadata');
+    $createdCanonRow = row('SELECT * FROM canon_items WHERE id = ?', [$createdCanonItemId]);
+    quick_editor_assert((int)($createdCanonRow['scene_id'] ?? 0) === $sceneId && ($createdCanonRow['entity_type'] ?? '') === 'object', 'New canon variable keeps its selected scope and type');
+    quick_editor_assert(quick_editor_leaf((array)$createdCanon['tree_result']['tree'], 'scene.bible.canon.' . $createdCanonItemId . '.item_value') !== null, 'New canon variable appears in the editor tree');
+    $archivedCanon = $editor->archiveCanon($sceneId, $createdCanonItemId, 'active', null, 'quick-editor-test');
+    quick_editor_assert((string)(row('SELECT status FROM canon_items WHERE id = ?', [$createdCanonItemId])['status'] ?? '') === 'deprecated', 'Archive safely deprecates instead of deleting canon');
+    quick_editor_assert(!in_array($createdCanonItemId, array_map('intval', array_column(Repository::canonItems($sceneId, [], 200), 'id')), true), 'Archived canon is excluded from normal AI context');
+    quick_editor_assert(quick_editor_leaf((array)$archivedCanon['tree_result']['tree'], 'scene.bible.canon.' . $createdCanonItemId . '.status') === null, 'Archived canon is hidden until explicitly requested');
+    $archivedTree = $editor->tree($sceneId, null, true);
+    quick_editor_assert((quick_editor_leaf((array)$archivedTree['tree'], 'scene.bible.canon.' . $createdCanonItemId . '.status')['value'] ?? '') === 'deprecated', 'Show archived reveals deprecated canon for restoration');
+    $editor->save($sceneId, (string)$archivedCanon['undo']['path'], $archivedCanon['undo']['value'], (string)$archivedCanon['undo']['expected_value'], null, 'quick-editor-test', (bool)$archivedCanon['undo']['include_archived']);
+    quick_editor_assert((string)(row('SELECT status FROM canon_items WHERE id = ?', [$createdCanonItemId])['status'] ?? '') === 'active', 'Archive result provides a concurrency-safe undo');
+    $editor->save($sceneId, 'scene.bible.context_items.' . $contextItemId . '.body', 'Updated bible body', 'Original bible body', null, 'quick-editor-test');
+    quick_editor_assert((string)(row('SELECT body FROM context_items WHERE id = ?', [$contextItemId])['body'] ?? '') === 'Updated bible body', 'Living-bible body persists');
 
     $sceneSave = $editor->save($sceneId, 'scene.pressure', 'Updated scene pressure', 'Original scene pressure', null, 'quick-editor-test');
     quick_editor_assert(($sceneSave['saved']['value'] ?? '') === 'Updated scene pressure', 'Scene save returns the refreshed value');
@@ -219,8 +282,21 @@ try {
         execute_sql('DELETE FROM dgen_exchange_draft_beats WHERE draft_id = ?', [$draftId]);
         execute_sql('DELETE FROM dgen_exchange_drafts WHERE id = ?', [$draftId]);
     }
+    if ($contextItemId > 0) {
+        execute_sql('DELETE FROM context_items WHERE id = ?', [$contextItemId]);
+    }
+    if ($canonItemId > 0) {
+        execute_sql('DELETE FROM canon_items WHERE id = ?', [$canonItemId]);
+    }
+    if ($createdCanonItemId > 0) {
+        execute_sql('DELETE FROM canon_items WHERE id = ?', [$createdCanonItemId]);
+    }
     if ($sceneId > 0) {
         execute_sql('DELETE FROM scenes WHERE id = ?', [$sceneId]);
+    }
+    execute_sql('DELETE FROM rule_sets WHERE title = ?', [$styleTitle]);
+    foreach ($previousActiveRuleIds as $ruleSetId) {
+        execute_sql('UPDATE rule_sets SET is_active = 1 WHERE id = ?', [$ruleSetId]);
     }
 }
 
@@ -231,9 +307,14 @@ $navigation = read_repo_file('app/sister-site/includes/bootstrap.php');
 assert_contains($page, 'data-quick-data-editor', 'Dedicated Quick Data Editor page has its mount point');
 assert_contains($endpoint, 'sister_site_require_admin()', 'Quick editor endpoint requires authentication');
 assert_contains($endpoint, 'hash_equals(csrf_token()', 'Quick editor endpoint enforces CSRF');
+assert_contains($endpoint, "'create_canon'", 'Quick editor endpoint can add canon variables');
+assert_contains($endpoint, "'archive_canon'", 'Quick editor endpoint can archive canon variables safely');
 assert_contains($javascript, 'value.textContent', 'Tree renders actual values as text');
 assert_contains($javascript, "edit.textContent = node.editable ? 'Edit' : 'Read only'", 'Every leaf makes editability explicit');
 assert_contains($javascript, 'expected_value', 'Browser sends optimistic concurrency value');
+assert_contains($javascript, 'Add + stack next', 'Canon form supports quickly stacking additional values');
+assert_contains($javascript, 'Show archived canon', 'Quick editor has an archived canon toggle');
+assert_contains($javascript, 'Undo last change', 'Quick editor has a last-change undo control');
 assert_contains($navigation, "'quick-data-editor'", 'Quick Data Editor appears in sister-site navigation');
 
 pass('Quick Data Editor tree and allowlisted version-aware writes');

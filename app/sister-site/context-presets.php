@@ -17,7 +17,7 @@ sister_site_page_start('Context Presets', 'context-presets');
         <div>
           <p class="eyebrow">Exchange AI Assist</p>
           <h1>Context Presets</h1>
-          <p class="muted">Build a reusable scene-relative packet. The same structural choices automatically resolve against whichever scene is current.</p>
+          <p class="muted">Build a reusable context window around whichever exchange you are editing. The scene and exchange selectors below are previews only; saved presets contain generic Before, Current, and After rules—not record IDs.</p>
         </div>
         <div class="toolbar">
           <a class="btn primary" href="quick-data-editor.php<?= $sceneId > 0 ? '?scene_id=' . $sceneId : '' ?>">Edit this scene's data</a>

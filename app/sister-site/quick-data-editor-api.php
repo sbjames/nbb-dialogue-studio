@@ -29,16 +29,33 @@ try {
     $action = (string)($payload['action'] ?? 'bootstrap');
     $sceneId = (int)($payload['scene_id'] ?? 0);
     $focusedDraftId = (int)($payload['focused_draft_id'] ?? 0) ?: null;
+    $includeArchived = !empty($payload['include_archived']);
     $data = match ($action) {
         'bootstrap' => $service->bootstrap($sceneId > 0 ? $sceneId : null),
-        'tree' => $service->tree($sceneId, $focusedDraftId),
+        'tree' => $service->tree($sceneId, $focusedDraftId, $includeArchived),
         'save' => $service->save(
             $sceneId,
             (string)($payload['path'] ?? ''),
             $payload['value'] ?? '',
             (string)($payload['expected_value'] ?? ''),
             $focusedDraftId,
-            'user:' . (string)($_SESSION['user_id'] ?? 0)
+            'user:' . (string)($_SESSION['user_id'] ?? 0),
+            $includeArchived
+        ),
+        'create_canon' => $service->createCanon(
+            $sceneId,
+            is_array($payload['canon'] ?? null) ? $payload['canon'] : [],
+            $focusedDraftId,
+            'user:' . (string)($_SESSION['user_id'] ?? 0),
+            $includeArchived
+        ),
+        'archive_canon' => $service->archiveCanon(
+            $sceneId,
+            (int)($payload['canon_item_id'] ?? 0),
+            (string)($payload['expected_status'] ?? ''),
+            $focusedDraftId,
+            'user:' . (string)($_SESSION['user_id'] ?? 0),
+            $includeArchived
         ),
         default => throw new RuntimeException('Unknown Quick Data Editor action.'),
     };

@@ -2,14 +2,19 @@
   'use strict';
 
   const DEFAULT_CONFIG = () => ({
-    schema_version: 1,
-    root: 'current_scene',
+    schema_version: 2,
+    root: 'focused_exchange',
     include_paths: [],
     exclude_paths: [],
-    dialogue: { line_limit_per_exchange: 5 },
+    exchange_window: {
+      before: { range: 'nearest', count: 1, dialogue: { line_limit_per_exchange: 5, take: 'last' } },
+      current: { range: 'current', count: 1, dialogue: { line_limit_per_exchange: 5, take: 'first' } },
+      after: { range: 'nearest', count: 1, dialogue: { line_limit_per_exchange: 5, take: 'first' } },
+    },
   });
 
   const matches = (pattern, path) => {
+    if (pattern === 'context') return true;
     const patternParts = String(pattern).split('.');
     const pathParts = String(path).split('.');
     if (patternParts.length > pathParts.length) return false;
@@ -39,13 +44,34 @@
 
   const cloneConfig = (config) => {
     const source = config && typeof config === 'object' ? config : DEFAULT_CONFIG();
+    if (Number(source.schema_version || 1) === 1) {
+      return {
+        schema_version: 1,
+        root: 'current_scene',
+        include_paths: Array.from(new Set(Array.isArray(source.include_paths) ? source.include_paths.map(String) : [])),
+        exclude_paths: Array.from(new Set(Array.isArray(source.exclude_paths) ? source.exclude_paths.map(String) : [])),
+        dialogue: {
+          line_limit_per_exchange: Math.max(1, Math.min(20, Number(source.dialogue?.line_limit_per_exchange) || 5)),
+        },
+      };
+    }
+    const normalizeScope = (scope, name) => ({
+      range: name === 'current' ? 'current' : (scope?.range === 'all' ? 'all' : 'nearest'),
+      count: Math.max(1, Math.min(20, Number(scope?.count) || 1)),
+      dialogue: {
+        line_limit_per_exchange: Math.max(1, Math.min(20, Number(scope?.dialogue?.line_limit_per_exchange) || 5)),
+        take: scope?.dialogue?.take === 'last' ? 'last' : 'first',
+      },
+    });
     return {
-      schema_version: 1,
-      root: 'current_scene',
+      schema_version: 2,
+      root: 'focused_exchange',
       include_paths: Array.from(new Set(Array.isArray(source.include_paths) ? source.include_paths.map(String) : [])),
       exclude_paths: Array.from(new Set(Array.isArray(source.exclude_paths) ? source.exclude_paths.map(String) : [])),
-      dialogue: {
-        line_limit_per_exchange: Math.max(1, Math.min(20, Number(source.dialogue?.line_limit_per_exchange) || 5)),
+      exchange_window: {
+        before: normalizeScope(source.exchange_window?.before, 'before'),
+        current: normalizeScope(source.exchange_window?.current, 'current'),
+        after: normalizeScope(source.exchange_window?.after, 'after'),
       },
     };
   };
@@ -59,13 +85,25 @@
       this.compact = Boolean(options.compact);
       this.sceneId = Number(options.sceneId || 0);
       this.focusedDraftId = Number(options.focusedDraftId || 0);
+      this.focusedExchangeOrder = Number(options.focusedExchangeOrder || 0);
       this.templateId = Number(options.templateId || 0);
       this.templateVersion = 0;
       this.config = DEFAULT_CONFIG();
       this.bootstrap = null;
       this.treeResult = null;
       this.packet = null;
-      this.expanded = new Set(['scene', 'scene.exchange_plan', 'scene.exchange_plan.exchanges.*']);
+      this.expanded = new Set([
+        'context',
+        'scene',
+        'scene.writing_style',
+        'scene.writing_style.active_rule_set',
+        'scene.bible',
+        'scene.exchange_plan',
+        'exchange_window',
+        'exchange_window.before',
+        'exchange_window.current',
+        'exchange_window.after',
+      ]);
       this.query = '';
       this.dirty = false;
       this.previewTimer = 0;
@@ -82,13 +120,35 @@
           <label class="field context-template-picker">Template
             <select data-context-template></select>
           </label>
-          <label class="field context-scene-picker">Scene binding
+          <label class="field context-scene-picker">Preview scene
             <select data-context-scene></select>
           </label>
-          <span class="context-binding" data-context-binding>Current scene</span>
-          <label class="field context-line-limit">Dialogue lines per exchange
+          <label class="field context-focus-picker">Preview focused exchange
+            <select data-context-focus></select>
+          </label>
+          <span class="context-binding" data-context-binding>Resolves around the focused exchange</span>
+          <label class="field context-line-limit" data-context-legacy-lines hidden>Dialogue lines per exchange
             <input type="number" min="1" max="20" step="1" value="5" data-context-line-limit>
           </label>
+        </section>
+        <section class="context-window-settings" data-context-window-settings aria-label="Focused exchange window">
+          <article class="context-window-card is-before" data-context-window-card="before">
+            <div><strong>Before</strong><small>Previous exchange context</small></div>
+            <label>Range<select data-context-window-range="before"><option value="nearest">Nearest</option><option value="all">All previous</option></select></label>
+            <label data-context-window-count-wrap="before">Exchanges<input type="number" min="1" max="20" step="1" data-context-window-count="before"></label>
+            <label>Dialogue<input type="number" min="1" max="20" step="1" data-context-window-lines="before"><span>last lines each</span></label>
+          </article>
+          <article class="context-window-card is-current" data-context-window-card="current">
+            <div><strong>Current</strong><small>The exchange being edited</small></div>
+            <label>Dialogue<input type="number" min="1" max="20" step="1" data-context-window-lines="current"><span>lines</span></label>
+            <label>Take<select data-context-window-take="current"><option value="first">First lines</option><option value="last">Last lines</option></select></label>
+          </article>
+          <article class="context-window-card is-after" data-context-window-card="after">
+            <div><strong>After</strong><small>Following exchange context</small></div>
+            <label>Range<select data-context-window-range="after"><option value="nearest">Nearest</option><option value="all">All following</option></select></label>
+            <label data-context-window-count-wrap="after">Exchanges<input type="number" min="1" max="20" step="1" data-context-window-count="after"></label>
+            <label>Dialogue<input type="number" min="1" max="20" step="1" data-context-window-lines="after"><span>first lines each</span></label>
+          </article>
         </section>
         <details class="context-template-details" open>
           <summary>Template details and versioning</summary>
@@ -129,6 +189,7 @@
         this.root.querySelector('[data-context-full-page]').hidden = true;
       } else {
         this.root.querySelector('.context-scene-picker').hidden = true;
+        this.root.querySelector('.context-focus-picker').hidden = true;
       }
     }
 
@@ -136,12 +197,39 @@
       this.root.querySelector('[data-context-template]').addEventListener('change', (event) => this.chooseTemplate(Number(event.target.value || 0)));
       this.root.querySelector('[data-context-scene]').addEventListener('change', (event) => {
         this.sceneId = Number(event.target.value || 0);
-        this.dirty = true;
+        this.focusedExchangeOrder = 0;
+        this.loadTree();
+      });
+      this.root.querySelector('[data-context-focus]').addEventListener('change', (event) => {
+        this.focusedExchangeOrder = Number(event.target.value || 0);
         this.loadTree();
       });
       this.root.querySelector('[data-context-line-limit]').addEventListener('change', (event) => {
         event.target.value = String(Math.max(1, Math.min(20, Number(event.target.value) || 5)));
         this.config.dialogue.line_limit_per_exchange = Number(event.target.value);
+        this.markDirty();
+      });
+      ['before', 'after'].forEach((scope) => {
+        this.root.querySelector(`[data-context-window-range="${scope}"]`).addEventListener('change', (event) => {
+          this.config.exchange_window[scope].range = event.target.value === 'all' ? 'all' : 'nearest';
+          this.syncWindowControls();
+          this.markDirty(true);
+        });
+        this.root.querySelector(`[data-context-window-count="${scope}"]`).addEventListener('change', (event) => {
+          event.target.value = String(Math.max(1, Math.min(20, Number(event.target.value) || 1)));
+          this.config.exchange_window[scope].count = Number(event.target.value);
+          this.markDirty(true);
+        });
+      });
+      ['before', 'current', 'after'].forEach((scope) => {
+        this.root.querySelector(`[data-context-window-lines="${scope}"]`).addEventListener('change', (event) => {
+          event.target.value = String(Math.max(1, Math.min(20, Number(event.target.value) || 5)));
+          this.config.exchange_window[scope].dialogue.line_limit_per_exchange = Number(event.target.value);
+          this.markDirty();
+        });
+      });
+      this.root.querySelector('[data-context-window-take="current"]').addEventListener('change', (event) => {
+        this.config.exchange_window.current.dialogue.take = event.target.value === 'last' ? 'last' : 'first';
         this.markDirty();
       });
       this.root.querySelector('[data-context-search]').addEventListener('input', (event) => {
@@ -151,7 +239,7 @@
       this.root.querySelector('[data-context-expand-selected]').addEventListener('click', () => this.expandSelected());
       this.root.querySelector('[data-context-collapse]').addEventListener('click', () => { this.expanded.clear(); this.renderTree(); });
       this.root.querySelector('[data-context-select-all]').addEventListener('click', () => {
-        this.config.include_paths = ['scene'];
+        this.config.include_paths = [Number(this.config.schema_version || 1) === 2 ? 'context' : 'scene'];
         this.config.exclude_paths = [];
         this.markDirty();
       });
@@ -181,6 +269,7 @@
     async load(overrides = {}) {
       if (overrides.sceneId) this.sceneId = Number(overrides.sceneId);
       if (overrides.focusedDraftId) this.focusedDraftId = Number(overrides.focusedDraftId);
+      if (overrides.focusedExchangeOrder) this.focusedExchangeOrder = Number(overrides.focusedExchangeOrder);
       if (overrides.templateId !== undefined) this.templateId = Number(overrides.templateId || 0);
       this.setStatus('Loading context presets...', 'loading');
       this.bootstrap = await this.request({ action: 'bootstrap', scene_id: this.sceneId || '' });
@@ -190,7 +279,7 @@
       if (overrides.selectionConfig && typeof overrides.selectionConfig === 'object') {
         this.config = cloneConfig(overrides.selectionConfig);
         this.dirty = true;
-        this.root.querySelector('[data-context-line-limit]').value = String(this.config.dialogue.line_limit_per_exchange);
+        this.syncWindowControls();
       }
       await this.loadTree();
     }
@@ -212,6 +301,9 @@
         templateSelect.append(new Option(`${template.name} · v${version}`, String(template.id)));
       });
       templateSelect.value = this.templateId ? String(this.templateId) : '';
+      const focusSelect = this.root.querySelector('[data-context-focus]');
+      focusSelect.replaceChildren(new Option('Loading exchanges...', ''));
+      focusSelect.disabled = true;
     }
 
     chooseTemplate(templateId, reloadTree = true) {
@@ -223,11 +315,32 @@
       this.root.querySelector('[data-context-name]').value = template?.name || '';
       this.root.querySelector('[data-context-description]').value = template?.description || '';
       this.root.querySelector('[data-context-change-note]').value = '';
-      this.root.querySelector('[data-context-line-limit]').value = String(this.config.dialogue.line_limit_per_exchange);
+      this.syncWindowControls();
       this.root.querySelector('[data-context-archive]').disabled = !template;
       this.root.querySelector('[data-context-full-page]').href = `context-presets.php?scene_id=${encodeURIComponent(this.sceneId)}${template ? `&template_id=${encodeURIComponent(template.id)}` : ''}`;
       this.dirty = false;
       if (reloadTree) this.loadTree();
+    }
+
+    syncWindowControls() {
+      const generic = Number(this.config.schema_version || 1) === 2;
+      this.root.querySelector('[data-context-window-settings]').hidden = !generic;
+      this.root.querySelector('[data-context-legacy-lines]').hidden = generic;
+      this.root.classList.toggle('is-legacy-context', !generic);
+      if (!generic) {
+        this.root.querySelector('[data-context-line-limit]').value = String(this.config.dialogue?.line_limit_per_exchange || 5);
+        return;
+      }
+      ['before', 'after'].forEach((scope) => {
+        const settings = this.config.exchange_window[scope];
+        this.root.querySelector(`[data-context-window-range="${scope}"]`).value = settings.range;
+        this.root.querySelector(`[data-context-window-count="${scope}"]`).value = String(settings.count);
+        this.root.querySelector(`[data-context-window-count-wrap="${scope}"]`).hidden = settings.range === 'all';
+      });
+      ['before', 'current', 'after'].forEach((scope) => {
+        this.root.querySelector(`[data-context-window-lines="${scope}"]`).value = String(this.config.exchange_window[scope].dialogue.line_limit_per_exchange);
+      });
+      this.root.querySelector('[data-context-window-take="current"]').value = this.config.exchange_window.current.dialogue.take;
     }
 
     async loadTree() {
@@ -241,14 +354,37 @@
           action: 'tree',
           scene_id: this.sceneId,
           focused_draft_id: this.focusedDraftId || null,
+          focused_exchange_order: this.focusedExchangeOrder || null,
+          config: cloneConfig(this.config),
         });
-        this.root.querySelector('[data-context-binding]').textContent = `Bound to current scene: ${this.treeResult.binding.scene_title}`;
+        this.renderFocusSelector();
+        const binding = this.treeResult.binding || {};
+        this.root.querySelector('[data-context-binding]').textContent = Number(this.config.schema_version || 1) === 2
+          ? `Preview: ${binding.scene_title || 'scene'} · ${binding.focused_exchange_label || 'choose an exchange'} · follows the focused exchange at AI run time`
+          : `Legacy positional preview: ${binding.scene_title || 'scene'}`;
         this.renderTree();
         await this.preview();
         this.setStatus('Context tree ready.', 'success');
       } catch (error) {
         this.setStatus(error.message, 'danger');
       }
+    }
+
+    renderFocusSelector() {
+      const select = this.root.querySelector('[data-context-focus]');
+      const generic = Number(this.config.schema_version || 1) === 2;
+      this.root.querySelector('.context-focus-picker').hidden = this.compact || !generic;
+      select.replaceChildren();
+      const options = this.treeResult?.binding?.exchange_options || [];
+      if (!options.length) {
+        select.append(new Option('No exchanges in preview scene', ''));
+        select.disabled = true;
+        return;
+      }
+      options.forEach((exchange) => select.append(new Option(exchange.label, String(exchange.order))));
+      this.focusedExchangeOrder = Number(this.treeResult.binding.focused_exchange_order || options[0].order || 0);
+      select.value = String(this.focusedExchangeOrder);
+      select.disabled = Boolean(this.focusedDraftId);
     }
 
     visibleNode(node) {
@@ -279,6 +415,7 @@
         if (!this.visibleNode(node)) return;
         const item = document.createElement('div');
         item.className = `context-tree-item is-${node.kind}`;
+        item.dataset.path = node.path;
         item.setAttribute('role', 'treeitem');
         item.setAttribute('aria-level', String(depth + 1));
         const row = document.createElement('div');
@@ -348,9 +485,13 @@
       this.markDirty();
     }
 
-    markDirty() {
+    markDirty(reloadTree = false) {
       this.dirty = true;
       this.packet = null;
+      if (reloadTree) {
+        this.loadTree();
+        return;
+      }
       this.renderTree();
       window.clearTimeout(this.previewTimer);
       this.previewTimer = window.setTimeout(() => this.preview(), 180);
@@ -380,6 +521,7 @@
           action: 'preview',
           scene_id: this.sceneId,
           focused_draft_id: this.focusedDraftId || null,
+          focused_exchange_order: this.focusedExchangeOrder || null,
           ...this.payloadForSelection(),
         });
         this.renderPacket();
@@ -398,12 +540,16 @@
       stats.replaceChildren();
       warnings.replaceChildren();
       const values = this.packet?.stats || {};
-      [
+      const statRows = [
         ['Fields', values.field_count || 0],
         ['Exchanges', values.exchange_count || 0],
         ['Dialogue lines', values.dialogue_line_count || 0],
         ['Est. tokens', values.estimated_tokens || 0],
-      ].forEach(([label, value]) => {
+      ];
+      if (Number(this.packet?.schema_version || 1) === 2) {
+        statRows.splice(2, 0, ['Before / current / after', `${values.before_exchange_count || 0} / ${values.current_exchange_count || 0} / ${values.after_exchange_count || 0}`]);
+      }
+      statRows.forEach(([label, value]) => {
         const item = document.createElement('span');
         item.innerHTML = `<strong>${value}</strong><small>${label}</small>`;
         stats.append(item);
@@ -438,6 +584,7 @@
         this.templateId = Number(result.template.id);
         this.renderSelectors();
         this.chooseTemplate(this.templateId, false);
+        this.renderFocusSelector();
         this.renderTree();
         await this.preview();
         this.setStatus(`Saved ${result.template.name} as version ${result.template.current_version_number}.`, 'success');

@@ -1567,6 +1567,7 @@
                 <header class="ai-cluster-panel-head">
                   <h2 id="ai-cluster-chat-heading">AI Chat</h2>
                   <div class="ai-cluster-chat-controls">
+                    <button type="button" class="ai-cluster-chat-focus" data-ai-cluster-clear-focus hidden></button>
                     <label class="sr-only" for="ai-cluster-provider">Provider</label>
                     <select id="ai-cluster-provider" data-ai-cluster-provider aria-label="AI provider"></select>
                     <label class="sr-only" for="ai-cluster-model">Model</label>
@@ -1648,6 +1649,7 @@
       qs('[data-ai-cluster-model]', modal)?.addEventListener('change', saveControls);
       qs('[data-ai-cluster-context]', modal)?.addEventListener('click', openContext);
       qs('[data-ai-cluster-context-close]', modal)?.addEventListener('click', closeContext);
+      qs('[data-ai-cluster-clear-focus]', modal)?.addEventListener('click', () => setChatFocus(null));
       qsa('[data-ai-cluster-quick-close]', modal).forEach((button) => button.addEventListener('click', closeQuick));
       qs('[data-ai-cluster-quick-generate]', modal)?.addEventListener('click', generateQuick);
       qs('[data-ai-cluster-quick-apply]', modal)?.addEventListener('click', applyQuick);
@@ -1676,6 +1678,8 @@
           changed: new Map(),
           proposals: new Map(),
           chat: [],
+          fieldChats: new Map(),
+          focusedFieldKey: null,
           providerId: '',
           model: '',
           promptId: '',
@@ -1863,6 +1867,11 @@
         edit.className = 'ai-cluster-edit';
         edit.textContent = '+ AI edit';
         edit.addEventListener('click', () => openQuick(field));
+        const focus = document.createElement('button');
+        focus.type = 'button';
+        focus.className = 'ai-cluster-focus';
+        focus.dataset.fieldFocus = '';
+        focus.addEventListener('click', () => setChatFocus(field));
         const lock = document.createElement('button');
         lock.type = 'button';
         lock.className = 'ai-cluster-lock';
@@ -1874,7 +1883,7 @@
         revert.dataset.fieldRevert = '';
         revert.textContent = 'Revert AI change';
         revert.addEventListener('click', () => revertField(field.key));
-        actions.append(edit, lock, revert);
+        actions.append(edit, focus, lock, revert);
         card.append(header, controlWrap, actions);
         container.append(card);
         field.card = card;
@@ -1919,6 +1928,12 @@
       const revert = qs('[data-field-revert]', field.card);
       revert.hidden = !changed;
       qs('.ai-cluster-edit', field.card).disabled = locked;
+      const focus = qs('[data-field-focus]', field.card);
+      const isFocused = session.focusedFieldKey === field.key;
+      focus.disabled = locked;
+      focus.textContent = isFocused ? 'Chat focused' : 'Focus chat';
+      focus.setAttribute('aria-pressed', isFocused ? 'true' : 'false');
+      focus.title = isFocused ? `Chat is focused on ${field.definition.label}` : `Discuss only ${field.definition.label} with the AI`;
     }
 
     function toggleLock(key) {
@@ -1926,22 +1941,51 @@
       if (!session) return;
       if (session.locked.has(key)) session.locked.delete(key);
       else session.locked.add(key);
+      if (session.locked.has(key) && session.focusedFieldKey === key) setChatFocus(null);
       const field = session.fields.find((item) => item.key === key);
       if (field) updateFieldCard(session, field);
       renderProposals(session);
     }
 
+    function setChatFocus(field) {
+      const session = runtime.active;
+      if (!session || (field && session.locked.has(field.key))) return;
+      session.focusedFieldKey = field?.key || null;
+      if (field && !session.fieldChats.has(field.key)) session.fieldChats.set(field.key, []);
+      session.fields.forEach((item) => updateFieldCard(session, item));
+      renderChat(session);
+      qs('[data-ai-cluster-message]')?.focus();
+      setStatus(field
+        ? `Chat focused on ${field.definition.label}. Only this field can be proposed.`
+        : 'Chat returned to the full cluster.', 'ready');
+    }
+
     function renderChat(session) {
       const container = qs('[data-ai-cluster-chat]');
+      const focusedField = session.focusedFieldKey
+        ? session.fields.find((field) => field.key === session.focusedFieldKey) || null
+        : null;
+      const chat = focusedField
+        ? (session.fieldChats.get(focusedField.key) || [])
+        : session.chat;
+      const focusButton = qs('[data-ai-cluster-clear-focus]');
+      const input = qs('[data-ai-cluster-message]');
+      focusButton.hidden = !focusedField;
+      focusButton.textContent = focusedField ? `Focused: ${focusedField.definition.label} ×` : '';
+      input.placeholder = focusedField
+        ? `Discuss ${focusedField.definition.label} in detail...`
+        : 'Ask the AI to adjust this cluster...';
       container.replaceChildren();
-      if (!session.chat.length) {
+      if (!chat.length) {
         const empty = document.createElement('p');
         empty.className = 'ai-cluster-chat-empty';
-        empty.textContent = 'Ask for a coordinated adjustment, or generate a complete cluster review.';
+        empty.textContent = focusedField
+          ? `Chat is focused on ${focusedField.definition.label}. The AI can discuss and propose changes only for this field.`
+          : 'Ask for a coordinated adjustment, or generate a complete cluster review.';
         container.append(empty);
         return;
       }
-      session.chat.forEach((message) => {
+      chat.forEach((message) => {
         const wrap = document.createElement('div');
         wrap.className = `ai-cluster-chat-message is-${message.role}`;
         const body = document.createElement('p');
@@ -1959,14 +2003,21 @@
       const input = qs('[data-ai-cluster-message]');
       const message = input.value.trim();
       if (!message) {
-        setStatus('Enter a request for the cluster.', 'error');
+        setStatus('Enter a request for the AI.', 'error');
         input.focus();
         return;
       }
       try {
-        const result = await request('cluster_chat', message, null);
-        runtime.active.chat.push({ role: 'user', content: message, time: now() });
-        runtime.active.chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
+        const focusedField = runtime.active.focusedFieldKey
+          ? runtime.active.fields.find((field) => field.key === runtime.active.focusedFieldKey) || null
+          : null;
+        const result = await request(focusedField ? 'field_chat' : 'cluster_chat', message, focusedField?.key || null);
+        const chat = focusedField
+          ? (runtime.active.fieldChats.get(focusedField.key) || [])
+          : runtime.active.chat;
+        if (focusedField && !runtime.active.fieldChats.has(focusedField.key)) runtime.active.fieldChats.set(focusedField.key, chat);
+        chat.push({ role: 'user', content: message, time: now() });
+        chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
         input.value = '';
         mergeProposals(runtime.active, result.proposals || []);
         renderChat(runtime.active);
@@ -1979,6 +2030,7 @@
 
     async function generateCluster() {
       if (runtime.busy || !runtime.active) return;
+      if (runtime.active.focusedFieldKey) setChatFocus(null);
       const input = qs('[data-ai-cluster-message]');
       const message = input.value.trim() || 'Review the whole cluster and propose only the coordinated changes that materially improve it.';
       try {
@@ -2009,7 +2061,11 @@
         entity_id: runtime.trigger.dataset.aiClusterEntityId,
         parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '',
         message,
-        history: session.chat.slice(-8).map(({ role, content }) => ({ role, content })),
+        history: (mode === 'field_chat' && targetFieldKey
+          ? (session.fieldChats.get(targetFieldKey) || [])
+          : mode === 'cluster_chat' || mode === 'generate_cluster'
+            ? session.chat
+            : []).slice(-8).map(({ role, content }) => ({ role, content })),
         fields: Object.fromEntries(session.fields.map((field) => [field.key, field.control.value || ''])),
         locked_fields: Array.from(session.locked),
         target_field_key: targetFieldKey,
@@ -2174,9 +2230,10 @@
 
     function clearChat() {
       if (!runtime.active) return;
-      runtime.active.chat = [];
+      if (runtime.active.focusedFieldKey) runtime.active.fieldChats.set(runtime.active.focusedFieldKey, []);
+      else runtime.active.chat = [];
       renderChat(runtime.active);
-      setStatus('Chat cleared. Pending proposals and draft fields were preserved.', 'ready');
+      setStatus('This chat was cleared. Pending proposals and draft fields were preserved.', 'ready');
     }
 
     function openContext() {

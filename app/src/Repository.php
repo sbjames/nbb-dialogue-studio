@@ -2358,10 +2358,13 @@ final class Repository
         return $types;
     }
 
-    public static function canonItems(?int $sceneId = null, array $characterNames = [], int $limit = 40): array
+    public static function canonItems(?int $sceneId = null, array $characterNames = [], int $limit = 40, bool $includeArchived = false): array
     {
         $params = [];
-        $parts = ['status IN ("active", "locked", "scene_specific", "arc_future", "deprecated", "experimental", "contradiction")'];
+        $statuses = $includeArchived
+            ? '"active", "locked", "scene_specific", "arc_future", "experimental", "deprecated", "contradiction"'
+            : '"active", "locked", "scene_specific", "arc_future", "experimental", "contradiction"';
+        $parts = ['status IN (' . $statuses . ')'];
         if ($sceneId !== null) {
             $parts[] = '(scene_id IS NULL OR scene_id = ?)';
             $params[] = $sceneId;

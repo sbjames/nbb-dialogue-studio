@@ -206,6 +206,7 @@ final class ClusterAssistService
         ], $field, $preset['items'] ?? []);
         $modeInstruction = match ($request['mode']) {
             'quick_edit' => 'Quick edit only field ' . $request['target_field_key'] . '. Return at most one change for that exact field.',
+            'field_chat' => 'Discuss only field ' . $request['target_field_key'] . '. Answer conversationally and, if proposing a change, return at most one change for that exact field.',
             'cluster_chat' => 'Respond conversationally to the user request and propose only changes that materially improve the cluster.',
             default => 'Review the whole cluster and generate a coordinated set of selective improvements.',
         };
@@ -265,6 +266,9 @@ final class ClusterAssistService
     {
         $changes = [];
         foreach ($compiled['request']['fields'] as $key => $value) {
+            if (in_array($compiled['request']['mode'], ['quick_edit', 'field_chat'], true) && $key !== $compiled['request']['target_field_key']) {
+                continue;
+            }
             if (in_array($key, $compiled['request']['locked_fields'], true)) {
                 continue;
             }

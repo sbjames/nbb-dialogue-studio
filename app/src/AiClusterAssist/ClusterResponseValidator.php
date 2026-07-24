@@ -49,8 +49,8 @@ final class ClusterResponseValidator
                 throw new \RuntimeException('Provider proposed the same cluster field more than once.');
             }
             $seen[$fieldKey] = true;
-            if ($mode === 'quick_edit' && $fieldKey !== $targetFieldKey) {
-                throw new \RuntimeException('Quick edit returned a proposal for the wrong field.');
+            if (in_array($mode, ['quick_edit', 'field_chat'], true) && $fieldKey !== $targetFieldKey) {
+                throw new \RuntimeException('Focused AI work returned a proposal for the wrong field.');
             }
             if (isset($locked[$fieldKey])) {
                 $warnings[] = $allowed[$fieldKey]['label'] . ' was ignored because it is AI locked.';
@@ -85,8 +85,8 @@ final class ClusterResponseValidator
                 'rationale' => $reason,
             ];
         }
-        if ($mode === 'quick_edit' && count($proposals) > 1) {
-            throw new \RuntimeException('Quick edit returned more than one proposal.');
+        if (in_array($mode, ['quick_edit', 'field_chat'], true) && count($proposals) > 1) {
+            throw new \RuntimeException('Focused AI work returned more than one proposal.');
         }
         return [
             'assistant_message' => $message !== '' ? $message : 'I reviewed the cluster and prepared the changes that improve it.',

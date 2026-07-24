@@ -23,11 +23,14 @@ final class DynamicContextService
         $requestedScene = $this->positiveInt($payload['scene_id'] ?? null);
         $activeScene = $requestedScene ?? \Repository::getCurrentSceneId() ?? ($scenes ? (int)$scenes[0]['id'] : null);
         return [
-            'schema_version' => 1,
+            'schema_version' => 2,
             'active_scene_id' => $activeScene,
             'scenes' => $scenes,
             'templates' => $this->templates->activeTemplates(),
-            'defaults' => $this->treeBuilder->normalizeConfig([]),
+            'defaults' => $this->treeBuilder->normalizeConfig([
+                'schema_version' => 2,
+                'root' => 'focused_exchange',
+            ]),
         ];
     }
 
@@ -36,6 +39,17 @@ final class DynamicContextService
     {
         Database::ensureSchema();
         $sceneId = $this->requireSceneId($payload);
+        $config = is_array($payload['config'] ?? null)
+            ? $this->treeBuilder->normalizeConfig($payload['config'])
+            : $this->treeBuilder->normalizeConfig(['schema_version' => 2, 'root' => 'focused_exchange']);
+        if ((int)$config['schema_version'] === 2) {
+            return $this->treeBuilder->genericTree(
+                $sceneId,
+                $config,
+                $this->positiveInt($payload['focused_draft_id'] ?? null),
+                $this->positiveInt($payload['focused_exchange_order'] ?? null)
+            );
+        }
         return $this->treeBuilder->tree($sceneId, $this->positiveInt($payload['focused_draft_id'] ?? null));
     }
 
@@ -48,7 +62,8 @@ final class DynamicContextService
             $this->positiveInt($payload['focused_draft_id'] ?? null),
             $this->positiveInt($payload['template_id'] ?? null),
             $this->positiveInt($payload['template_version'] ?? null),
-            is_array($payload['config'] ?? null) ? $payload['config'] : null
+            is_array($payload['config'] ?? null) ? $payload['config'] : null,
+            $this->positiveInt($payload['focused_exchange_order'] ?? null)
         ) ?? throw new \RuntimeException('Choose a context template or select context fields.');
     }
 
@@ -95,7 +110,8 @@ final class DynamicContextService
         ?int $focusedDraftId,
         ?int $templateId,
         ?int $templateVersion,
-        ?array $selection
+        ?array $selection,
+        ?int $focusedExchangeOrder = null
     ): ?array {
         Database::ensureSchema();
         $templateMeta = null;
@@ -115,7 +131,7 @@ final class DynamicContextService
             return null;
         }
 
-        $packet = $this->treeBuilder->preview($sceneId, $config, $focusedDraftId);
+        $packet = $this->treeBuilder->preview($sceneId, $config, $focusedDraftId, $focusedExchangeOrder);
         $packet['template'] = $templateMeta;
         return $packet;
     }

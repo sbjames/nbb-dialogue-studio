@@ -13,7 +13,7 @@ final class ClusterRequestValidator
             throw new \RuntimeException('Unsupported AI Cluster Assist schema version.');
         }
         $mode = (string)($payload['mode'] ?? 'generate_cluster');
-        if (!in_array($mode, ['cluster_chat', 'generate_cluster', 'quick_edit'], true)) {
+        if (!in_array($mode, ['cluster_chat', 'field_chat', 'generate_cluster', 'quick_edit'], true)) {
             throw new \RuntimeException('Unsupported AI Cluster Assist mode.');
         }
         $entityId = $this->positiveInt($payload['entity_id'] ?? ($payload['entity']['id'] ?? null));
@@ -64,11 +64,11 @@ final class ClusterRequestValidator
         }
 
         $target = trim((string)($payload['target_field_key'] ?? ''));
-        if ($mode === 'quick_edit' && ($target === '' || !isset($allowed[$target]))) {
-            throw new \RuntimeException('Quick edit requires one registered target field.');
+        if (in_array($mode, ['quick_edit', 'field_chat'], true) && ($target === '' || !isset($allowed[$target]))) {
+            throw new \RuntimeException('Focused AI work requires one registered target field.');
         }
         if ($target !== '' && !isset($allowed[$target])) {
-            throw new \RuntimeException('Quick edit target is not registered.');
+            throw new \RuntimeException('Focused AI target is not registered.');
         }
         if ($target !== '' && isset($locked[$target])) {
             throw new \RuntimeException('Unlock this field before using AI Edit.');

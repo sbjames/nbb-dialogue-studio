@@ -6,7 +6,10 @@ namespace App\AiAssist;
 final class EditableContextTree
 {
     private const STATUS_OPTIONS = ['active', 'experimental', 'deprecated', 'locked'];
+    private const WRITING_STYLE_STATUS_OPTIONS = ['active', 'locked'];
+    private const BIBLE_STATUS_OPTIONS = ['active', 'experimental', 'deprecated', 'locked', 'scene_specific', 'arc_future', 'contradiction'];
     private const RELATIONSHIP_OPTIONS = ['starts', 'intensifies', 'complicates', 'reverses', 'delays', 'fulfills', 'transitions'];
+    private const CANON_ENTITY_TYPES = ['project', 'character', 'scene', 'location', 'object', 'event', 'relationship', 'organization', 'rule'];
 
     public function __construct(private DynamicContextTree $treeBuilder = new DynamicContextTree()) {}
 
@@ -27,14 +30,23 @@ final class EditableContextTree
             'schema_version' => 1,
             'active_scene_id' => $activeSceneId,
             'scenes' => $scenes,
+            'canon_form' => [
+                'entity_types' => $this->canonEntityTypes(),
+                'statuses' => array_values(array_filter(self::BIBLE_STATUS_OPTIONS, static fn(string $status): bool => $status !== 'deprecated')),
+                'priorities' => range(1, 9),
+                'characters' => array_map(static fn(array $character): array => [
+                    'id' => (int)$character['id'],
+                    'name' => (string)$character['name'],
+                ], \Repository::getAllCharacters()),
+            ],
         ];
     }
 
     /** @return array<string,mixed> */
-    public function tree(int $sceneId, ?int $focusedDraftId = null): array
+    public function tree(int $sceneId, ?int $focusedDraftId = null, bool $includeArchived = false): array
     {
         Database::ensureSchema();
-        $result = $this->treeBuilder->tree($sceneId, $focusedDraftId);
+        $result = $this->treeBuilder->tree($sceneId, $focusedDraftId, $includeArchived);
         $counts = ['field_count' => 0, 'editable_count' => 0];
         $result['tree'] = $this->annotateNode((array)$result['tree'], [], $counts);
         $result['stats'] = $counts;
@@ -48,7 +60,8 @@ final class EditableContextTree
         mixed $value,
         string $expectedValue,
         ?int $focusedDraftId = null,
-        string $createdBy = 'web-ui'
+        string $createdBy = 'web-ui',
+        bool $includeArchived = false
     ): array {
         if ($sceneId <= 0 || trim($path) === '') {
             throw new \RuntimeException('Scene and field are required.');
@@ -56,7 +69,7 @@ final class EditableContextTree
         if (mb_strlen((string)$value) > 50000) {
             throw new \RuntimeException('This value is too long for the quick editor.');
         }
-        $currentTree = $this->tree($sceneId, $focusedDraftId);
+        $currentTree = $this->tree($sceneId, $focusedDraftId, $includeArchived);
         $leaf = $this->findLeaf((array)$currentTree['tree'], $path);
         if (!$leaf || empty($leaf['editable']) || !is_array($leaf['edit'] ?? null)) {
             throw new \RuntimeException('This field is read-only or no longer available.');
@@ -68,7 +81,13 @@ final class EditableContextTree
         $normalized = $this->normalizeInput($value, $edit);
         $parts = explode('.', $path);
 
-        if (count($parts) === 2) {
+        if (($parts[1] ?? '') === 'writing_style') {
+            $this->saveWritingStyleField((int)($edit['rule_set_id'] ?? 0), (string)end($parts), $normalized, $createdBy);
+        } elseif (($parts[1] ?? '') === 'bible' && ($parts[2] ?? '') === 'canon') {
+            $this->saveCanonField($sceneId, (int)($edit['canon_item_id'] ?? 0), (string)end($parts), $normalized, $createdBy);
+        } elseif (($parts[1] ?? '') === 'bible' && ($parts[2] ?? '') === 'context_items') {
+            $this->saveContextItemField($sceneId, (int)($edit['context_item_id'] ?? 0), (string)end($parts), $normalized, $createdBy);
+        } elseif (count($parts) === 2) {
             $this->saveSceneField($sceneId, $parts[1], $normalized, $createdBy);
         } elseif (($parts[1] ?? '') === 'exchange_plan' && count($parts) === 3) {
             $this->savePlanField((int)($currentTree['binding']['plan_id'] ?? 0), $parts[2], $normalized, $createdBy);
@@ -78,7 +97,7 @@ final class EditableContextTree
             throw new \RuntimeException('This quick edit path is not supported.');
         }
 
-        $updatedTree = $this->tree($sceneId, $focusedDraftId);
+        $updatedTree = $this->tree($sceneId, $focusedDraftId, $includeArchived);
         $updatedLeaf = $this->findLeaf((array)$updatedTree['tree'], $path);
         if (!$updatedLeaf) {
             throw new \RuntimeException('The field was saved but is no longer visible in this tree.');
@@ -90,15 +109,131 @@ final class EditableContextTree
                 'value' => (string)$updatedLeaf['value'],
                 'source' => (string)($updatedLeaf['source'] ?? ''),
             ],
+            'undo' => [
+                'action' => 'save',
+                'label' => (string)$updatedLeaf['label'],
+                'path' => $path,
+                'expected_value' => (string)($updatedLeaf['value'] ?? ''),
+                'value' => (string)($leaf['value'] ?? ''),
+            ],
             'tree_result' => $updatedTree,
+        ];
+    }
+
+    /** @param array<string,mixed> $input @return array<string,mixed> */
+    public function createCanon(int $sceneId, array $input, ?int $focusedDraftId = null, string $createdBy = 'web-ui', bool $includeArchived = false): array
+    {
+        if ($sceneId <= 0 || !\Repository::findScene($sceneId)) {
+            throw new \RuntimeException('Choose a current scene before adding a canon variable.');
+        }
+        $entityType = trim((string)($input['entity_type'] ?? ''));
+        $entityName = trim((string)($input['entity_name'] ?? ''));
+        $entityId = (int)($input['entity_id'] ?? 0);
+        $itemKey = trim((string)($input['item_key'] ?? ''));
+        $itemValue = trim((string)($input['item_value'] ?? ''));
+        $status = trim((string)($input['status'] ?? 'active'));
+        $priority = filter_var($input['priority'] ?? null, FILTER_VALIDATE_INT);
+        $scope = (string)($input['scope'] ?? 'global');
+
+        if ($entityType === '' || mb_strlen($entityType) > 80 || $itemKey === '' || mb_strlen($itemKey) > 190 || $itemValue === '') {
+            throw new \RuntimeException('Canon type, key, and value are required.');
+        }
+        if (mb_strlen($entityName) > 190 || mb_strlen($itemValue) > 50000) {
+            throw new \RuntimeException('The canon name or value is too long.');
+        }
+        if (!in_array($status, self::BIBLE_STATUS_OPTIONS, true) || $status === 'deprecated') {
+            throw new \RuntimeException('Choose an active canon status.');
+        }
+        if ($priority === false || $priority < 1 || $priority > 9) {
+            throw new \RuntimeException('Canon priority must be between 1 and 9.');
+        }
+        if (!in_array($scope, ['global', 'current_scene'], true)) {
+            throw new \RuntimeException('Canon scope is invalid.');
+        }
+        if ($entityId > 0) {
+            $character = \row('SELECT id, name FROM characters WHERE id = ? LIMIT 1', [$entityId]);
+            if (!$character) {
+                throw new \RuntimeException('The selected character is no longer available.');
+            }
+            $entityType = 'character';
+            $entityName = (string)$character['name'];
+        }
+
+        \Repository::ensureRevisionTables();
+        $stmt = \db()->prepare(
+            'INSERT INTO canon_items (entity_type, entity_id, entity_name, item_key, item_value, status, scene_id, source_label, priority)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $entityType,
+            $entityId > 0 ? $entityId : null,
+            $entityName !== '' ? $entityName : null,
+            $itemKey,
+            $itemValue,
+            $status,
+            $scope === 'current_scene' ? $sceneId : null,
+            'quick-data-editor',
+            $priority,
+        ]);
+        $itemId = (int)\db()->lastInsertId();
+        \Repository::logRevision('canon_items', $itemId, 'create', null, \Repository::snapshotRecord('canon_items', $itemId), $createdBy, 'quick-data-editor', null, 'Added in Quick Data Editor.');
+
+        return [
+            'created' => ['id' => $itemId, 'path' => 'scene.bible.canon.' . $itemId, 'label' => $itemKey],
+            'undo' => [
+                'action' => 'archive_canon',
+                'label' => $itemKey,
+                'canon_item_id' => $itemId,
+                'expected_status' => $status,
+            ],
+            'tree_result' => $this->tree($sceneId, $focusedDraftId, $includeArchived),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    public function archiveCanon(int $sceneId, int $itemId, string $expectedStatus, ?int $focusedDraftId = null, string $createdBy = 'web-ui', bool $includeArchived = false): array
+    {
+        $item = $itemId > 0 ? \row('SELECT * FROM canon_items WHERE id = ? LIMIT 1', [$itemId]) : null;
+        if (!$item || ($item['scene_id'] !== null && (int)$item['scene_id'] !== $sceneId)) {
+            throw new \RuntimeException('This canon variable is no longer available for the current scene.');
+        }
+        if ((string)$item['status'] !== $expectedStatus) {
+            throw new \RuntimeException('This canon variable changed in another tab. Refresh before archiving it.');
+        }
+        if ((string)$item['status'] === 'deprecated') {
+            throw new \RuntimeException('This canon variable is already archived.');
+        }
+        $before = \Repository::snapshotRecord('canon_items', $itemId);
+        \execute_sql('UPDATE canon_items SET status = "deprecated" WHERE id = ?', [$itemId]);
+        \Repository::logRevision('canon_items', $itemId, 'archive', $before, \Repository::snapshotRecord('canon_items', $itemId), $createdBy, 'quick-data-editor', null, 'Archived from live AI context in Quick Data Editor.');
+
+        return [
+            'archived' => ['id' => $itemId, 'label' => (string)$item['item_key']],
+            'undo' => [
+                'action' => 'save',
+                'label' => (string)$item['item_key'],
+                'path' => 'scene.bible.canon.' . $itemId . '.status',
+                'expected_value' => 'deprecated',
+                'value' => $expectedStatus,
+                'include_archived' => true,
+            ],
+            'tree_result' => $this->tree($sceneId, $focusedDraftId, $includeArchived),
         ];
     }
 
     /** @param array<string,mixed> $node @param array<string,mixed> $context @param array<string,int> $counts @return array<string,mixed> */
     private function annotateNode(array $node, array $context, array &$counts): array
     {
+        if (($node['kind'] ?? '') === 'branch' && is_array($node['meta'] ?? null)) {
+            $context = array_merge($context, $node['meta']);
+        }
+        if (($node['kind'] ?? '') === 'branch' && preg_match('/^scene\.bible\.canon\.\d+$/', (string)($node['path'] ?? ''))) {
+            $node['canon'] = [
+                'item_id' => (int)($context['canon_item_id'] ?? 0),
+                'status' => (string)($node['status'] ?? ''),
+            ];
+        }
         if (preg_match('/^scene\.exchange_plan\.exchanges\.\d+$/', (string)($node['path'] ?? ''))) {
-            $context = array_merge($context, is_array($node['meta'] ?? null) ? $node['meta'] : []);
             $context['recipe_id'] = !empty($context['exchange_id'])
                 ? (int)(\Repository::exchangeRecipeForExchange((int)$context['exchange_id'])['id'] ?? 0)
                 : 0;
@@ -134,9 +269,29 @@ final class EditableContextTree
             'exchange_id' => (int)($context['exchange_id'] ?? 0),
             'draft_id' => (int)($context['draft_id'] ?? 0),
             'recipe_id' => (int)($context['recipe_id'] ?? 0),
+            'rule_set_id' => (int)($context['rule_set_id'] ?? 0),
+            'canon_item_id' => (int)($context['canon_item_id'] ?? 0),
+            'context_item_id' => (int)($context['context_item_id'] ?? 0),
         ];
         if (count($parts) === 2) {
             return $base + ['save_note' => 'Updates the current scene and records a revision.'];
+        }
+        if (($parts[1] ?? '') === 'writing_style' && ($parts[2] ?? '') === 'active_rule_set' && count($parts) === 4) {
+            return (int)($context['rule_set_id'] ?? 0) > 0 && in_array($field, ['title', 'rules_text', 'status'], true)
+                ? $base + ['save_note' => 'Creates a new active writing-style version and preserves the previous version.']
+                : null;
+        }
+        if (($parts[1] ?? '') === 'bible' && count($parts) === 5) {
+            if (($parts[2] ?? '') === 'canon') {
+                return (int)($context['canon_item_id'] ?? 0) > 0 && in_array($field, ['entity_type', 'entity_name', 'item_key', 'item_value', 'status', 'priority'], true)
+                    ? $base + ['save_note' => 'Updates this canon variable and records a revision.']
+                    : null;
+            }
+            if (($parts[2] ?? '') === 'context_items') {
+                return (int)($context['context_item_id'] ?? 0) > 0 && in_array($field, ['item_type', 'title', 'body', 'status', 'tags'], true)
+                    ? $base + ['save_note' => 'Updates this living-bible item and records a revision.']
+                    : null;
+            }
         }
         if (($parts[1] ?? '') === 'exchange_plan' && count($parts) === 3) {
             return in_array($field, ['label', 'notes', 'status'], true)
@@ -190,13 +345,13 @@ final class EditableContextTree
         if ($field === 'locked') {
             return 'checkbox';
         }
-        if (in_array($field, ['act_number', 'scene_number', 'target_line_count'], true)) {
+        if (in_array($field, ['act_number', 'scene_number', 'target_line_count', 'priority'], true)) {
             return 'number';
         }
         if ($field === 'status' || $field === 'speaker_slot' || $field === 'relationship') {
             return 'select';
         }
-        if ($field === 'beats' || str_ends_with($path, '.text') || str_ends_with($path, '.summary') || str_ends_with($path, '.notes')) {
+        if (in_array($field, ['rules_text', 'item_value', 'body'], true) || $field === 'beats' || str_ends_with($path, '.text') || str_ends_with($path, '.summary') || str_ends_with($path, '.notes')) {
             return 'textarea';
         }
         return in_array($field, ['title', 'label', 'category', 'speaker', 'deadline', 'tone_intensity', 'name'], true) ? 'text' : 'textarea';
@@ -206,6 +361,12 @@ final class EditableContextTree
     private function inputOptions(string $path, string $field): array
     {
         if ($field === 'status') {
+            if (str_starts_with($path, 'scene.writing_style.')) {
+                return self::WRITING_STYLE_STATUS_OPTIONS;
+            }
+            if (str_starts_with($path, 'scene.bible.')) {
+                return self::BIBLE_STATUS_OPTIONS;
+            }
             return self::STATUS_OPTIONS;
         }
         if ($field === 'speaker_slot') {
@@ -215,6 +376,19 @@ final class EditableContextTree
             return self::RELATIONSHIP_OPTIONS;
         }
         return [];
+    }
+
+    /** @return array<int,string> */
+    private function canonEntityTypes(): array
+    {
+        $types = self::CANON_ENTITY_TYPES;
+        foreach (\rows('SELECT DISTINCT entity_type FROM canon_items WHERE entity_type IS NOT NULL AND entity_type <> "" ORDER BY entity_type') as $row) {
+            $type = trim((string)$row['entity_type']);
+            if ($type !== '' && !in_array($type, $types, true)) {
+                $types[] = $type;
+            }
+        }
+        return $types;
     }
 
     /** @param array<string,mixed> $edit */
@@ -264,6 +438,93 @@ final class EditableContextTree
         $before = \Repository::snapshotRecord('scenes', $sceneId);
         \execute_sql('UPDATE scenes SET ' . $columns[$field] . ' = ? WHERE id = ?', [$value, $sceneId]);
         \Repository::logRevision('scenes', $sceneId, 'update', $before, \Repository::snapshotRecord('scenes', $sceneId), $createdBy, 'quick-data-editor');
+    }
+
+    private function saveWritingStyleField(int $ruleSetId, string $field, mixed $value, string $createdBy): void
+    {
+        $columns = ['title' => 'title', 'rules_text' => 'rules_text', 'status' => 'status'];
+        $current = $ruleSetId > 0 ? \row('SELECT * FROM rule_sets WHERE id = ? AND is_active = 1 LIMIT 1', [$ruleSetId]) : null;
+        if (!$current || !isset($columns[$field])) {
+            throw new \RuntimeException('The active writing style changed. Reload before saving.');
+        }
+        $title = $field === 'title' ? trim((string)$value) : trim((string)$current['title']);
+        $rules = $field === 'rules_text' ? trim((string)$value) : trim((string)$current['rules_text']);
+        $status = $field === 'status' ? (string)$value : (string)$current['status'];
+        if ($title === '' || $rules === '') {
+            throw new \RuntimeException('Writing style title and rules cannot be empty.');
+        }
+        if (!in_array($status, self::WRITING_STYLE_STATUS_OPTIONS, true)) {
+            throw new \RuntimeException('Writing style status is invalid.');
+        }
+        $slugStem = substr(\slugify($title), 0, 118) ?: 'writing-style';
+        do {
+            $slug = $slugStem . '-quick-' . gmdate('YmdHis') . '-' . random_int(100, 999);
+        } while (\row('SELECT id FROM rule_sets WHERE slug = ? LIMIT 1', [$slug]));
+
+        \Repository::ensureRevisionTables();
+        $pdo = \db();
+        $pdo->beginTransaction();
+        try {
+            $batchId = \Repository::createChangeBatch('Quick writing style version: ' . $title, $createdBy, 'quick-data-editor');
+            $activeRows = \rows('SELECT * FROM rule_sets WHERE is_active = 1 FOR UPDATE');
+            \execute_sql('UPDATE rule_sets SET is_active = 0 WHERE is_active = 1');
+            foreach ($activeRows as $active) {
+                $id = (int)$active['id'];
+                \Repository::logRevision('rule_sets', $id, 'update', $active, \Repository::snapshotRecord('rule_sets', $id), $createdBy, 'quick-data-editor', $batchId, 'Superseded by a Quick Data Editor style version.');
+            }
+            $stmt = $pdo->prepare('INSERT INTO rule_sets (slug, title, rules_text, status, is_active) VALUES (?, ?, ?, ?, 1)');
+            $stmt->execute([$slug, $title, $rules, $status]);
+            $newId = (int)$pdo->lastInsertId();
+            \Repository::logRevision('rule_sets', $newId, 'create', null, \Repository::snapshotRecord('rule_sets', $newId), $createdBy, 'quick-data-editor', $batchId, 'Additive writing style version.');
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function saveCanonField(int $sceneId, int $itemId, string $field, mixed $value, string $createdBy): void
+    {
+        $columns = [
+            'entity_type' => 'entity_type', 'entity_name' => 'entity_name', 'item_key' => 'item_key',
+            'item_value' => 'item_value', 'status' => 'status', 'priority' => 'priority',
+        ];
+        $item = $itemId > 0 ? \row('SELECT * FROM canon_items WHERE id = ? LIMIT 1', [$itemId]) : null;
+        if (!$item || ($item['scene_id'] !== null && (int)$item['scene_id'] !== $sceneId) || !isset($columns[$field])) {
+            throw new \RuntimeException('This canon item is no longer available for the current scene.');
+        }
+        if (in_array($field, ['entity_type', 'item_key', 'item_value'], true) && trim((string)$value) === '') {
+            throw new \RuntimeException('Canon entity type, key, and value cannot be empty.');
+        }
+        if ($field === 'status' && !in_array((string)$value, self::BIBLE_STATUS_OPTIONS, true)) {
+            throw new \RuntimeException('Canon status is invalid.');
+        }
+        if ($field === 'priority' && (!is_int($value) || $value < 1 || $value > 9)) {
+            throw new \RuntimeException('Canon priority must be between 1 and 9.');
+        }
+        $before = \Repository::snapshotRecord('canon_items', $itemId);
+        \execute_sql('UPDATE canon_items SET ' . $columns[$field] . ' = ? WHERE id = ?', [$value, $itemId]);
+        \Repository::logRevision('canon_items', $itemId, 'update', $before, \Repository::snapshotRecord('canon_items', $itemId), $createdBy, 'quick-data-editor');
+    }
+
+    private function saveContextItemField(int $sceneId, int $itemId, string $field, mixed $value, string $createdBy): void
+    {
+        $columns = ['item_type' => 'item_type', 'title' => 'title', 'body' => 'body', 'status' => 'status', 'tags' => 'tags'];
+        $item = $itemId > 0 ? \row('SELECT * FROM context_items WHERE id = ? LIMIT 1', [$itemId]) : null;
+        if (!$item || ($item['scene_id'] !== null && (int)$item['scene_id'] !== $sceneId) || !isset($columns[$field])) {
+            throw new \RuntimeException('This bible item is no longer available for the current scene.');
+        }
+        if (in_array($field, ['item_type', 'title', 'body'], true) && trim((string)$value) === '') {
+            throw new \RuntimeException('Bible item type, title, and body cannot be empty.');
+        }
+        if ($field === 'status' && !in_array((string)$value, self::BIBLE_STATUS_OPTIONS, true)) {
+            throw new \RuntimeException('Bible item status is invalid.');
+        }
+        $before = \Repository::snapshotRecord('context_items', $itemId);
+        \execute_sql('UPDATE context_items SET ' . $columns[$field] . ' = ? WHERE id = ?', [$value, $itemId]);
+        \Repository::logRevision('context_items', $itemId, 'update', $before, \Repository::snapshotRecord('context_items', $itemId), $createdBy, 'quick-data-editor');
     }
 
     private function savePlanField(int $planId, string $field, mixed $value, string $createdBy): void
