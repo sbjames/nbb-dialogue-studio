@@ -19,6 +19,19 @@ This repo has two `AGENTS.md` files. They are not duplicates:
 
 For non–sister-site tasks, do not load sister-site rules.
 
+## AI Cluster Assist Modal Lean Mode (Mandatory)
+
+When developing, debugging, or refining an AI Cluster Assist modal, use the
+`cluster-edit` and `codex-lean` skills and optimize for the fastest correct
+change with the least possible token usage.
+
+- State one concrete goal, the smallest file scope, and one success check before acting.
+- Read `CODE_MAP.md`, then inspect only the named modal/controller and its directly relevant test. Do not scan adjacent features for orientation.
+- Prefer targeted `rg`, narrow line reads, and capped command output. Reuse the shared Cluster Assist controller and existing CSS before adding new structures.
+- Do not use subagents, web search, broad connectors, image generation, computer use, or browser automation unless the request or required UI verification genuinely needs them.
+- Run the smallest relevant syntax/static test first. Use focused browser verification only for changed interaction or visual behavior, then run the mandatory completion check below.
+- Keep progress updates and the final response short: changes, verification, and blockers only.
+
 ## Non-Negotiable GPT Action Invariant
 
 The Custom GPT Actions are a stable contract. Do not change existing `/api/` endpoint paths, operation IDs, authentication behavior, accepted request fields, response meaning, or writing-packet shape unless the user explicitly asks for a GPT Action contract change.

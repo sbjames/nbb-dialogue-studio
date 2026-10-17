@@ -6,6 +6,11 @@ require_once repo_root() . '/app/src/bootstrap.php';
 require_once repo_root() . '/app/sister-site/includes/dialogue-generator-lib.php';
 require_once repo_root() . '/app/src/DialogueDraftService.php';
 
+$legacyGeneratorApi = read_repo_file('app/sister-site/dialogue-generator-api.php');
+if (str_contains($legacyGeneratorApi, '"action":"optional stage direction"')) {
+    throw new RuntimeException('Legacy dialogue generator contract still permits attached stage directions.');
+}
+
 dgen_ensure_schema();
 $service = new DialogueDraftService();
 $stamp = (string)round(microtime(true) * 1000);
@@ -35,6 +40,102 @@ try {
         ['beat_key' => 'draft_test_' . $stamp . '_1', 'speaker_slot' => 'A', 'speaker' => 'Kit', 'text' => 'Give me the apple.', 'locked' => true],
         ['beat_key' => 'draft_test_' . $stamp . '_2', 'speaker_slot' => 'B', 'speaker' => 'Rex', 'text' => 'No.', 'locked' => false],
     ], true);
+
+    $secondBeatKey = 'draft_test_' . $stamp . '_2';
+    $versionBundle = $service->load($draftId);
+    $versionBeat = array_values(array_filter($versionBundle['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    $versionLine = array_values(array_filter($versionBundle['lines'], static fn(array $line): bool => (string)$line['beat_key'] === $secondBeatKey))[0];
+    $originalStructuralVersionId = (int)array_values(array_filter($versionBeat['field_versions']['structural_beat'], static fn(array $version): bool => !empty($version['is_selected'])))[0]['id'];
+    $originalAdaptedVersionId = (int)array_values(array_filter($versionBeat['field_versions']['adapted_beat'], static fn(array $version): bool => !empty($version['is_selected'])))[0]['id'];
+    $originalDialogueVersionId = (int)array_values(array_filter($versionLine['versions'], static fn(array $version): bool => !empty($version['is_selected'])))[0]['id'];
+
+    $savedStructural = $service->saveRowFieldVersion($draftId, $secondBeatKey, 'structural_beat', 'B refuses more forcefully.', 'ai_cluster', false);
+    $unchangedStructural = array_values(array_filter($savedStructural['bundle']['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    if ((string)$unchangedStructural['original_beat'] !== 'B refuses the request.') {
+        throw new RuntimeException('Saving a generated structural beat version changed the current field before apply.');
+    }
+    $selectedStructural = $service->selectRowFieldVersion($draftId, $secondBeatKey, 'structural_beat', (int)$savedStructural['version_id']);
+    $selectedStructuralBeat = array_values(array_filter($selectedStructural['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    if ((string)$selectedStructuralBeat['original_beat'] !== 'B refuses more forcefully.') {
+        throw new RuntimeException('Structural beat version navigation did not set the selected version current.');
+    }
+    $service->selectRowFieldVersion($draftId, $secondBeatKey, 'structural_beat', $originalStructuralVersionId);
+
+    $savedDialogue = $service->saveRowFieldVersion($draftId, $secondBeatKey, 'dialogue', 'Absolutely not.', 'ai_cluster', false, 'B');
+    $unchangedDialogue = array_values(array_filter($savedDialogue['bundle']['lines'], static fn(array $line): bool => (string)$line['beat_key'] === $secondBeatKey))[0];
+    if ((string)$unchangedDialogue['body'] !== 'No.') {
+        throw new RuntimeException('Saving a generated dialogue version changed the current field before apply.');
+    }
+    $selectedDialogue = $service->selectRowFieldVersion($draftId, $secondBeatKey, 'dialogue', (int)$savedDialogue['version_id']);
+    $selectedDialogueLine = array_values(array_filter($selectedDialogue['lines'], static fn(array $line): bool => (string)$line['beat_key'] === $secondBeatKey))[0];
+    if ((string)$selectedDialogueLine['body'] !== 'Absolutely not.') {
+        throw new RuntimeException('Dialogue version navigation did not set the selected version current.');
+    }
+    $service->selectRowFieldVersion($draftId, $secondBeatKey, 'dialogue', $originalDialogueVersionId);
+
+    $savedAdapted = $service->saveRowFieldVersion($draftId, $secondBeatKey, 'adapted_beat', 'Rex rejects Kit without hesitation.', 'ai_cluster', false);
+    $appliedAdapted = $service->applyRowFieldVersions($draftId, [[
+        'beat_key' => $secondBeatKey,
+        'field_key' => 'adapted_beat',
+        'version_id' => (int)$savedAdapted['version_id'],
+    ]]);
+    $appliedAdaptedBeat = array_values(array_filter($appliedAdapted['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    if ((string)$appliedAdaptedBeat['adapted_beat'] !== 'Rex rejects Kit without hesitation.') {
+        throw new RuntimeException('Applying a generated adapted beat version did not set it current.');
+    }
+    $service->selectRowFieldVersion($draftId, $secondBeatKey, 'adapted_beat', $originalAdaptedVersionId);
+
+    $lockedStructural = $service->setRowFieldLock($draftId, $secondBeatKey, 'structural_beat', true);
+    $lockedStructuralBeat = array_values(array_filter($lockedStructural['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    if (empty($lockedStructuralBeat['original_beat_locked'])) {
+        throw new RuntimeException('Structural beat field lock was not persisted.');
+    }
+    try {
+        $service->saveRowFieldVersion($draftId, $secondBeatKey, 'structural_beat', 'This locked structural beat must not save.', 'ai_cluster', false);
+        throw new RuntimeException('A generated structural version bypassed its field lock.');
+    } catch (RuntimeException $e) {
+        if ($e->getMessage() !== 'Unlock this row before adding a different beat version.') {
+            throw $e;
+        }
+    }
+    $service->setRowFieldLock($draftId, $secondBeatKey, 'structural_beat', false);
+
+    $lockedDialogue = $service->setRowFieldLock($draftId, $secondBeatKey, 'dialogue', true);
+    $lockedDialogueLine = array_values(array_filter($lockedDialogue['lines'], static fn(array $line): bool => (string)$line['beat_key'] === $secondBeatKey))[0];
+    if (empty($lockedDialogueLine['is_locked'])) {
+        throw new RuntimeException('Dialogue field lock was not persisted.');
+    }
+    $service->setRowFieldLock($draftId, $secondBeatKey, 'dialogue', false);
+
+    $lockedRow = $service->setRowLock($draftId, $secondBeatKey, true);
+    $lockedRowBeat = array_values(array_filter($lockedRow['beats'], static fn(array $beat): bool => (string)$beat['beat_key'] === $secondBeatKey))[0];
+    if (empty($lockedRowBeat['is_locked'])) {
+        throw new RuntimeException('Exchange row lock was not persisted.');
+    }
+    try {
+        $service->saveRowFieldVersion($draftId, $secondBeatKey, 'adapted_beat', 'This locked row must not save.', 'ai_cluster', false);
+        throw new RuntimeException('A generated adapted version bypassed the row lock.');
+    } catch (RuntimeException $e) {
+        if ($e->getMessage() !== 'Unlock this row before adding a different beat version.') {
+            throw $e;
+        }
+    }
+    $service->setRowLock($draftId, $secondBeatKey, false);
+
+    try {
+        $service->saveLines($draftId, [[
+            'beat_key' => 'draft_test_' . $stamp . '_2',
+            'speaker_slot' => 'B',
+            'speaker' => 'Rex',
+            'text' => 'No.',
+            'action' => 'Rex turns away.',
+        ]]);
+        throw new RuntimeException('Attached stage directions were accepted.');
+    } catch (RuntimeException $e) {
+        if ($e->getMessage() !== 'Stage directions must be written as their own Stage Directions beat, not attached to dialogue.') {
+            throw $e;
+        }
+    }
     $promoted = $service->promote($draftId);
     $exchangeId = (int)$promoted['draft']['promoted_exchange_id'];
     if ($exchangeId <= 0) {
@@ -47,6 +148,9 @@ try {
     $dialogue = Repository::latestExchangeDialogue($exchangeId, 10);
     if (count($dialogue['lines'] ?? []) !== 2 || empty($dialogue['lines'][0]['is_locked'])) {
         throw new RuntimeException('Canonical dialogue projection lost line identity or lock state.');
+    }
+    if (array_filter($dialogue['lines'] ?? [], static fn(array $line): bool => trim((string)($line['stage_direction'] ?? '')) !== '')) {
+        throw new RuntimeException('Canonical dialogue projection retained an attached stage direction.');
     }
 
     $draftBeats = $promoted['beats'];
@@ -98,6 +202,7 @@ try {
         }
         execute_sql('DELETE v FROM dgen_exchange_draft_line_versions v JOIN dgen_exchange_draft_lines l ON l.id=v.draft_line_id WHERE l.draft_id=?', [$cleanupDraftId]);
         execute_sql('DELETE FROM dgen_exchange_draft_lines WHERE draft_id=?', [$cleanupDraftId]);
+        execute_sql('DELETE v FROM dgen_exchange_draft_beat_field_versions v JOIN dgen_exchange_draft_beats b ON b.id=v.draft_beat_id WHERE b.draft_id=?', [$cleanupDraftId]);
         execute_sql('DELETE FROM dgen_exchange_draft_beats WHERE draft_id=?', [$cleanupDraftId]);
         execute_sql('DELETE FROM dgen_exchange_drafts WHERE id=?', [$cleanupDraftId]);
     }

@@ -29,11 +29,12 @@ If the task is not sister-site work, read root `AGENTS.md` only. Do not load sis
 | Sister-site musical editor pages | [4. Sister Site](#4-sister-site) |
 | Scene exchanges, exchange recipes, exchange dialogue | [5. Exchange Feature](#5-exchange-feature) |
 | Database schema or Repository queries | [6. Database Layer](#6-database-layer) |
-| Deploy, local dev, scripts | [7. Deploy And Scripts](#7-deploy-and-scripts) |
+| Deploy, local dev, scripts, repository cleanup | [7. Deploy And Scripts](#7-deploy-and-scripts) |
 | Cloudflare Worker GPT proxy | [8. Cloudflare Worker](#8-cloudflare-worker) |
 | Custom GPT setup docs only (no PHP changes) | [9. GPT Docs Only](#9-gpt-docs-only) |
 | Tests or CI checks | [10. Tests](#10-tests) |
 | Internal AI Field Assist, prompt templates, app-side providers | [11. AI Field Assist](#11-ai-field-assist) |
+| AI Cluster Assist, Exchange Assist, Row Assist | [12. AI Cluster Assist](#12-ai-cluster-assist) |
 
 When unsure, ask one clarifying question instead of scanning the whole repo.
 
@@ -47,12 +48,10 @@ Do **not** open, search, or edit these by default:
 |---|---|
 | `.local-dev/` | Generated local MySQL dumps and runtime data |
 | `exports/` | Sample JSON dumps for reference |
-| `custom-gpt-v2-spec/` | Historical handoff/spec; live code is in `custom-gpt-v2/` and `app/api/gpt-v2/` |
-| `docs/img/` | UI mockup images |
 | `deploy/hostinger.env` | Local secrets |
 | `app/private/config.local.php` | Generated local config |
 | `app/gpt-public-probe-*.php`, `app/gpt-public-static*.json` | Diagnostic probes, not product code |
-| `database/migrations/` | Duplicate of `custom-gpt-v2-spec/database/`; prefer `app/sql/schema.sql` |
+| `database/migrations/` | GPT v2 runtime migration used by contract tests; open only for runtime seed/migration work |
 
 ---
 
@@ -117,7 +116,6 @@ Do **not** open, search, or edit these by default:
 
 - `gpt/ACTIONS_OPENAPI*.yaml` — legacy GPT contract
 - `app/api/get-writing-packet.php` — legacy reads
-- `custom-gpt-v2-spec/` — spec archive only
 
 ---
 
@@ -257,7 +255,7 @@ Do **not** open, search, or edit these by default:
 
 **Likely edit**
 
-- `scripts/*.sh`
+- `scripts/*.sh` — including `clean_local.sh` for generated clutter
 - `deploy/hostinger.env.example`
 - `docs/02_HOSTINGER_SSH_DEPLOY.md`, `docs/09_LOCAL_DEV.md`
 
@@ -362,6 +360,31 @@ Do **not** open, search, or edit these by default:
 
 - Legacy `gpt/ACTIONS_OPENAPI*.yaml` — AI Field Assist is internal browser tooling, not the stable Custom GPT Action contract
 - `app/api/get-current-writing-packet.php`, `app/api/get-writing-packet.php` — only if intentionally changing legacy GPT packet reads
+
+---
+
+## 12. AI Cluster Assist
+
+**Signals:** Cluster Assist, Exchange Assist, Row Assist, Exchange Rows Assist, proposals, chat-only mode, cluster locks and field mapping.
+
+Use the `cluster-edit` and `codex-lean` skills. Read `docs/AI_CLUSTER_ASSIST.md`, then inspect only the controller or service being changed and its relevant test.
+
+**Likely edit**
+
+- `app/assets/js/app.js` — shared modal/controller; search the relevant cluster function only
+- `app/config/ai-clusters.php` — cluster definitions and field mapping
+- `app/src/AiClusterAssist/*.php` — request/response validation, context, and generation
+- `app/api/ai-assist/` — only the cluster endpoint involved
+- `app/sister-site/includes/layout.php` — shared modal markup
+- `app/sister-site/assets/js/sister-site.js` — cluster launchers and applying proposals
+- `app/sister-site/assets/css/sister-site.css` — modal styling
+
+**Tests**
+
+- `php tests/gpt-v2/ai_cluster_assist_static_test.php`
+- Focused Playwright verification only for changed interactions or visuals
+
+Sister-site edits also require `app/sister-site/AGENTS.md`. Skip GPT Action schemas and runtime services unless the request explicitly involves them.
 
 ---
 

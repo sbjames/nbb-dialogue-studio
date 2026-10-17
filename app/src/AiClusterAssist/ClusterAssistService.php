@@ -157,12 +157,17 @@ final class ClusterAssistService
         $definition = $this->definitions->require((string)($payload['cluster_key'] ?? ''));
         $request = $this->requests->validate($payload, $definition);
         $canonicalContext = $this->contextBuilder->build($definition, $request);
+        $field = FieldRegistry::get((string)$definition['field_key']);
+        $prompt = $this->selectedPrompt((string)$field['field_key'], $request['prompt_id']);
+        $version = $this->prompts->requireVersion((int)$prompt['id'], null);
+        $promptContext = $this->promptContext($version);
+        $hasRunContext = $request['context_template_id'] !== null || $request['context_selection'] !== null;
         $dynamicPacket = $this->dynamicContexts->resolveForCluster(
             (int)$canonicalContext['scene_id'],
             (string)$request['entity_type'] === 'exchange_draft' ? (int)$request['entity_id'] : null,
-            $request['context_template_id'],
-            $request['context_template_version'],
-            $request['context_selection']
+            $hasRunContext ? $request['context_template_id'] : $this->positiveInt($promptContext['context_template_id'] ?? null),
+            $hasRunContext ? $request['context_template_version'] : $this->positiveInt($promptContext['context_template_version'] ?? null),
+            $hasRunContext ? $request['context_selection'] : (is_array($promptContext['context_selection'] ?? null) ? $promptContext['context_selection'] : null)
         );
         if ($dynamicPacket !== null) {
             if (empty($dynamicPacket['usable'])) {
@@ -178,9 +183,6 @@ final class ClusterAssistService
                 ? 'Dynamic context: ' . $templateName
                 : 'Dynamic context: one-off selection';
         }
-        $field = FieldRegistry::get((string)$definition['field_key']);
-        $prompt = $this->selectedPrompt((string)$field['field_key'], $request['prompt_id']);
-        $version = $this->prompts->requireVersion((int)$prompt['id'], null);
         $preset = $this->minimalPreset((string)$field['field_key'], $field['allowed_context_keys']);
 
         $clusterInput = [
@@ -192,6 +194,7 @@ final class ClusterAssistService
             'current_fields' => $request['fields'],
             'locked_fields' => $request['locked_fields'],
             'target_field_key' => $request['target_field_key'],
+            'beat_key' => $request['beat_key'] ?? null,
             'canonical_context' => $canonicalContext['canonical'],
             'conversation' => $request['history'],
             'user_request' => $request['message'],
@@ -248,6 +251,15 @@ final class ClusterAssistService
             throw new \RuntimeException('Cluster prompt is not seeded.');
         }
         return $rows[0];
+    }
+
+    /** @param array<string,mixed> $version @return array<string,mixed> */
+    private function promptContext(array $version): array
+    {
+        $params = json_decode((string)($version['model_params_json'] ?? '{}'), true);
+        return is_array($params) && is_array($params['cluster_context'] ?? null)
+            ? $params['cluster_context']
+            : [];
     }
 
     /** @param array<int,string> $allowedKeys @return array<string,mixed> */

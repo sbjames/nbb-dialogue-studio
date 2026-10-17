@@ -109,6 +109,36 @@ try {
         'save_stack_lines' => $service->saveStackLines(is_array($payload['groups'] ?? null) ? $payload['groups'] : []),
         'save_scene_meta' => dgen_save_scene_meta($payload),
         'select_line_version' => $service->selectLineVersion($draftId, (int)($payload['line_id'] ?? 0), (int)($payload['version_id'] ?? 0)),
+        'save_row_field_version' => $service->saveRowFieldVersion(
+            $draftId,
+            (string)($payload['beat_key'] ?? ''),
+            (string)($payload['field_key'] ?? ''),
+            (string)($payload['value'] ?? ''),
+            (string)($payload['source_type'] ?? 'manual'),
+            !empty($payload['make_current']),
+            (string)($payload['speaker_slot'] ?? '')
+        ),
+        'set_row_lock' => $service->setRowLock(
+            $draftId,
+            (string)($payload['beat_key'] ?? ''),
+            !empty($payload['locked'])
+        ),
+        'set_row_field_lock' => $service->setRowFieldLock(
+            $draftId,
+            (string)($payload['beat_key'] ?? ''),
+            (string)($payload['field_key'] ?? ''),
+            !empty($payload['locked'])
+        ),
+        'select_row_field_version' => $service->selectRowFieldVersion(
+            $draftId,
+            (string)($payload['beat_key'] ?? ''),
+            (string)($payload['field_key'] ?? ''),
+            (int)($payload['version_id'] ?? 0)
+        ),
+        'apply_row_field_versions' => $service->applyRowFieldVersions(
+            $draftId,
+            is_array($payload['changes'] ?? null) ? $payload['changes'] : []
+        ),
         'promote' => $service->promote($draftId),
         'save_scene_version' => $service->saveSceneVersion((int)($payload['scene_id'] ?? 0)),
         'reorder_stack' => $service->reorderStack((int)($payload['scene_id'] ?? 0), is_array($payload['draft_ids'] ?? null) ? $payload['draft_ids'] : []),

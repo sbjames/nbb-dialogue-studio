@@ -1205,6 +1205,19 @@
       return json.data;
     }
 
+    async function draftApi(action, payload = {}) {
+      const draftConfig = window.NBB_DGEN_DRAFTS;
+      if (!draftConfig?.draftApiUrl) throw new Error('Dialogue Writer draft API is unavailable.');
+      const response = await fetch(draftConfig.draftApiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, csrf_token: draftConfig.csrfToken, ...payload }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.ok) throw new Error(json.error || 'Exchange row version request failed.');
+      return json.data;
+    }
+
     function modal() {
       if (state.modal) return state.modal;
       const element = document.createElement('div');
@@ -1493,7 +1506,23 @@
     });
   }
 
-  function createAiClusterAssistController(config) {
+  function createAiClusterAssistController(config, options = {}) {
+    const triggerSelector = options.triggerSelector || '[data-ai-cluster-open]';
+    const enhancementFlag = options.enhancementFlag || 'aiClusterV2Enhanced';
+    const modalClass = options.modalClass || 'ai-cluster-assist';
+    const modalId = options.modalId || 'ai-cluster';
+    const assistantName = options.assistantName || 'AI Cluster Assist';
+    const fieldsHeading = options.fieldsHeading || 'Fields';
+    const chatHeading = options.chatHeading || 'AI Chat';
+    const chatPlaceholder = options.chatPlaceholder || 'Ask the AI to adjust this cluster...';
+    const generateLabel = options.generateLabel || 'Generate cluster';
+    const applyLabel = options.applyLabel || 'Apply to draft fields';
+    const proposalHeading = options.proposalHeading || 'Proposed Changes';
+    const emptyChatMessage = options.emptyChatMessage || 'Ask for a coordinated adjustment, or generate a complete cluster review.';
+    const populateBlankFieldsOnOpen = Boolean(options.populateBlankFieldsOnOpen);
+    // Shared Cluster Assist instances (Character, Scene, Exchange, etc.) all
+    // support a discussion-first mode unless a caller explicitly opts out.
+    const chatOnlyAvailable = options.chatOnlyAvailable !== false;
     const runtime = {
       sessions: new Map(),
       modal: null,
@@ -1528,66 +1557,68 @@
         return runtime.modal;
       }
       const modal = document.createElement('div');
-      modal.className = 'ai-cluster-assist';
+      modal.className = modalClass;
       modal.hidden = true;
       modal.innerHTML = `
         <div class="ai-cluster-backdrop" data-ai-cluster-close></div>
-        <section class="ai-cluster-workspace" role="dialog" aria-modal="true" aria-labelledby="ai-cluster-heading" aria-busy="false">
+        <section class="ai-cluster-workspace" role="dialog" aria-modal="true" aria-labelledby="${modalId}-heading" aria-busy="false">
           <header class="ai-cluster-header">
             <div class="ai-cluster-heading-group">
-              <p class="ai-cluster-eyebrow">AI Cluster Assist</p>
+              <p id="${modalId}-heading" class="ai-cluster-eyebrow">${assistantName}</p>
               <div class="ai-cluster-title-row">
-                <label class="sr-only" for="ai-cluster-selector">Cluster</label>
-                <select id="ai-cluster-selector" data-ai-cluster-selector aria-label="Cluster"></select>
+                <label class="sr-only" for="${modalId}-selector">Cluster</label>
+                <select id="${modalId}-selector" data-ai-cluster-selector aria-label="Cluster"></select>
                 <span class="ai-cluster-sync"><span aria-hidden="true"></span> Synced</span>
               </div>
               <p class="ai-cluster-goal" data-ai-cluster-main-goal></p>
             </div>
             <div class="ai-cluster-header-actions">
-              <button type="button" class="ai-cluster-pill" data-ai-cluster-context>Context</button>
-              <label class="sr-only" for="ai-cluster-prompt">Prompt</label>
-              <select id="ai-cluster-prompt" class="ai-cluster-pill" data-ai-cluster-prompt aria-label="Prompt variant"></select>
-              <button type="button" class="ai-cluster-icon-button" data-ai-cluster-close aria-label="Close AI Cluster Assist" title="Close">x</button>
+              <button type="button" class="ai-cluster-pill" data-ai-cluster-prompts>Prompts</button>
+              <button type="button" class="ai-cluster-pill" data-ai-cluster-context>Custom context</button>
+              <label class="sr-only" for="${modalId}-prompt">Prompt</label>
+              <select id="${modalId}-prompt" class="ai-cluster-pill" data-ai-cluster-prompt aria-label="Prompt variant"></select>
+              <button type="button" class="ai-cluster-icon-button" data-ai-cluster-close aria-label="Close ${assistantName}" title="Close">x</button>
             </div>
           </header>
           <div class="ai-cluster-status" data-ai-cluster-status role="status"></div>
           <div class="ai-cluster-layout">
-            <section class="ai-cluster-fields-pane" aria-labelledby="ai-cluster-fields-heading">
+            <section class="ai-cluster-fields-pane" aria-labelledby="${modalId}-fields-heading">
               <div class="ai-cluster-section-head">
-                <h2 id="ai-cluster-fields-heading">Fields</h2>
+                <h2 id="${modalId}-fields-heading">${fieldsHeading}</h2>
                 <div class="ai-cluster-section-actions">
                   <span class="ai-cluster-count" data-ai-cluster-field-count></span>
-                  <button type="button" class="ai-cluster-subtle-button" data-ai-cluster-generate>Generate cluster</button>
+                  <button type="button" class="ai-cluster-subtle-button" data-ai-cluster-generate>${generateLabel}</button>
                 </div>
               </div>
               <div class="ai-cluster-field-cards" data-ai-cluster-field-cards></div>
             </section>
             <aside class="ai-cluster-assistant-pane">
-              <section class="ai-cluster-chat-panel" aria-labelledby="ai-cluster-chat-heading">
+              <section class="ai-cluster-chat-panel" aria-labelledby="${modalId}-chat-heading">
                 <header class="ai-cluster-panel-head">
-                  <h2 id="ai-cluster-chat-heading">AI Chat</h2>
+                  <h2 id="${modalId}-chat-heading">${chatHeading}</h2>
                   <div class="ai-cluster-chat-controls">
+                    ${chatOnlyAvailable ? '<label class="ai-cluster-chat-only"><input type="checkbox" data-ai-cluster-chat-only checked> Chat only</label>' : ''}
                     <button type="button" class="ai-cluster-chat-focus" data-ai-cluster-clear-focus hidden></button>
-                    <label class="sr-only" for="ai-cluster-provider">Provider</label>
-                    <select id="ai-cluster-provider" data-ai-cluster-provider aria-label="AI provider"></select>
-                    <label class="sr-only" for="ai-cluster-model">Model</label>
-                    <select id="ai-cluster-model" data-ai-cluster-model aria-label="AI model"></select>
-                    <label class="sr-only" for="ai-cluster-temperature">Temperature</label>
-                    <input id="ai-cluster-temperature" data-ai-cluster-temperature type="number" min="0" max="2" step="0.1" value="0.7" title="Temperature" aria-label="Temperature">
+                    <label class="sr-only" for="${modalId}-provider">Provider</label>
+                    <select id="${modalId}-provider" data-ai-cluster-provider aria-label="AI provider"></select>
+                    <label class="sr-only" for="${modalId}-model">Model</label>
+                    <select id="${modalId}-model" data-ai-cluster-model aria-label="AI model"></select>
+                    <label class="sr-only" for="${modalId}-temperature">Temperature</label>
+                    <input id="${modalId}-temperature" data-ai-cluster-temperature type="number" min="0" max="2" step="0.1" value="0.7" title="Temperature" aria-label="Temperature">
                     <button type="button" class="ai-cluster-subtle-button" data-ai-cluster-clear-chat>Clear chat</button>
                   </div>
                 </header>
                 <div class="ai-cluster-chat" data-ai-cluster-chat aria-live="polite"></div>
                 <div class="ai-cluster-composer">
-                  <label class="sr-only" for="ai-cluster-message">Ask AI Cluster Assist</label>
-                  <textarea id="ai-cluster-message" rows="2" data-ai-cluster-message placeholder="Ask the AI to adjust this cluster..."></textarea>
+                  <label class="sr-only" for="${modalId}-message">Ask ${assistantName}</label>
+                  <textarea id="${modalId}-message" rows="2" data-ai-cluster-message placeholder="${chatPlaceholder}"></textarea>
                   <button type="button" class="ai-cluster-send" data-ai-cluster-send>Send</button>
                 </div>
-                <button type="button" class="ai-cluster-apply-bar" data-ai-cluster-apply>Apply to draft fields</button>
+                <button type="button" class="ai-cluster-apply-bar" data-ai-cluster-apply>${applyLabel}</button>
               </section>
-              <section class="ai-cluster-proposal-panel" aria-labelledby="ai-cluster-proposals-heading">
+              <section class="ai-cluster-proposal-panel" aria-labelledby="${modalId}-proposals-heading">
                 <header class="ai-cluster-panel-head">
-                  <h2 id="ai-cluster-proposals-heading">Proposed Changes</h2>
+                  <h2 id="${modalId}-proposals-heading">${proposalHeading}</h2>
                   <span class="ai-cluster-count" data-ai-cluster-proposal-count>0 changes</span>
                 </header>
                 <div class="ai-cluster-proposals" data-ai-cluster-proposals></div>
@@ -1642,11 +1673,17 @@
       qs('[data-ai-cluster-reject]', modal)?.addEventListener('click', rejectAll);
       qs('[data-ai-cluster-send]', modal)?.addEventListener('click', sendChat);
       qs('[data-ai-cluster-generate]', modal)?.addEventListener('click', generateCluster);
+      qs('[data-ai-cluster-chat-only]', modal)?.addEventListener('change', (event) => {
+        if (!runtime.active) return;
+        runtime.active.chatOnly = event.target.checked;
+        syncChatOnly(runtime.active);
+      });
       qs('[data-ai-cluster-clear-chat]', modal)?.addEventListener('click', clearChat);
       qs('[data-ai-cluster-provider]', modal)?.addEventListener('change', syncModels);
       qs('[data-ai-cluster-prompt]', modal)?.addEventListener('change', saveControls);
       qs('[data-ai-cluster-temperature]', modal)?.addEventListener('change', saveControls);
       qs('[data-ai-cluster-model]', modal)?.addEventListener('change', saveControls);
+      qs('[data-ai-cluster-prompts]', modal)?.addEventListener('click', openPromptLibrary);
       qs('[data-ai-cluster-context]', modal)?.addEventListener('click', openContext);
       qs('[data-ai-cluster-context-close]', modal)?.addEventListener('click', closeContext);
       qs('[data-ai-cluster-clear-focus]', modal)?.addEventListener('click', () => setChatFocus(null));
@@ -1686,6 +1723,8 @@
           temperature: 0.7,
           contextPayload: null,
           contextPacket: null,
+          initialPopulationAttempted: false,
+          chatOnly: chatOnlyAvailable,
         });
       }
       return runtime.sessions.get(key);
@@ -1694,12 +1733,12 @@
     function enhance(root) {
       const scope = root && root.querySelectorAll ? root : document;
       const triggers = [
-        ...(scope.matches?.('[data-ai-cluster-open]') ? [scope] : []),
-        ...qsa('[data-ai-cluster-open]', scope),
+        ...(scope.matches?.(triggerSelector) ? [scope] : []),
+        ...qsa(triggerSelector, scope),
       ];
       triggers.forEach((trigger) => {
-        if (trigger.dataset.aiClusterV2Enhanced === '1') return;
-        trigger.dataset.aiClusterV2Enhanced = '1';
+        if (trigger.dataset[enhancementFlag] === '1') return;
+        trigger.dataset[enhancementFlag] = '1';
         trigger.addEventListener('click', () => open(trigger));
       });
     }
@@ -1733,11 +1772,18 @@
         resolveFields(session);
         renderHeader(session);
         renderProviderControls(session);
+        syncChatOnly(session, false);
         moveFields(session);
         renderChat(session);
         renderProposals(session);
         renderContext(session);
-        setStatus('Ready. Current draft fields are synced.', 'ready');
+        if (populateBlankFieldsOnOpen) {
+          await populateBlankFields(session);
+        } else {
+          setStatus(chatOnlyAvailable && session.chatOnly
+            ? 'Chat-only mode is on. Discussion will not create field proposals.'
+            : 'Ready. Current draft fields are synced.', 'ready');
+        }
         qs('[data-ai-cluster-message]')?.focus();
       } catch (error) {
         setStatus(error.message, 'error');
@@ -1765,8 +1811,47 @@
       qs('[data-ai-cluster-field-count]').textContent = `${session.fields.length} fields`;
       const prompts = session.bootstrap.prompts || [];
       const defaultPrompt = prompts.find((item) => item.is_default) || prompts[0];
-      session.promptId = session.promptId || String(defaultPrompt?.id || '');
+      if (!prompts.some((item) => String(item.id) === String(session.promptId))) session.promptId = String(defaultPrompt?.id || '');
       populateSelect(qs('[data-ai-cluster-prompt]'), prompts, (item) => item.is_default ? 'Prompt: Default' : `${item.name}${item.version ? ` v${item.version}` : ''}`, (item) => item.id, session.promptId);
+    }
+
+    function promptFieldKey() {
+      return `cluster.${String(runtime.trigger?.dataset.aiClusterKey || '').replaceAll('.', '_')}`;
+    }
+
+    async function refreshPromptLibrary() {
+      if (!runtime.active || !runtime.trigger) return;
+      try {
+        const data = await api({
+          action: 'bootstrap',
+          cluster_key: runtime.trigger.dataset.aiClusterKey,
+          entity_id: runtime.trigger.dataset.aiClusterEntityId,
+          parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '',
+        });
+        runtime.active.bootstrap.prompts = data.prompts || [];
+        renderHeader(runtime.active);
+        setStatus('Prompt library refreshed.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    function openPromptLibrary() {
+      if (!runtime.active || !runtime.trigger) return;
+      if (!window.NbbAiPromptLibrary?.open) {
+        setStatus('Prompt library is unavailable.', 'error');
+        return;
+      }
+      window.NbbAiPromptLibrary.open({
+        fieldKey: promptFieldKey(),
+        label: runtime.active.bootstrap.cluster.label,
+        trigger: qs('[data-ai-cluster-prompts]'),
+        sceneId: Number(runtime.trigger.dataset.aiClusterParentSceneId || 0),
+        focusedDraftId: runtime.trigger.dataset.aiClusterEntityType === 'exchange_draft'
+          ? Number(runtime.trigger.dataset.aiClusterEntityId || 0)
+          : 0,
+        onClose: refreshPromptLibrary,
+      }).catch((error) => setStatus(error.message, 'error'));
     }
 
     function renderProviderControls(session) {
@@ -1785,6 +1870,22 @@
       });
       qs('[data-ai-cluster-temperature]').value = String(session.temperature ?? preferred?.default_temperature ?? 0.7);
       syncModels();
+    }
+
+    function syncChatOnly(session, announceChange = true) {
+      if (!chatOnlyAvailable || !session) return;
+      const checkbox = qs('[data-ai-cluster-chat-only]');
+      if (checkbox) checkbox.checked = Boolean(session.chatOnly);
+      const generate = qs('[data-ai-cluster-generate]');
+      if (generate) {
+        generate.disabled = runtime.busy || session.chatOnly;
+        generate.title = session.chatOnly ? 'Turn off Chat only when you are ready to generate field proposals.' : '';
+      }
+      if (announceChange) {
+        setStatus(session.chatOnly
+          ? 'Chat-only mode is on. Discussion will not create field proposals.'
+          : 'Draft-edit mode is on. The AI can now prepare field proposals.', 'ready');
+      }
     }
 
     function populateSelect(select, rows, labelFn, valueFn, selectedValue) {
@@ -1974,14 +2075,14 @@
       focusButton.textContent = focusedField ? `Focused: ${focusedField.definition.label} ×` : '';
       input.placeholder = focusedField
         ? `Discuss ${focusedField.definition.label} in detail...`
-        : 'Ask the AI to adjust this cluster...';
+        : chatPlaceholder;
       container.replaceChildren();
       if (!chat.length) {
         const empty = document.createElement('p');
         empty.className = 'ai-cluster-chat-empty';
         empty.textContent = focusedField
           ? `Chat is focused on ${focusedField.definition.label}. The AI can discuss and propose changes only for this field.`
-          : 'Ask for a coordinated adjustment, or generate a complete cluster review.';
+          : emptyChatMessage;
         container.append(empty);
         return;
       }
@@ -2019,10 +2120,13 @@
         chat.push({ role: 'user', content: message, time: now() });
         chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
         input.value = '';
-        mergeProposals(runtime.active, result.proposals || []);
+        const chatOnly = chatOnlyAvailable && runtime.active.chatOnly;
+        if (!chatOnly) mergeProposals(runtime.active, result.proposals || []);
         renderChat(runtime.active);
         renderProposals(runtime.active);
-        setStatus(result.proposals?.length ? 'Proposals ready for review.' : 'Response received. No field changes proposed.', 'ready');
+        setStatus(chatOnly
+          ? 'Chat-only response received. No field proposals were created.'
+          : result.proposals?.length ? 'Proposals ready for review.' : 'Response received. No field changes proposed.', 'ready');
       } catch (error) {
         setStatus(error.message, 'error');
       }
@@ -2030,6 +2134,10 @@
 
     async function generateCluster() {
       if (runtime.busy || !runtime.active) return;
+      if (chatOnlyAvailable && runtime.active.chatOnly) {
+        setStatus('Turn off Chat only before generating cluster field proposals.', 'error');
+        return;
+      }
       if (runtime.active.focusedFieldKey) setChatFocus(null);
       const input = qs('[data-ai-cluster-message]');
       const message = input.value.trim() || 'Review the whole cluster and propose only the coordinated changes that materially improve it.';
@@ -2047,12 +2155,46 @@
       }
     }
 
+    async function populateBlankFields(session) {
+      if (session.initialPopulationAttempted) {
+        setStatus('Ready. Current draft fields are synced.', 'ready');
+        return;
+      }
+      session.initialPopulationAttempted = true;
+      const blankKeys = new Set(session.fields
+        .filter((field) => !String(field.control.value || '').trim())
+        .map((field) => field.key));
+      if (!blankKeys.size) {
+        setStatus('Ready. Current draft fields are synced.', 'ready');
+        return;
+      }
+      const message = 'Create a complete first pass for every blank exchange field. Preserve every field that already has a value, make the dramatic turn playable, and do not leave any blank field unaddressed.';
+      try {
+        const result = await request('generate_cluster', message, null);
+        session.chat.push({ role: 'user', content: message, time: now() });
+        session.chat.push({ role: 'assistant', content: result.assistant_message, time: now() });
+        mergeProposals(session, result.proposals || []);
+        session.proposals.forEach((proposal, key) => {
+          if (!blankKeys.has(key)) proposal.accepted = false;
+        });
+        renderChat(session);
+        renderProposals(session);
+        applySelected();
+      } catch (error) {
+        setStatus(`Exchange field generation could not start: ${error.message}`, 'error');
+      }
+    }
+
     async function request(mode, message, targetFieldKey) {
       const session = runtime.active;
       if (!session) throw new Error('No cluster is open.');
       saveControls();
       setBusy(true);
       setStatus(mode === 'quick_edit' ? 'Generating a field replacement...' : 'AI is reviewing the connected fields...', 'loading');
+      const chatOnly = chatOnlyAvailable && session.chatOnly && (mode === 'cluster_chat' || mode === 'field_chat');
+      const requestMessage = chatOnly
+        ? `${message}\n\nChat-only planning mode is active. Discuss the cluster without drafting edits. Return an empty proposals array.`
+        : message;
       const payload = {
         schema_version: 1,
         mode,
@@ -2060,7 +2202,8 @@
         entity_type: runtime.trigger.dataset.aiClusterEntityType,
         entity_id: runtime.trigger.dataset.aiClusterEntityId,
         parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '',
-        message,
+        beat_key: runtime.trigger.dataset.aiClusterBeatKey || '',
+        message: requestMessage,
         history: (mode === 'field_chat' && targetFieldKey
           ? (session.fieldChats.get(targetFieldKey) || [])
           : mode === 'cluster_chat' || mode === 'generate_cluster'
@@ -2166,7 +2309,7 @@
       qs('[data-ai-cluster-proposal-count]').textContent = `${total} change${total === 1 ? '' : 's'}`;
       qsa('[data-ai-cluster-apply]').forEach((button) => {
         button.disabled = count === 0;
-        button.textContent = button.classList.contains('ai-cluster-apply-bar') ? 'Apply to draft fields' : `Change Fields (${count})`;
+        button.textContent = button.classList.contains('ai-cluster-apply-bar') ? applyLabel : `Change Fields (${count})`;
       });
       qs('[data-ai-cluster-mobile-count]').textContent = total ? `${count} of ${total} changes selected` : 'No proposed changes';
       qs('[data-ai-cluster-reject]').disabled = total === 0;
@@ -2338,7 +2481,9 @@
     function setBusy(busy) {
       runtime.busy = busy;
       qs('.ai-cluster-workspace')?.setAttribute('aria-busy', busy ? 'true' : 'false');
-      qsa('[data-ai-cluster-send], [data-ai-cluster-generate], [data-ai-cluster-quick-generate]').forEach((button) => { button.disabled = busy; });
+      qsa('[data-ai-cluster-send], [data-ai-cluster-quick-generate]').forEach((button) => { button.disabled = busy; });
+      const generate = qs('[data-ai-cluster-generate]');
+      if (generate) generate.disabled = busy || Boolean(chatOnlyAvailable && runtime.active?.chatOnly);
     }
 
     function setStatus(message, kind) {
@@ -2401,6 +2546,803 @@
     return { enhance, open, close };
   }
 
+  function createExchangeRowsAssistController(config) {
+    const runtime = {
+      modal: null,
+      trigger: null,
+      scope: null,
+      bootstrap: null,
+      rows: [],
+      proposalRows: null,
+      chat: [],
+      providerId: '',
+      promptId: '',
+      model: '',
+      temperature: 0.7,
+      chatOnly: true,
+      view: { structural_beat: true, dialogue: true, adapted_beat: true },
+      contextPayload: null,
+      contextOpen: false,
+      busy: false,
+      selectedBeatKey: '',
+      focus: { beatKey: '', fieldKey: '' },
+    };
+    const cssEscape = (value) => window.CSS?.escape ? window.CSS.escape(String(value)) : String(value).replace(/["\\]/g, '\\$&');
+    const q = (selector) => runtime.modal?.querySelector(selector) || null;
+    const qa = (selector, root = runtime.modal) => root ? Array.from(root.querySelectorAll(selector)) : [];
+
+    async function api(payload) {
+      const response = await fetch(config.endpoints.cluster, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': config.csrfToken },
+        body: JSON.stringify({ csrf_token: config.csrfToken, ...payload }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.ok) throw new Error(json.error || 'Exchange Rows Assist request failed.');
+      return json.data;
+    }
+
+    function populate(select, items, label, value, selected) {
+      select.replaceChildren();
+      items.forEach((item) => {
+        const option = document.createElement('option');
+        option.value = String(value(item));
+        option.textContent = label(item);
+        option.selected = option.value === String(selected || '');
+        select.append(option);
+      });
+    }
+
+    function ensureModal() {
+      if (runtime.modal) return runtime.modal;
+      const modal = document.createElement('div');
+      modal.className = 'ai-cluster-assist ai-exchange-rows-assist';
+      modal.id = 'ai-exchange-rows-assist';
+      modal.hidden = true;
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      modal.setAttribute('aria-labelledby', 'ai-exchange-rows-assist-title');
+      modal.innerHTML = `
+        <div class="ai-cluster-backdrop" data-ai-exchange-rows-close></div>
+        <section class="ai-cluster-workspace" aria-busy="false">
+          <header class="ai-cluster-header">
+            <div class="ai-cluster-heading-group">
+              <p id="ai-exchange-rows-assist-title" class="ai-cluster-eyebrow">AI Exchange Rows Assist</p>
+              <div class="ai-cluster-title-row"><select aria-label="Cluster" disabled><option>Exchange rows</option></select><span class="ai-cluster-sync"><span aria-hidden="true"></span> Synced</span></div>
+              <p class="ai-cluster-goal">Bulk-edit structural beats, dialogue, and adapted beats as one connected exchange.</p>
+            </div>
+            <div class="ai-cluster-header-actions"><button type="button" class="ai-cluster-pill" data-ai-exchange-rows-prompts>Prompts</button><button type="button" class="ai-cluster-pill" data-ai-exchange-rows-context>Custom context</button><select class="ai-cluster-pill" data-ai-exchange-rows-prompt aria-label="Prompt variant"></select><button type="button" class="ai-cluster-icon-button" data-ai-exchange-rows-close aria-label="Close AI Exchange Rows Assist" title="Close">x</button></div>
+          </header>
+          <div class="ai-cluster-status" data-ai-exchange-rows-status role="status"></div>
+          <div class="ai-cluster-layout">
+            <section class="ai-cluster-fields-pane" aria-labelledby="ai-exchange-rows-fields-heading">
+              <div class="ai-cluster-section-head"><h2 id="ai-exchange-rows-fields-heading">Exchange rows</h2><div class="ai-cluster-section-actions"><span class="ai-cluster-count" data-ai-exchange-rows-count></span><details class="ai-cluster-view-menu"><summary>View</summary><label><input type="checkbox" data-ai-exchange-rows-view="structural_beat" checked> Structural</label><label><input type="checkbox" data-ai-exchange-rows-view="dialogue" checked> Dialogue</label><label><input type="checkbox" data-ai-exchange-rows-view="adapted_beat" checked> Adapted</label></details><button type="button" class="ai-cluster-subtle-button" data-ai-exchange-rows-generate>Generate bulk edit</button></div></div>
+              <div class="ai-cluster-field-cards" data-ai-exchange-rows-current></div>
+            </section>
+            <aside class="ai-cluster-assistant-pane">
+              <section class="ai-cluster-chat-panel" aria-labelledby="ai-exchange-rows-chat-heading">
+                <header class="ai-cluster-panel-head"><h2 id="ai-exchange-rows-chat-heading">Rows chat</h2><div class="ai-cluster-chat-controls"><label class="ai-cluster-chat-only"><input type="checkbox" data-ai-exchange-rows-chat-only checked> Chat only</label><select data-ai-exchange-rows-provider aria-label="AI provider"></select><input type="text" data-ai-exchange-rows-model placeholder="Model" aria-label="AI model"><input type="number" min="0" max="2" step="0.1" value="0.7" data-ai-exchange-rows-temperature title="Temperature" aria-label="Temperature"></div></header>
+                <div class="ai-cluster-chat" data-ai-exchange-rows-chat aria-live="polite"></div>
+                <div class="ai-cluster-composer"><label class="sr-only" for="ai-exchange-rows-message">Ask AI Exchange Rows Assist</label><textarea id="ai-exchange-rows-message" rows="2" data-ai-exchange-rows-message placeholder="Ask the AI to coordinate this exchange…"></textarea><button type="button" class="ai-cluster-send" data-ai-exchange-rows-send>Send</button></div>
+              </section>
+              <section class="ai-cluster-proposal-panel" aria-labelledby="ai-exchange-rows-proposal-heading">
+                <header class="ai-cluster-panel-head"><h2 id="ai-exchange-rows-proposal-heading">Proposed bulk edit</h2><span class="ai-cluster-count" data-ai-exchange-rows-proposal-count>No changes</span></header>
+                <div class="ai-cluster-proposals" data-ai-exchange-rows-proposal><p class="ai-cluster-proposal-empty">Generate a bulk pass to review every row together.</p></div>
+                <footer class="ai-cluster-proposal-actions"><button type="button" class="ai-cluster-change" data-ai-exchange-rows-apply disabled>Apply all unlocked rows</button></footer>
+              </section>
+            </aside>
+          </div>
+          <aside class="ai-cluster-side-sheet" data-ai-exchange-rows-context-sheet hidden>
+            <header class="ai-cluster-panel-head"><div><p class="ai-cluster-eyebrow">Packet builder</p><h2>Custom context</h2></div><button type="button" class="ai-cluster-icon-button" data-ai-exchange-rows-context-close aria-label="Close context">x</button></header>
+            <p class="ai-cluster-context-note">Current unsaved row values take priority over saved context values.</p>
+            <div class="ai-cluster-context-list" data-ai-exchange-rows-context-builder></div>
+          </aside>
+        </section>`;
+      document.body.append(modal);
+      runtime.modal = modal;
+      modal.addEventListener('click', (event) => { if (event.target === modal) close(); });
+      qsaBind(modal, '[data-ai-exchange-rows-close]', close);
+      q('[data-ai-exchange-rows-prompts]')?.addEventListener('click', openPromptLibrary);
+      q('[data-ai-exchange-rows-context]')?.addEventListener('click', openContext);
+      q('[data-ai-exchange-rows-context-close]')?.addEventListener('click', closeContext);
+      q('[data-ai-exchange-rows-generate]')?.addEventListener('click', () => run('generate_cluster'));
+      q('[data-ai-exchange-rows-send]')?.addEventListener('click', () => run('cluster_chat'));
+      qa('[data-ai-exchange-rows-view]').forEach((control) => control.addEventListener('change', () => {
+        runtime.view[control.dataset.aiExchangeRowsView] = control.checked;
+        renderCurrentRows();
+        renderProposal();
+      }));
+      q('[data-ai-exchange-rows-chat-only]')?.addEventListener('change', (event) => {
+        runtime.chatOnly = event.target.checked;
+        syncChatOnly();
+      });
+      q('[data-ai-exchange-rows-provider]')?.addEventListener('change', syncProvider);
+      q('[data-ai-exchange-rows-model]')?.addEventListener('input', (event) => { runtime.model = event.target.value.trim(); });
+      q('[data-ai-exchange-rows-temperature]')?.addEventListener('input', (event) => {
+        runtime.temperature = Math.max(0, Math.min(2, Number(event.target.value) || 0.7));
+      });
+      q('[data-ai-exchange-rows-apply]')?.addEventListener('click', applyProposal);
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || modal.hidden) return;
+        event.preventDefault();
+        if (runtime.contextOpen) closeContext(); else close();
+      });
+      return modal;
+    }
+
+    function qsaBind(root, selector, handler) {
+      root.querySelectorAll(selector).forEach((node) => node.addEventListener('click', handler));
+    }
+
+    function currentRows() {
+      if (!runtime.scope) return [];
+      const draftId = Number(runtime.trigger?.dataset.aiClusterEntityId || 0);
+      return qa('.dw-beat[data-key]', runtime.scope).map((node, index) => {
+        const beatKey = String(node.dataset.key || '');
+        const source = window.NbbDialogueWriterRows?.getRow(draftId, beatKey) || {};
+        return {
+          beat_key: beatKey,
+          row_number: index + 1,
+          structural_beat: node.querySelector('textarea[data-in="beat-original"]')?.value || '',
+          dialogue: node.querySelector('textarea[data-in="beat-line"]')?.value || '',
+          adapted_beat: node.querySelector('textarea[data-in="beat-adapted"]')?.value || '',
+          speaker_slot: node.querySelector('select[data-a="beat-slot"]')?.value || '',
+          speaker_options: Array.from(node.querySelector('select[data-a="beat-slot"]')?.options || []).map((option) => ({ value: option.value, label: option.textContent || option.value })),
+          versions: {
+            structural_beat: Array.isArray(source.beat?.field_versions?.structural_beat) ? source.beat.field_versions.structural_beat : [],
+            dialogue: Array.isArray(source.line?.versions) ? source.line.versions : [],
+            adapted_beat: Array.isArray(source.beat?.field_versions?.adapted_beat) ? source.beat.field_versions.adapted_beat : [],
+          },
+          field_locks: {
+            structural_beat: Number(source.beat?.original_beat_locked || 0) === 1,
+            dialogue: Number(source.line?.is_locked || 0) === 1,
+            adapted_beat: Number(source.beat?.adapted_beat_locked || 0) === 1,
+          },
+          locked: Boolean(node.querySelector('input[data-a="beat-lock"]')?.checked),
+        };
+      }).filter((row) => row.beat_key);
+    }
+
+    function editableRows() {
+      return runtime.rows.map(({ beat_key, structural_beat, dialogue, adapted_beat, speaker_slot, locked, field_locks }) => ({ beat_key, structural_beat, dialogue, adapted_beat, speaker_slot, locked, field_locks }));
+    }
+
+    function fieldIsLocked(row, fieldKey) {
+      return Boolean(row.locked || row.field_locks?.[fieldKey]);
+    }
+
+    function isFocused(beatKey, fieldKey = '') {
+      return runtime.focus.beatKey === beatKey && runtime.focus.fieldKey === fieldKey;
+    }
+
+    function setFocus(beatKey, fieldKey = '') {
+      const clear = isFocused(beatKey, fieldKey);
+      runtime.focus = clear ? { beatKey: '', fieldKey: '' } : { beatKey, fieldKey };
+      renderCurrentRows();
+      if (clear) {
+        setStatus('AI focus cleared. The complete exchange is in scope.', 'ready');
+        return;
+      }
+      const rowNumber = runtime.rows.findIndex((row) => row.beat_key === beatKey) + 1;
+      setStatus(fieldKey
+        ? `AI focus: Row ${rowNumber} · ${fieldKey.replaceAll('_', ' ')} only.`
+        : `AI focus: Row ${rowNumber} only.`, 'ready');
+    }
+
+    function focusInstruction() {
+      if (!runtime.focus.beatKey) return '';
+      const rowNumber = runtime.rows.findIndex((row) => row.beat_key === runtime.focus.beatKey) + 1;
+      if (runtime.focus.fieldKey) {
+        return `FOCUS CONSTRAINT: Work only on Row ${rowNumber}'s ${runtime.focus.fieldKey.replaceAll('_', ' ')}. Keep every other field in every row exactly unchanged. Return the complete ordered row set.`;
+      }
+      return `FOCUS CONSTRAINT: Work only on Row ${rowNumber}. Keep every field in every other row exactly unchanged. Return the complete ordered row set.`;
+    }
+
+    function focusAllows(beatKey, fieldKey) {
+      return !runtime.focus.beatKey
+        || (runtime.focus.beatKey === beatKey && (!runtime.focus.fieldKey || runtime.focus.fieldKey === fieldKey));
+    }
+
+    function updateSourceRow(row, key, value) {
+      const field = { structural_beat: 'beat-original', dialogue: 'beat-line', adapted_beat: 'beat-adapted' }[key];
+      const source = key === 'speaker_slot'
+        ? runtime.scope?.querySelector(`.dw-beat[data-key="${cssEscape(row.beat_key)}"] select[data-a="beat-slot"]`)
+        : field && runtime.scope?.querySelector(`.dw-beat[data-key="${cssEscape(row.beat_key)}"] textarea[data-in="${field}"]`);
+      if (!source || source.value === value) return;
+      source.value = value;
+      if (key !== 'speaker_slot') source.dispatchEvent(new Event('input', { bubbles: true }));
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function syncBundle(bundle) {
+      const draftId = Number(runtime.trigger?.dataset.aiClusterEntityId || bundle?.draft?.id || 0);
+      window.NbbDialogueWriterRows?.replaceBundle(draftId, bundle);
+      const freshTrigger = document.querySelector(`[data-ai-exchange-rows-assist-open][data-ai-cluster-entity-id="${draftId}"]`);
+      if (freshTrigger) runtime.trigger = freshTrigger;
+      runtime.scope = freshTrigger?.closest('[data-ai-cluster-scope]') || runtime.scope;
+      runtime.rows = currentRows();
+      if (runtime.focus.beatKey && !runtime.rows.some((row) => row.beat_key === runtime.focus.beatKey)) {
+        runtime.focus = { beatKey: '', fieldKey: '' };
+      }
+      renderCurrentRows();
+    }
+
+    async function navigateVersion(row, fieldKey, direction) {
+      if (runtime.busy || fieldIsLocked(row, fieldKey)) return;
+      const versions = Array.isArray(row.versions?.[fieldKey]) ? row.versions[fieldKey] : [];
+      const selectedIndex = Math.max(0, versions.findIndex((version) => Number(version.is_selected)));
+      const next = versions[selectedIndex + direction];
+      if (!next) return;
+      setBusy(true);
+      setStatus(`Selecting ${fieldKey.replaceAll('_', ' ')} version ${Number(next.version_number || selectedIndex + direction + 1)}…`, 'loading');
+      try {
+        window.NbbDialogueWriterRows?.cancelPending(Number(runtime.trigger.dataset.aiClusterEntityId), row.beat_key);
+        const bundle = await draftApi('select_row_field_version', {
+          draft_id: Number(runtime.trigger.dataset.aiClusterEntityId),
+          beat_key: row.beat_key,
+          field_key: fieldKey,
+          version_id: Number(next.id),
+        });
+        syncBundle(bundle);
+        setStatus('Version selected and set as current.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function addProposalVersion(row, fieldKey, value, button) {
+      if (runtime.busy || fieldIsLocked(row, fieldKey)) return;
+      button.disabled = true;
+      button.textContent = 'Adding…';
+      try {
+        window.NbbDialogueWriterRows?.cancelPending(Number(runtime.trigger.dataset.aiClusterEntityId), row.beat_key);
+        const result = await draftApi('save_row_field_version', {
+          draft_id: Number(runtime.trigger.dataset.aiClusterEntityId),
+          beat_key: row.beat_key,
+          field_key: fieldKey,
+          value,
+          source_type: 'ai_cluster',
+          make_current: false,
+          speaker_slot: row.speaker_slot || '',
+        });
+        if (!row.version_ids) row.version_ids = {};
+        row.version_ids[fieldKey] = Number(result.version_id || 0);
+        syncBundle(result.bundle);
+        button.textContent = 'Version added';
+        setStatus(`${fieldKey.replaceAll('_', ' ')} saved as a version. It is not current until applied.`, 'ready');
+      } catch (error) {
+        button.disabled = false;
+        button.textContent = 'Add as version';
+        setStatus(error.message, 'error');
+      }
+    }
+
+    async function runRowAction(row, action) {
+      if (runtime.busy || !window.NbbDialogueWriterRows) return;
+      setBusy(true);
+      setStatus(`${action.replaceAll('-', ' ')}…`, 'loading');
+      try {
+        window.NbbDialogueWriterRows.cancelPending(Number(runtime.trigger.dataset.aiClusterEntityId), row.beat_key);
+        await window.NbbDialogueWriterRows.rowAction(Number(runtime.trigger.dataset.aiClusterEntityId), row.beat_key, action);
+        const draftId = Number(runtime.trigger.dataset.aiClusterEntityId);
+        const freshTrigger = document.querySelector(`[data-ai-exchange-rows-assist-open][data-ai-cluster-entity-id="${draftId}"]`);
+        if (freshTrigger) runtime.trigger = freshTrigger;
+        runtime.scope = freshTrigger?.closest('[data-ai-cluster-scope]') || runtime.scope;
+        runtime.rows = currentRows();
+        if (runtime.focus.beatKey && !runtime.rows.some((item) => item.beat_key === runtime.focus.beatKey)) {
+          runtime.focus = { beatKey: '', fieldKey: '' };
+        }
+        runtime.proposalRows = null;
+        renderCurrentRows();
+        renderProposal();
+        setStatus('Exchange rows updated.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function setLock(row, fieldKey, locked) {
+      if (runtime.busy) return;
+      setBusy(true);
+      setStatus(`${locked ? 'Locking' : 'Unlocking'} ${fieldKey ? fieldKey.replaceAll('_', ' ') : 'row'}…`, 'loading');
+      try {
+        const draftId = Number(runtime.trigger.dataset.aiClusterEntityId);
+        window.NbbDialogueWriterRows?.cancelPending(draftId, row.beat_key);
+        const bundle = await draftApi(fieldKey ? 'set_row_field_lock' : 'set_row_lock', {
+          draft_id: draftId,
+          beat_key: row.beat_key,
+          field_key: fieldKey || '',
+          locked,
+        });
+        syncBundle(bundle);
+        setStatus(`${fieldKey ? fieldKey.replaceAll('_', ' ') : 'Row'} ${locked ? 'locked' : 'unlocked'}.`, 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function rowCard(row, index, onChange, proposal = false) {
+      const card = document.createElement('article');
+      const selected = !proposal && runtime.selectedBeatKey === row.beat_key;
+      const focusedRow = runtime.focus.beatKey === row.beat_key;
+      card.className = `ai-cluster-field-card${selected ? ' is-selected' : ''}${focusedRow ? ' is-focused' : ''}`;
+      card.dataset.beatKey = row.beat_key;
+      if (!proposal) {
+        card.tabIndex = 0;
+        card.setAttribute('aria-expanded', selected ? 'true' : 'false');
+        const toggleSelected = () => {
+          runtime.selectedBeatKey = runtime.selectedBeatKey === row.beat_key ? '' : row.beat_key;
+          renderCurrentRows();
+        };
+        card.addEventListener('click', (event) => {
+          if (event.target.closest('button, input, select, textarea, label')) return;
+          toggleSelected();
+        });
+        card.addEventListener('keydown', (event) => {
+          if (!['Enter', ' '].includes(event.key) || event.target !== card) return;
+          event.preventDefault();
+          toggleSelected();
+        });
+      }
+      const heading = document.createElement('header');
+      const headingText = document.createElement('div');
+      const title = document.createElement('strong');
+      title.textContent = `Row ${index + 1}`;
+      headingText.append(title);
+      heading.append(headingText);
+      if (!proposal) {
+        const headingActions = document.createElement('div');
+        headingActions.className = 'ai-cluster-row-head-actions';
+        const speaker = document.createElement('label');
+        speaker.className = 'ai-cluster-row-speaker';
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', `Row ${index + 1} speaker`);
+        (row.speaker_options || []).forEach((option) => {
+          const item = document.createElement('option');
+          item.value = option.value;
+          item.textContent = option.label;
+          item.selected = item.value === row.speaker_slot;
+          select.append(item);
+        });
+        select.disabled = row.locked;
+        select.addEventListener('change', () => onChange('speaker_slot', select.value));
+        speaker.append(select);
+        const rowLock = document.createElement('label');
+        rowLock.className = 'ai-cluster-row-lock';
+        const rowLockInput = document.createElement('input');
+        rowLockInput.type = 'checkbox';
+        rowLockInput.checked = row.locked;
+        rowLockInput.addEventListener('change', () => setLock(row, '', rowLockInput.checked));
+        rowLock.append(rowLockInput, document.createTextNode('Lock'));
+        const rowFocus = document.createElement('label');
+        rowFocus.className = 'ai-cluster-row-focus';
+        const rowFocusInput = document.createElement('input');
+        rowFocusInput.type = 'checkbox';
+        rowFocusInput.checked = isFocused(row.beat_key);
+        rowFocusInput.addEventListener('change', () => setFocus(row.beat_key));
+        rowFocus.append(rowFocusInput, document.createTextNode('Focus'));
+        headingActions.append(speaker, rowLock, rowFocus);
+        heading.append(headingActions);
+      }
+      card.append(heading);
+      if (!proposal && selected) {
+        const toolbar = document.createElement('div');
+        toolbar.className = 'ai-cluster-row-toolbar';
+        const actions = [
+          ['edit', 'Edit', false],
+          ['archive', 'Archive', false],
+          ['move-up', 'Move up', index === 0],
+          ['move-down', 'Move down', index === runtime.rows.length - 1],
+          ['insert-above', 'Insert above', false],
+          ['insert-below', 'Insert below', false],
+        ];
+        actions.forEach(([action, label, disabled]) => {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = `ai-cluster-row-tool${action === 'archive' ? ' is-danger' : ''}`;
+          button.textContent = label;
+          button.title = label;
+          button.disabled = Boolean(disabled || (action === 'edit' && row.locked));
+          button.addEventListener('click', () => {
+            if (action === 'edit') {
+              card.classList.add('is-editing');
+              (card.querySelector('textarea:not([disabled])') || card.querySelector('select:not([disabled])'))?.focus();
+              return;
+            }
+            runRowAction(row, action);
+          });
+          toolbar.append(button);
+        });
+        card.append(toolbar);
+      }
+      [['structural_beat', 'Structural beat'], ['dialogue', 'Dialogue'], ['adapted_beat', 'Adapted beat']].forEach(([key, label]) => {
+        if (!runtime.view[key]) return;
+        const field = document.createElement('div');
+        field.className = `ai-cluster-row-field${isFocused(row.beat_key, key) ? ' is-focused' : ''}`;
+        const fieldHead = document.createElement('span');
+        fieldHead.className = 'ai-cluster-field-version-head';
+        const fieldLabel = document.createElement('span');
+        fieldLabel.textContent = label;
+        fieldHead.append(fieldLabel);
+        if (proposal) {
+          const addVersion = document.createElement('button');
+          addVersion.type = 'button';
+          addVersion.className = 'ai-cluster-version-add';
+          addVersion.textContent = row.version_ids?.[key] ? 'Version added' : 'Add as version';
+          addVersion.disabled = Boolean(fieldIsLocked(row, key) || row.version_ids?.[key]);
+          addVersion.addEventListener('click', () => addProposalVersion(row, key, input.value, addVersion));
+          fieldHead.append(addVersion);
+        } else {
+          const lockField = document.createElement('label');
+          lockField.className = 'ai-cluster-compact-check';
+          const lockInput = document.createElement('input');
+          lockInput.type = 'checkbox';
+          lockInput.checked = Boolean(row.field_locks?.[key]);
+          lockInput.disabled = row.locked;
+          lockInput.setAttribute('aria-label', `Lock ${label.toLowerCase()}`);
+          lockInput.addEventListener('change', () => setLock(row, key, lockInput.checked));
+          lockField.append(lockInput, document.createTextNode('Lock'));
+          const focusField = document.createElement('label');
+          focusField.className = 'ai-cluster-compact-check';
+          const focusInput = document.createElement('input');
+          focusInput.type = 'checkbox';
+          focusInput.checked = isFocused(row.beat_key, key);
+          focusInput.setAttribute('aria-label', `Focus AI on ${label.toLowerCase()}`);
+          focusInput.addEventListener('change', () => setFocus(row.beat_key, key));
+          focusField.append(focusInput, document.createTextNode('Focus'));
+          const versions = Array.isArray(row.versions?.[key]) ? row.versions[key] : [];
+          const selectedIndex = Math.max(0, versions.findIndex((version) => Number(version.is_selected)));
+          const nav = document.createElement('span');
+          nav.className = 'ai-cluster-version-nav';
+          const previous = document.createElement('button');
+          previous.type = 'button';
+          previous.textContent = '‹';
+          previous.title = `Previous ${label.toLowerCase()} version`;
+          previous.disabled = fieldIsLocked(row, key) || selectedIndex <= 0;
+          previous.addEventListener('click', () => navigateVersion(row, key, -1));
+          const count = document.createElement('span');
+          count.textContent = `${versions.length ? selectedIndex + 1 : 1}/${versions.length || 1}`;
+          const next = document.createElement('button');
+          next.type = 'button';
+          next.textContent = '›';
+          next.title = `Next ${label.toLowerCase()} version`;
+          next.disabled = fieldIsLocked(row, key) || !versions.length || selectedIndex >= versions.length - 1;
+          next.addEventListener('click', () => navigateVersion(row, key, 1));
+          nav.append(previous, count, next);
+          const fieldActions = document.createElement('span');
+          fieldActions.className = 'ai-cluster-field-version-actions';
+          fieldActions.append(lockField, focusField, nav);
+          fieldHead.append(fieldActions);
+        }
+        const controlWrap = document.createElement('div');
+        controlWrap.className = 'ai-cluster-live-control';
+        const input = document.createElement('textarea');
+        input.rows = 2;
+        input.className = 'ai-cluster-bound-control';
+        input.setAttribute('aria-label', label);
+        input.value = row[key] || '';
+        input.disabled = fieldIsLocked(row, key);
+        input.addEventListener('input', () => onChange(key, input.value));
+        controlWrap.append(input);
+        field.append(fieldHead, controlWrap);
+        card.append(field);
+      });
+      return card;
+    }
+
+    function renderCurrentRows() {
+      const container = q('[data-ai-exchange-rows-current]');
+      if (!container) return;
+      container.replaceChildren();
+      runtime.rows.forEach((row, index) => container.append(rowCard(row, index, (key, value) => {
+        row[key] = value;
+        updateSourceRow(row, key, value);
+      })));
+      q('[data-ai-exchange-rows-count]').textContent = `${runtime.rows.length} row${runtime.rows.length === 1 ? '' : 's'}`;
+    }
+
+    function renderProposal() {
+      const container = q('[data-ai-exchange-rows-proposal]');
+      const apply = q('[data-ai-exchange-rows-apply]');
+      container.replaceChildren();
+      if (!runtime.proposalRows) {
+        container.innerHTML = '<p class="ai-cluster-proposal-empty">Generate a bulk pass to review every row together.</p>';
+        apply.disabled = true;
+        q('[data-ai-exchange-rows-proposal-count]').textContent = 'No changes';
+        return;
+      }
+      runtime.proposalRows.forEach((row, index) => container.append(rowCard(row, index, (key, value) => { row[key] = value; }, true)));
+      apply.disabled = runtime.proposalRows.length === 0;
+      q('[data-ai-exchange-rows-proposal-count]').textContent = `${runtime.proposalRows.length} row${runtime.proposalRows.length === 1 ? '' : 's'}`;
+    }
+
+    function renderChat() {
+      const container = q('[data-ai-exchange-rows-chat]');
+      container.replaceChildren();
+      runtime.chat.slice(-8).forEach((entry) => {
+        const message = document.createElement('article');
+        message.className = `ai-cluster-chat-message is-${entry.role}`;
+        const body = document.createElement('p');
+        body.textContent = entry.content;
+        message.append(body);
+        container.append(message);
+      });
+    }
+
+    function setStatus(message, kind = '') {
+      const node = q('[data-ai-exchange-rows-status]');
+      if (!node) return;
+      node.textContent = message || '';
+      node.dataset.kind = kind;
+    }
+
+    function setBusy(busy) {
+      runtime.busy = busy;
+      q('.ai-cluster-workspace')?.setAttribute('aria-busy', busy ? 'true' : 'false');
+      q('[data-ai-exchange-rows-generate]').disabled = busy || runtime.chatOnly;
+      q('[data-ai-exchange-rows-send]').disabled = busy;
+    }
+
+    function syncChatOnly() {
+      q('[data-ai-exchange-rows-generate]').disabled = runtime.busy || runtime.chatOnly;
+      q('[data-ai-exchange-rows-generate]').title = runtime.chatOnly ? 'Turn off Chat only when you are ready to generate draft edits.' : '';
+      setStatus(runtime.chatOnly ? 'Chat-only mode is on. The AI can discuss the rows but will not prepare draft edits.' : 'Draft-edit mode is on. Generate a bulk pass when you are ready.', 'ready');
+    }
+
+    function syncProvider() {
+      const select = q('[data-ai-exchange-rows-provider]');
+      const provider = (runtime.bootstrap?.providers || []).find((item) => String(item.id) === String(select?.value || ''));
+      runtime.providerId = select?.value || '';
+      if (provider && !runtime.model) q('[data-ai-exchange-rows-model]').value = provider.model || '';
+      runtime.model = q('[data-ai-exchange-rows-model]')?.value.trim() || '';
+    }
+
+    function validProposal(value) {
+      const rows = typeof value === 'string' ? JSON.parse(value) : value;
+      if (!Array.isArray(rows) || rows.length !== runtime.rows.length) throw new Error('The AI proposal did not return the complete exchange row set.');
+      return rows.map((row, index) => {
+        const expected = runtime.rows[index];
+        if (!row || String(row.beat_key || '') !== expected.beat_key) throw new Error('The AI proposal changed the row order or beat keys. Generate again.');
+        return {
+          beat_key: expected.beat_key,
+          structural_beat: focusAllows(expected.beat_key, 'structural_beat') ? String(row.structural_beat || '') : expected.structural_beat,
+          dialogue: focusAllows(expected.beat_key, 'dialogue') ? String(row.dialogue || '') : expected.dialogue,
+          adapted_beat: focusAllows(expected.beat_key, 'adapted_beat') ? String(row.adapted_beat || '') : expected.adapted_beat,
+          speaker_slot: expected.speaker_slot || '',
+          version_ids: {},
+          field_locks: { ...(expected.field_locks || {}) },
+          locked: expected.locked,
+        };
+      });
+    }
+
+    async function request(mode, message) {
+      const focusedMessage = [message, focusInstruction(), runtime.chatOnly ? 'Chat-only planning mode is active. Discuss the exchange rows, but return an empty changes array and do not prepare draft edits.' : ''].filter(Boolean).join('\n\n');
+      const payload = {
+        schema_version: 1,
+        mode,
+        cluster_key: runtime.trigger.dataset.aiClusterKey,
+        entity_type: runtime.trigger.dataset.aiClusterEntityType,
+        entity_id: runtime.trigger.dataset.aiClusterEntityId,
+        parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '',
+        message: focusedMessage,
+        history: runtime.chat.slice(-8).map(({ role, content }) => ({ role, content })),
+        fields: { rows_json: JSON.stringify(editableRows()) },
+        locked_fields: [],
+        target_field_key: null,
+        prompt_id: Number(q('[data-ai-exchange-rows-prompt]')?.value || 0),
+        provider_profile_id: Number(runtime.providerId || 0),
+        model: runtime.model,
+        temperature: runtime.temperature,
+        client_request_id: window.crypto?.randomUUID?.() || `exchange-rows-${Date.now()}`,
+        ...(runtime.contextPayload || {}),
+      };
+      const provider = (runtime.bootstrap?.providers || []).find((item) => Number(item.id) === Number(runtime.providerId));
+      if (provider?.execution_mode !== 'browser_local') return api({ action: 'generate', ...payload });
+      const start = await api({ action: 'start-local-run', ...payload });
+      const response = await fetch(start.local_request.url, { method: 'POST', headers: start.local_request.headers, body: JSON.stringify(start.local_request.body) });
+      const providerResponse = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(providerResponse.error?.message || providerResponse.error || `Local model request failed (HTTP ${response.status}).`);
+      return api({ action: 'complete-local-run', run_id: start.run_id, nonce: start.nonce, provider_response: providerResponse });
+    }
+
+    async function run(mode) {
+      if (runtime.busy || !runtime.rows.length) return;
+      const input = q('[data-ai-exchange-rows-message]');
+      const message = input.value.trim() || 'Review every exchange row as one escalating sequence. Improve structural beats, dialogue, and adapted beats wherever that produces a clearer, more playable exchange.';
+      setBusy(true);
+      setStatus('AI is coordinating the exchange rows…', 'loading');
+      try {
+        const result = await request(mode, message);
+        runtime.chat.push({ role: 'user', content: message }, { role: 'assistant', content: result.assistant_message || 'Bulk row review complete.' });
+        if (input.value.trim()) input.value = '';
+        const proposal = runtime.chatOnly ? null : (result.proposals || []).find((item) => item.field_key === 'rows_json');
+        runtime.proposalRows = proposal ? validProposal(proposal.proposed_value || proposal.value) : null;
+        renderChat();
+        renderProposal();
+        setStatus(runtime.proposalRows ? 'Bulk proposal ready. Review it, then apply all unlocked rows.' : (result.assistant_message || 'No bulk edits were proposed.'), 'ready');
+      } catch (error) {
+        setStatus(error.message || 'The bulk row request failed.', 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function applyProposal() {
+      if (!runtime.proposalRows || !runtime.scope) return;
+      let skipped = 0;
+      const changes = [];
+      runtime.proposalRows.forEach((row) => {
+        const source = runtime.scope.querySelector(`.dw-beat[data-key="${cssEscape(row.beat_key)}"]`);
+        if (!source || source.querySelector('input[data-a="beat-lock"]')?.checked) { skipped += 1; return; }
+        [['structural_beat', 'beat-original'], ['dialogue', 'beat-line'], ['adapted_beat', 'beat-adapted']].forEach(([key, field]) => {
+          const control = source.querySelector(`textarea[data-in="${field}"]`);
+          const base = runtime.rows.find((item) => item.beat_key === row.beat_key);
+          if (!control || !base || control.value !== base[key]) { skipped += 1; return; }
+          if (!focusAllows(row.beat_key, key)) return;
+          if (fieldIsLocked(base, key)) { skipped += 1; return; }
+          if (control.value === row[key] && !row.version_ids?.[key]) return;
+          changes.push({
+            beat_key: row.beat_key,
+            field_key: key,
+            value: row[key],
+            version_id: Number(row.version_ids?.[key] || 0),
+            source_type: 'ai_cluster',
+            speaker_slot: row.speaker_slot || base.speaker_slot || '',
+          });
+        });
+      });
+      if (!changes.length) {
+        setStatus('No changed proposal fields are available to apply.', 'error');
+        return;
+      }
+      setBusy(true);
+      setStatus(`Applying ${changes.length} generated field version${changes.length === 1 ? '' : 's'}…`, 'loading');
+      try {
+        window.NbbDialogueWriterRows?.cancelPending(Number(runtime.trigger.dataset.aiClusterEntityId));
+        const bundle = await draftApi('apply_row_field_versions', {
+          draft_id: Number(runtime.trigger.dataset.aiClusterEntityId),
+          changes,
+        });
+        syncBundle(bundle);
+        runtime.proposalRows = null;
+        renderProposal();
+        const message = `${changes.length} generated field version${changes.length === 1 ? '' : 's'} set as current.${skipped ? ` ${skipped} stale or locked field${skipped === 1 ? '' : 's'} skipped.` : ''}`;
+        setStatus(message, 'ready');
+        showToast('Generated versions applied to the draft.');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function openContext() {
+      runtime.contextOpen = true;
+      q('[data-ai-exchange-rows-context-sheet]').hidden = false;
+      const container = q('[data-ai-exchange-rows-context-builder]');
+      if (!container || !window.NbbDynamicContext || !config.endpoints.contextTemplates) return;
+      container.replaceChildren();
+      window.NbbDynamicContext.mount(container, {
+        compact: true,
+        endpoint: config.endpoints.contextTemplates,
+        csrfToken: config.csrfToken,
+        sceneId: Number(runtime.trigger.dataset.aiClusterParentSceneId || 0),
+        focusedDraftId: Number(runtime.trigger.dataset.aiClusterEntityId || 0),
+        selectionConfig: runtime.contextPayload?.context_selection || null,
+        onUse: ({ selection, packet }) => {
+          runtime.contextPayload = selection;
+          q('[data-ai-exchange-rows-context]').textContent = `Context · ${packet.stats?.field_count || 0}`;
+          closeContext();
+        },
+      });
+    }
+
+    function closeContext() {
+      runtime.contextOpen = false;
+      q('[data-ai-exchange-rows-context-sheet]').hidden = true;
+    }
+
+    async function refreshPromptLibrary() {
+      if (!runtime.trigger) return;
+      try {
+        const data = await api({ action: 'bootstrap', cluster_key: 'exchange.rows', entity_id: runtime.trigger.dataset.aiClusterEntityId, parent_scene_id: runtime.trigger.dataset.aiClusterParentSceneId || '' });
+        runtime.bootstrap.prompts = data.prompts || [];
+        const prompts = runtime.bootstrap.prompts;
+        const selected = prompts.find((item) => String(item.id) === String(runtime.promptId)) || prompts.find((item) => Number(item.is_default) === 1) || prompts[0];
+        populate(q('[data-ai-exchange-rows-prompt]'), prompts, (item) => item.name, (item) => item.id, selected?.id);
+        runtime.promptId = q('[data-ai-exchange-rows-prompt]').value;
+        setStatus('Prompt library refreshed.', 'ready');
+      } catch (error) {
+        setStatus(error.message, 'error');
+      }
+    }
+
+    function openPromptLibrary() {
+      if (!runtime.trigger || !window.NbbAiPromptLibrary?.open) {
+        setStatus('Prompt library is unavailable.', 'error');
+        return;
+      }
+      window.NbbAiPromptLibrary.open({
+        fieldKey: 'cluster.exchange_rows',
+        label: 'Exchange Rows Assistant',
+        trigger: q('[data-ai-exchange-rows-prompts]'),
+        sceneId: Number(runtime.trigger.dataset.aiClusterParentSceneId || 0),
+        focusedDraftId: Number(runtime.trigger.dataset.aiClusterEntityId || 0),
+        onClose: refreshPromptLibrary,
+      }).catch((error) => setStatus(error.message, 'error'));
+    }
+
+    async function open(trigger) {
+      ensureModal();
+      runtime.trigger = trigger;
+      runtime.scope = trigger.closest('[data-ai-cluster-scope]');
+      runtime.rows = currentRows();
+      runtime.proposalRows = null;
+      runtime.chat = [];
+      runtime.contextPayload = null;
+      runtime.chatOnly = true;
+      runtime.selectedBeatKey = '';
+      runtime.focus = { beatKey: '', fieldKey: '' };
+      runtime.modal.hidden = false;
+      document.body.classList.add('has-open-modal');
+      renderCurrentRows();
+      renderProposal();
+      renderChat();
+      setStatus('Loading AI options…', 'loading');
+      try {
+        runtime.bootstrap = await api({ action: 'bootstrap', cluster_key: trigger.dataset.aiClusterKey, entity_id: trigger.dataset.aiClusterEntityId, parent_scene_id: trigger.dataset.aiClusterParentSceneId || '' });
+        const prompts = runtime.bootstrap.prompts || [];
+        const providers = runtime.bootstrap.providers || [];
+        const defaultPrompt = prompts.find((item) => Number(item.is_default) === 1) || prompts[0];
+        const defaultProvider = providers.find((item) => item.execution_mode === 'browser_local') || providers.find((item) => Number(item.is_default) === 1) || providers[0];
+        populate(q('[data-ai-exchange-rows-prompt]'), prompts, (item) => item.name, (item) => item.id, defaultPrompt?.id);
+        populate(q('[data-ai-exchange-rows-provider]'), providers, (item) => `${item.name} (${item.execution_mode})`, (item) => item.id, defaultProvider?.id);
+        runtime.providerId = q('[data-ai-exchange-rows-provider]').value;
+        runtime.promptId = q('[data-ai-exchange-rows-prompt]').value;
+        runtime.model = '';
+        syncProvider();
+        q('[data-ai-exchange-rows-chat-only]').checked = true;
+        syncChatOnly();
+        q('[data-ai-exchange-rows-message]')?.focus();
+      } catch (error) {
+        setStatus(error.message || 'Could not load AI options.', 'error');
+      }
+    }
+
+    function close() {
+      if (!runtime.modal || runtime.modal.hidden) return;
+      closeContext();
+      runtime.modal.hidden = true;
+      document.body.classList.remove('has-open-modal');
+      const trigger = runtime.trigger;
+      runtime.trigger = null;
+      runtime.scope = null;
+      trigger?.focus?.();
+    }
+
+    function enhance(root) {
+      const scope = root?.querySelectorAll ? root : document;
+      const triggers = [
+        ...(scope.matches?.('[data-ai-exchange-rows-assist-open]') ? [scope] : []),
+        ...scope.querySelectorAll('[data-ai-exchange-rows-assist-open]'),
+      ];
+      triggers.forEach((trigger) => {
+        if (trigger.dataset.aiExchangeRowsAssistEnhanced === '1') return;
+        trigger.dataset.aiExchangeRowsAssistEnhanced = '1';
+        trigger.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); open(trigger); });
+      });
+    }
+
+    return { enhance, open, close };
+  }
+
   function setupAiClusterAssist(root) {
     const config = window.NBB_AI_ASSIST;
     if (!config?.endpoints?.cluster) return;
@@ -2408,10 +3350,66 @@
     window.NbbAiClusterAssist.enhance(root);
   }
 
+  function setupExchangeAssist(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config?.endpoints?.cluster) return;
+    if (!window.NbbExchangeAssist) {
+      window.NbbExchangeAssist = createAiClusterAssistController(config, {
+        triggerSelector: '[data-ai-exchange-assist-open]',
+        enhancementFlag: 'aiExchangeAssistEnhanced',
+        modalClass: 'ai-cluster-assist ai-exchange-assist',
+        modalId: 'ai-exchange-assist',
+        assistantName: 'AI Exchange Assist',
+        fieldsHeading: 'Exchange fields',
+        chatHeading: 'Exchange chat',
+        chatPlaceholder: 'Ask the AI to shape this exchange...',
+        generateLabel: 'Generate exchange',
+        applyLabel: 'Apply to exchange fields',
+        proposalHeading: 'Proposed exchange changes',
+        emptyChatMessage: 'Ask for a coordinated adjustment, or generate a complete exchange review.',
+        populateBlankFieldsOnOpen: false,
+        chatOnlyAvailable: true,
+      });
+    }
+    window.NbbExchangeAssist.enhance(root);
+  }
+
+  function setupExchangeRowAssist(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config?.endpoints?.cluster) return;
+    if (!window.NbbExchangeRowAssist) {
+      window.NbbExchangeRowAssist = createAiClusterAssistController(config, {
+        triggerSelector: '[data-ai-exchange-row-assist-open]',
+        enhancementFlag: 'aiExchangeRowAssistEnhanced',
+        modalClass: 'ai-cluster-assist ai-exchange-row-assist',
+        modalId: 'ai-exchange-row-assist',
+        assistantName: 'AI Row Assist',
+        fieldsHeading: 'Exchange row',
+        chatHeading: 'Row chat',
+        chatPlaceholder: 'Ask the AI to shape this row...',
+        generateLabel: 'Generate row',
+        applyLabel: 'Apply to row',
+        proposalHeading: 'Proposed row changes',
+        emptyChatMessage: 'Ask for a coordinated adjustment, or generate a complete pass for this row.',
+      });
+    }
+    window.NbbExchangeRowAssist.enhance(root);
+  }
+
+  function setupExchangeRowsAssist(root) {
+    const config = window.NBB_AI_ASSIST;
+    if (!config?.endpoints?.cluster) return;
+    if (!window.NbbExchangeRowsAssist) window.NbbExchangeRowsAssist = createExchangeRowsAssistController(config);
+    window.NbbExchangeRowsAssist.enhance(root);
+  }
+
   setupExchangeRecipeForms(document);
   setupSisterAiAssistFields(document);
   setupSisterAiAssistBatches(document);
   setupAiClusterAssist(document);
+  setupExchangeAssist(document);
+  setupExchangeRowAssist(document);
+  setupExchangeRowsAssist(document);
   const aiAssistObserver = new MutationObserver((mutations) => {
     mutations.forEach((mutation) => {
       mutation.addedNodes.forEach((node) => {
@@ -2420,6 +3418,9 @@
           setupSisterAiAssistFields(node);
           setupSisterAiAssistBatches(node);
           setupAiClusterAssist(node);
+          setupExchangeAssist(node);
+          setupExchangeRowAssist(node);
+          setupExchangeRowsAssist(node);
         }
       });
     });

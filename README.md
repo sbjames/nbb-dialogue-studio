@@ -1,81 +1,84 @@
 # NBB Dialogue Studio
 
-A lightweight PHP/MySQL control panel for a Custom GPT-powered musical writing workflow.
+PHP/MySQL tools for writing a musical: scenes, characters, exchanges, recipes, dialogue, locks, and a living bible. The app includes the main control panel, the sister-site editor, internal AI Assist, and Custom GPT Actions through a Cloudflare Worker.
 
-## Purpose
+## Start locally
 
-This system keeps your musical context low while letting the GPT write dynamically.
+```bash
+bash scripts/local_start.sh
+```
 
-- Database stores the living bible.
-- Website lets you edit scenes, characters, recipes, rules, dialogue, and locks.
-- Custom GPT pulls compact working packets automatically through a Cloudflare Worker proxy.
-- GPT previews recipes tailored to the active scene.
-- GPT saves only accepted dialogue, canon, recipe previews, or notes.
-- Internal AI Field Assist can rewrite individual fields or batches inside the browser UI, using mock, browser-local LM Studio, or OpenAI-compatible provider profiles.
+Open <http://127.0.0.1:47071>. The default local login is `admin` / `admin123`. MySQL runs on port `47072`.
 
-## Code File Tree
+```bash
+bash scripts/local_stop.sh
+```
 
-| Path | Purpose |
-|---|---|
-| `app/` | Hostinger-uploaded PHP app. |
-| `app/api/` | Legacy Custom GPT Action endpoints plus internal browser JSON endpoints. |
-| `app/api/ai-assist/` | Internal AI Field Assist endpoints for bootstrap, compile, generation, local-provider runs, prompt/version management, and decision logging. |
-| `app/api/gpt-v2/` | GPT v2 runtime endpoints. |
-| `app/assets/` | Main Studio CSS/JS; `app/assets/js/app.js` owns shared AI Assist modal behavior. |
-| `app/sister-site/` | Musical-editing sister UI, including script editor, exchange setup, song tools, prompt builder, and sister-site-specific JS/CSS. |
-| `app/sister-site/includes/` | Sister-site bootstrap, layout, and shared action helpers. |
-| `app/src/` | Shared PHP bootstrap, helpers, Repository, AI Assist services, and GPT v2 runtime services. |
-| `app/src/AiAssist/` | AI Field Assist field registry, context resolvers, prompt compiler, prompt repository, providers, run repository, and schema seeding. |
-| `app/src/AiRuntime/` | GPT v2 planner, manifest, operation execution, context, audit, and instruction services. |
-| `app/sql/` | Canonical Hostinger-safe MySQL schema and seeds. |
-| `cloudflare/` | Worker proxy used by the Custom GPT to reach Hostinger reliably. |
-| `custom-gpt-v2/` | GPT v2 OpenAPI schema, setup docs, instructions, and test prompts. |
-| `docs/` | Setup, architecture, AI Assist, security, troubleshooting, local dev, and deployment docs. |
-| `gpt/` | Legacy Custom GPT instructions, OpenAPI schemas, setup notes, and action tests. |
-| `scripts/` | Test, local development, live-data sync, token copy, and deployment scripts. |
-| `tests/` | Static, contract, GPT v2, sister-site, song, and Playwright test coverage. |
-| `cursor/` | Cursor rules and agent instructions. |
-| `CODE_MAP.md` | **Agent file router — read before searching code.** |
+See [local development](docs/09_LOCAL_DEV.md) for database settings and importing live data. Importing live data replaces the local database; it is not required to start the app.
 
-## Constraints intentionally chosen
+## Verify changes
 
-- No external PHP packages.
-- No OpenAI API key required for the legacy Custom GPT Action workflow.
-- Optional app-side AI Field Assist providers can use local LM Studio, deterministic mock mode, or an OpenAI-compatible server profile configured by `secret_ref`.
-- MySQL only for Hostinger shared hosting.
-- GPT Actions secured with `X-NBB-Action-Token` through the Cloudflare Worker.
-- Additive saves instead of destructive overwrites.
-- Context packets instead of full-bible prompts.
+```bash
+bash scripts/test_all.sh
+```
 
+This checks PHP and shell syntax, GPT Action contracts, SQL safety, and the PHP test suite. Start the local database first for database-backed tests.
 
-## SSH deployment
+Optional browser tests use Playwright:
 
-Use `docs/02_HOSTINGER_SSH_DEPLOY.md` and `scripts/deploy_hostinger_ssh.sh` for no-manual-upload deployment to Hostinger shared hosting.
+```bash
+npm ci
+npm run test:playwright
+```
 
-For this project domain, use:
+Node is used only for browser tests. The deployed app requires no Node build, Composer packages, or framework.
+
+## Recover from the source backup
+
+Clone the backed-up branch and follow the local start or Hostinger deployment instructions below. The repository includes application source, schema and migrations, configuration examples, and the browser-test dependency lockfile. Local startup requires PHP and MySQL; see the local development guide for setup.
+
+Live databases, user writing, exports, generated output, uploads, local secrets, and downloaded models are outside this code backup. Restore any required runtime data separately. Recreate private configuration from `app/private/config.example.php` and `deploy/hostinger.env.example`; supply your own database credentials, admin password, Action token, and any provider API keys used by your installation.
+
+## Deploy and configure the GPT
+
+Follow [Hostinger SSH deployment](docs/02_HOSTINGER_SSH_DEPLOY.md) to configure `deploy/hostinger.env` locally. For the configured production domain:
 
 ```bash
 bash scripts/deploy_nnb_choirbuddy.sh
 ```
 
-## Local UI development
+The production GPT uses `gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml` with API key authentication and the `X-NBB-Action-Token` header. See [Cloudflare GPT setup](docs/10_CLOUDFLARE_GPT_PROXY.md). GPT v2 has its own [setup guide](custom-gpt-v2/custom-gpt-setup-steps.md).
 
-Use `docs/09_LOCAL_DEV.md` for the MacBook local environment. It starts a project-local MySQL server on `127.0.0.1:47072`, starts the PHP app on `http://127.0.0.1:47071`, and can pull the live Hostinger database into the local database for UI work.
+For daily writing: choose the active scene, preview recipes in the GPT, generate dialogue, save accepted output, and lock the lines you want to keep. See [the writing guide](docs/05_HOW_TO_WRITE.md).
 
-## Custom GPT
+## Find the right files
 
-The production Custom GPT uses:
+Read [CODE_MAP.md](CODE_MAP.md) before searching and follow [AGENTS.md](AGENTS.md). Sister-site UI work also uses [its scoped rules](app/sister-site/AGENTS.md).
 
-```text
-gpt/ACTIONS_OPENAPI_WORKER_CUSTOM_HEADER.yaml
+| Path | Purpose |
+|---|---|
+| `app/` | Deployable PHP app, main UI, APIs, and installer. |
+| `app/sister-site/` | Musical editor, dialogue tools, exchanges, songs, and brainstorming. |
+| `app/src/` | Shared database access, AI Field Assist, Cluster Assist, and GPT v2 runtime. |
+| `app/sql/` | Canonical schema, seeds, and feature migrations. |
+| `database/migrations/` | GPT v2 runtime migration, also checked by contract tests. |
+| `gpt/`, `custom-gpt-v2/` | Current GPT schemas, instructions, and setup guides. |
+| `cloudflare/` | GPT proxy worker. |
+| `docs/` | Architecture, setup, feature guides, and troubleshooting. |
+| `scripts/`, `tests/` | Development, deployment, cleanup, and verification. |
+
+## Clear generated clutter
+
+Preview removable deployment packages, test reports, and OS metadata:
+
+```bash
+bash scripts/clean_local.sh
 ```
 
-with:
+Remove the listed files:
 
-```text
-Authentication type: API Key
-Auth type: Custom
-Header name: X-NBB-Action-Token
+```bash
+bash scripts/clean_local.sh --apply
 ```
 
-See `docs/10_CLOUDFLARE_GPT_PROXY.md` for the current working setup.
+The cleanup keeps databases, writing exports, backups, secrets, and installed test tools. Superseded specs, handoffs, and mockups removed from the checkout remain available in Git history.

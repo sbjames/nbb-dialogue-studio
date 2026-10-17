@@ -55,6 +55,32 @@ return [
             'outcome' => $field('Outcome / turn', 'What decision, reversal, or exposure occurs?', 'Name the concrete turn that earns the next exchange.'),
         ],
     ],
+    'exchange.beat' => [
+        'cluster_key' => 'exchange.beat',
+        'label' => 'Exchange Row Assistant',
+        'entity_type' => 'exchange_draft',
+        'field_key' => 'cluster.exchange_beat',
+        'main_goal' => 'Keep this row structurally clear, playable in dialogue, and specific to the exchange.',
+        'context_sources' => ['Current exchange draft', 'Selected row values', 'Scene context', 'Speaker map', 'Recipe and selected context', 'Active writing rules'],
+        'max_history_messages' => 8,
+        'fields' => [
+            'structural_beat' => $field('Structural beat', 'The reusable dramatic move in this row.', 'State the beat using generic A/B/C/D speaker roles and a clear tactical action.'),
+            'dialogue' => $field('Dialogue line', 'The playable spoken line for this row.', 'Write one concise line that enacts the structural beat for the selected speaker and exchange.'),
+            'adapted_beat' => $field('Adapted beat', 'Why this line belongs in this exchange.', 'Describe the scene-specific tactical move, including the pressure or turn it advances.'),
+        ],
+    ],
+    'exchange.rows' => [
+        'cluster_key' => 'exchange.rows',
+        'label' => 'Exchange Rows Assistant',
+        'entity_type' => 'exchange_draft',
+        'field_key' => 'cluster.exchange_rows',
+        'main_goal' => 'Coordinate every row so structural beats, dialogue, and adapted beats form one playable exchange.',
+        'context_sources' => ['Current exchange draft', 'All current row values', 'Scene context', 'Speaker map', 'Recipe and selected context', 'Active writing rules'],
+        'max_history_messages' => 8,
+        'fields' => [
+            'rows_json' => $field('Exchange rows', 'The complete ordered row set.', 'Return every supplied beat_key exactly once, with structural_beat, dialogue, and adapted_beat for each row.', 'json', 60000),
+        ],
+    ],
     'character.setup' => [
         'cluster_key' => 'character.setup',
         'label' => 'Character Scene Engine',

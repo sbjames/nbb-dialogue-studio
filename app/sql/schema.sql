@@ -1191,6 +1191,8 @@ CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beats (
   speaker_slot VARCHAR(4) NULL,
   original_beat LONGTEXT NULL,
   adapted_beat LONGTEXT NULL,
+  original_beat_locked TINYINT(1) NOT NULL DEFAULT 0,
+  adapted_beat_locked TINYINT(1) NOT NULL DEFAULT 0,
   is_locked TINYINT(1) NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
   row_version INT NOT NULL DEFAULT 1,
@@ -1237,6 +1239,20 @@ CREATE TABLE IF NOT EXISTS dgen_exchange_draft_line_versions (
   INDEX idx_dgen_draft_line_versions_selected (draft_line_id, is_selected),
   CONSTRAINT fk_dgen_draft_line_versions_line FOREIGN KEY (draft_line_id) REFERENCES dgen_exchange_draft_lines(id) ON DELETE CASCADE,
   CONSTRAINT fk_dgen_draft_line_versions_generation FOREIGN KEY (generation_id) REFERENCES dgen_generations(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beat_field_versions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  draft_beat_id INT NOT NULL,
+  field_key VARCHAR(32) NOT NULL,
+  version_number INT NOT NULL,
+  body LONGTEXT NOT NULL,
+  source_type VARCHAR(40) NOT NULL DEFAULT 'manual',
+  is_selected TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_dgen_beat_field_version (draft_beat_id, field_key, version_number),
+  INDEX idx_dgen_beat_field_selected (draft_beat_id, field_key, is_selected),
+  CONSTRAINT fk_dgen_beat_field_versions_beat FOREIGN KEY (draft_beat_id) REFERENCES dgen_exchange_draft_beats(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS dgen_generation_lines (

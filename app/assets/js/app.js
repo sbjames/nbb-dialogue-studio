@@ -758,6 +758,11 @@
       activeRunId: null,
       busy: false,
       modelRequestId: 0,
+      promptLibraryOnly: false,
+      promptLibraryOnClose: null,
+      promptLibraryContext: null,
+      promptContextSelection: null,
+      promptContextPacket: null,
     };
     const $ = (selector) => modal.querySelector(selector);
     const els = {
@@ -790,6 +795,10 @@
       editorName: $('[data-ai-assist-editor-name]'),
       editorDescription: $('[data-ai-assist-editor-description]'),
       editorOutputMode: $('[data-ai-assist-editor-output-mode]'),
+      promptContext: $('[data-ai-assist-prompt-context]'),
+      promptContextSummary: $('[data-ai-assist-prompt-context-summary]'),
+      promptContextEditor: $('[data-ai-assist-prompt-context-editor]'),
+      promptContextBuilder: $('[data-ai-assist-prompt-context-builder]'),
     };
     const llmPreferenceKey = 'nbb_ai_assist_llm_selection';
     function llmPreference() {
@@ -978,6 +987,57 @@
       const versions = prompt ? state.bootstrap.prompt_versions[prompt.id] || [] : [];
       return versions.find((version) => Number(version.id) === id) || null;
     }
+    function versionModelParams(version) {
+      try {
+        const params = JSON.parse(version?.model_params_json || '{}');
+        return params && typeof params === 'object' && !Array.isArray(params) ? params : {};
+      } catch (_err) {
+        return {};
+      }
+    }
+    function versionPromptContext(version) {
+      const context = versionModelParams(version).cluster_context;
+      return context && typeof context === 'object' && !Array.isArray(context) ? structuredClone(context) : null;
+    }
+    function defaultPromptContextSelection() {
+      return {
+        schema_version: 2,
+        root: 'focused_exchange',
+        include_paths: [
+          'scene.title',
+          'scene.summary',
+          'scene.pressure',
+          'scene.emotional_core',
+          'scene.writing_style.active_rule_set.rules_text',
+          'exchange_window.current.fields',
+          'exchange_window.current.beats.*.adapted',
+          'exchange_window.current.dialogue.lines.*.speaker',
+          'exchange_window.current.dialogue.lines.*.text',
+        ],
+        exclude_paths: [],
+        exchange_window: {
+          before: { range: 'nearest', count: 1, dialogue: { line_limit_per_exchange: 3, take: 'last' } },
+          current: { range: 'current', count: 1, dialogue: { line_limit_per_exchange: 5, take: 'first' } },
+          after: { range: 'nearest', count: 1, dialogue: { line_limit_per_exchange: 3, take: 'first' } },
+        },
+      };
+    }
+    function renderPromptContext() {
+      if (!els.promptContext) return;
+      const available = state.promptLibraryOnly && String(state.field?.fieldKey || '').startsWith('cluster.');
+      els.promptContext.hidden = !available;
+      if (!available || !els.promptContextSummary) return;
+      const context = state.promptContextSelection;
+      if (context?.context_template_id) {
+        const version = context.context_template_version ? ` · version ${context.context_template_version}` : '';
+        els.promptContextSummary.textContent = `Saved context tree #${context.context_template_id}${version} is attached. Save a new prompt version to keep changes.`;
+      } else if (context?.context_selection) {
+        const selected = context.context_selection.include_paths?.length || 0;
+        els.promptContextSummary.textContent = `Custom context tree attached · ${selected} selection rule${selected === 1 ? '' : 's'}. Save a new prompt version to keep changes.`;
+      } else {
+        els.promptContextSummary.textContent = 'No context tree is attached. The prompt will use canonical Cluster Assist context only.';
+      }
+    }
     function loadVersionIntoEditor(version) {
       if (!version) return;
       if (els.version) els.version.value = String(version.id);
@@ -986,6 +1046,9 @@
       const lockedContract = state.bootstrap?.field?.locked_output_contract || '';
       els.contract.value = lockedContract || version.output_contract || '';
       els.contract.readOnly = Boolean(lockedContract);
+      state.promptContextSelection = versionPromptContext(version);
+      state.promptContextPacket = null;
+      renderPromptContext();
     }
     function applyPromptLibrary(data, selectedPromptId) {
       if (!state.bootstrap) return;
@@ -1216,12 +1279,18 @@
       const version = selectedVersion();
       const prompt = selectedPrompt();
       if (!version || !prompt) return;
+      const modelParams = versionModelParams(version);
+      if (state.promptLibraryOnly && String(state.field?.fieldKey || '').startsWith('cluster.')) {
+        if (state.promptContextSelection) modelParams.cluster_context = state.promptContextSelection;
+        else delete modelParams.cluster_context;
+      }
       const data = await api(config.endpoints.savePromptVersion, {
         prompt_id: Number(prompt.id),
         expected_current_version_id: Number(version.id),
         system_template: els.system.value,
         user_template: els.user.value,
         output_contract: els.contract.value,
+        model_params: modelParams,
         change_note: els.note.value,
       });
       state.bootstrap.prompt_versions[prompt.id] = data.versions;
@@ -1250,7 +1319,64 @@
     }
     function closePromptEditor() {
       if (!els.promptEditor) return;
+      closePromptContext();
       els.promptEditor.hidden = true;
+      if (state.promptLibraryOnly) close();
+    }
+    function openPromptContext() {
+      if (!els.promptContextEditor || !els.promptContextBuilder || !window.NbbDynamicContext) {
+        setPromptEditorStatus('The context tree editor is unavailable.', 'danger');
+        return;
+      }
+      const context = state.promptContextSelection || {};
+      const starterSelection = !context.context_template_id && !context.context_selection
+        ? defaultPromptContextSelection()
+        : null;
+      els.promptContextEditor.hidden = false;
+      window.NbbDynamicContext.mount(els.promptContextBuilder, {
+        compact: false,
+        endpoint: config.endpoints.contextTemplates,
+        csrfToken: config.csrfToken,
+        sceneId: Number(state.promptLibraryContext?.sceneId || 0),
+        focusedDraftId: Number(state.promptLibraryContext?.focusedDraftId || 0),
+        templateId: Number(context.context_template_id || 0),
+        selectionConfig: context.context_selection || starterSelection,
+        useLabel: 'Attach to prompt',
+        resetConfig: defaultPromptContextSelection(),
+        onUse: ({ selection, packet }) => {
+          state.promptContextSelection = selection;
+          state.promptContextPacket = packet;
+          renderPromptContext();
+          closePromptContext();
+          setPromptEditorStatus('Context tree attached. Save as a new version to make it part of this prompt.', 'success');
+        },
+      });
+    }
+    function closePromptContext() {
+      if (els.promptContextEditor) els.promptContextEditor.hidden = true;
+    }
+    function clearPromptContext() {
+      state.promptContextSelection = null;
+      state.promptContextPacket = null;
+      renderPromptContext();
+      setPromptEditorStatus('Prompt context detached. Save as a new version to keep this change.', 'success');
+    }
+    function resetPromptTemplate() {
+      const defaultPrompt = (state.bootstrap?.prompts || []).find((prompt) => Number(prompt.is_default) === 1)
+        || state.bootstrap?.prompts?.[0];
+      if (!defaultPrompt) return;
+      els.prompt.value = String(defaultPrompt.id);
+      if (els.editorPrompt) els.editorPrompt.value = String(defaultPrompt.id);
+      syncVersions();
+      const versions = state.bootstrap.prompt_versions[defaultPrompt.id] || [];
+      const activeVersion = versions.find((version) => Number(version.id) === Number(defaultPrompt.current_version_id)) || versions[0];
+      if (activeVersion) {
+        els.version.value = String(activeVersion.id);
+        if (els.editorVersion) els.editorVersion.value = String(activeVersion.id);
+        loadVersionIntoEditor(activeVersion);
+      }
+      if (els.note) els.note.value = '';
+      setPromptEditorStatus('Default prompt and its active saved version restored. No changes were saved.', 'success');
     }
     async function savePromptSettings() {
       const prompt = selectedEditorPrompt();
@@ -1281,6 +1407,7 @@
           system_template: els.system.value || '',
           user_template: els.user.value || '',
           output_contract: els.contract.value || '',
+          model_params: state.promptContextSelection ? { cluster_context: state.promptContextSelection } : {},
           change_note: note,
         });
         applyPromptLibrary(data, data.selected_prompt_id);
@@ -1346,7 +1473,56 @@
         setStatus(err.message, 'danger');
       }
     }
+    async function openPromptLibrary(options) {
+      const fieldKey = String(options?.fieldKey || '').trim();
+      if (!fieldKey) throw new Error('A Cluster Assist prompt field is required.');
+      const label = String(options?.label || fieldKey).trim();
+      state.trigger = options?.trigger || null;
+      state.target = null;
+      state.field = { fieldKey, label, entityId: '', parentContext: {} };
+      state.snapshotHash = hashText('');
+      state.snapshotValue = '';
+      state.compiled = null;
+      state.activeRunId = null;
+      state.promptLibraryOnly = true;
+      state.promptLibraryOnClose = typeof options?.onClose === 'function' ? options.onClose : null;
+      state.promptLibraryContext = {
+        sceneId: Number(options?.sceneId || 0),
+        focusedDraftId: Number(options?.focusedDraftId || 0),
+      };
+      state.promptContextSelection = null;
+      state.promptContextPacket = null;
+      modal.classList.add('is-cluster-prompt-library');
+      els.title.textContent = label;
+      els.results.innerHTML = '';
+      els.context.innerHTML = '';
+      els.compiled.textContent = '';
+      els.goal.value = '';
+      if (els.note) els.note.value = '';
+      modal.hidden = false;
+      document.body.classList.add('has-open-modal');
+      try {
+        const params = new URLSearchParams({ field_key: fieldKey, entity_id: '' });
+        renderBootstrap(await api(`${config.endpoints.bootstrap}?${params.toString()}`, {}, 'GET'));
+        const editorTitle = document.getElementById('ai-assist-prompt-editor-title');
+        if (editorTitle) editorTitle.textContent = `${label} prompts`;
+        openPromptEditor();
+        setPromptEditorStatus('Edit the templates sent to the LLM, then save changes as a new version.', 'success');
+      } catch (err) {
+        if (els.promptEditor) els.promptEditor.hidden = false;
+        setPromptEditorStatus(err.message, 'danger');
+      }
+    }
     async function open(trigger) {
+      state.promptLibraryOnly = false;
+      state.promptLibraryOnClose = null;
+      state.promptLibraryContext = null;
+      state.promptContextSelection = null;
+      state.promptContextPacket = null;
+      closePromptContext();
+      modal.classList.remove('is-cluster-prompt-library');
+      const editorTitle = document.getElementById('ai-assist-prompt-editor-title');
+      if (editorTitle) editorTitle.textContent = 'Template editor';
       state.trigger = trigger;
       state.target = targetForTrigger(trigger);
       if (!state.target) return;
@@ -1379,9 +1555,18 @@
     }
     function close() {
       modal.hidden = true;
-      closePromptEditor();
-      document.body.classList.remove('has-open-modal');
-      if (state.trigger) state.trigger.focus();
+      if (els.promptEditor) els.promptEditor.hidden = true;
+      modal.classList.remove('is-cluster-prompt-library');
+      const promptLibraryOnly = state.promptLibraryOnly;
+      const onClose = state.promptLibraryOnClose;
+      state.promptLibraryOnly = false;
+      state.promptLibraryOnClose = null;
+      state.promptLibraryContext = null;
+      state.promptContextSelection = null;
+      state.promptContextPacket = null;
+      if (!document.querySelector('.ai-cluster-assist:not([hidden])')) document.body.classList.remove('has-open-modal');
+      state.trigger?.focus?.();
+      if (promptLibraryOnly && onClose) Promise.resolve(onClose()).catch(() => {});
     }
     document.addEventListener('click', (event) => {
       const trigger = event.target.closest('[data-ai-assist-trigger]');
@@ -1392,7 +1577,19 @@
     });
     modal.querySelectorAll('[data-ai-assist-close]').forEach((button) => button.addEventListener('click', close));
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !modal.hidden) close();
+      if (event.key === 'Escape' && !modal.hidden) {
+        if (els.promptContextEditor && !els.promptContextEditor.hidden) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          closePromptContext();
+          return;
+        }
+        if (state.promptLibraryOnly) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+        close();
+      }
     });
     els.prompt.addEventListener('change', syncVersions);
     els.version.addEventListener('change', () => loadVersionIntoEditor(selectedVersion()));
@@ -1406,6 +1603,10 @@
     $('[data-ai-assist-test-provider]').addEventListener('click', testProvider);
     $('[data-ai-assist-open-prompt-editor]')?.addEventListener('click', openPromptEditor);
     $('[data-ai-assist-close-prompt-editor]')?.addEventListener('click', closePromptEditor);
+    $('[data-ai-assist-open-prompt-context]')?.addEventListener('click', openPromptContext);
+    $('[data-ai-assist-close-prompt-context]')?.addEventListener('click', closePromptContext);
+    $('[data-ai-assist-clear-prompt-context]')?.addEventListener('click', clearPromptContext);
+    $('[data-ai-assist-reset-prompt-template]')?.addEventListener('click', resetPromptTemplate);
     $('[data-ai-assist-editor-save-settings]')?.addEventListener('click', savePromptSettings);
     $('[data-ai-assist-editor-new-prompt]')?.addEventListener('click', createPrompt);
     $('[data-ai-assist-editor-set-default]')?.addEventListener('click', setDefaultPrompt);
@@ -1417,6 +1618,7 @@
       syncVersions();
     });
     els.editorVersion?.addEventListener('change', () => loadVersionIntoEditor(selectedEditorVersion()));
+    window.NbbAiPromptLibrary = { open: openPromptLibrary };
   }
   function setupAiAssistBatches() {
     const config = window.NBB_AI_ASSIST;

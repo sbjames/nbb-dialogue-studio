@@ -95,6 +95,8 @@ function dgen_ensure_schema(): void
         speaker_slot VARCHAR(4) NULL,
         original_beat LONGTEXT NULL,
         adapted_beat LONGTEXT NULL,
+        original_beat_locked TINYINT(1) NOT NULL DEFAULT 0,
+        adapted_beat_locked TINYINT(1) NOT NULL DEFAULT 0,
         is_locked TINYINT(1) NOT NULL DEFAULT 0,
         is_active TINYINT(1) NOT NULL DEFAULT 1,
         row_version INT NOT NULL DEFAULT 1,
@@ -137,6 +139,19 @@ function dgen_ensure_schema(): void
         INDEX idx_dgen_draft_line_versions_selected (draft_line_id, is_selected)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+    execute_sql("CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beat_field_versions (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        draft_beat_id INT NOT NULL,
+        field_key VARCHAR(32) NOT NULL,
+        version_number INT NOT NULL,
+        body LONGTEXT NOT NULL,
+        source_type VARCHAR(40) NOT NULL DEFAULT 'manual',
+        is_selected TINYINT(1) NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uniq_dgen_beat_field_version (draft_beat_id, field_key, version_number),
+        INDEX idx_dgen_beat_field_selected (draft_beat_id, field_key, is_selected)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
     execute_sql("CREATE TABLE IF NOT EXISTS dgen_prompt_versions (
         id INT AUTO_INCREMENT PRIMARY KEY,
         prompt_template_id INT NOT NULL,
@@ -156,12 +171,20 @@ function dgen_ensure_schema(): void
         ['dgen_generations', 'draft_id', 'ALTER TABLE dgen_generations ADD COLUMN draft_id INT NULL AFTER exchange_id'],
         ['dgen_generations', 'operation_type', 'ALTER TABLE dgen_generations ADD COLUMN operation_type VARCHAR(60) NULL AFTER draft_id'],
         ['dgen_generation_lines', 'exchange_beat_id', 'ALTER TABLE dgen_generation_lines ADD COLUMN exchange_beat_id INT NULL AFTER generation_id'],
+        ['dgen_exchange_draft_beats', 'original_beat_locked', 'ALTER TABLE dgen_exchange_draft_beats ADD COLUMN original_beat_locked TINYINT(1) NOT NULL DEFAULT 0 AFTER adapted_beat'],
+        ['dgen_exchange_draft_beats', 'adapted_beat_locked', 'ALTER TABLE dgen_exchange_draft_beats ADD COLUMN adapted_beat_locked TINYINT(1) NOT NULL DEFAULT 0 AFTER original_beat_locked'],
     ];
     foreach ($runtimeColumns as [$table, $column, $sql]) {
         if (!row('SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=? LIMIT 1', [$table, $column])) {
             execute_sql($sql);
         }
     }
+
+    // A dialogue line represents exactly one beat. Directions belong to a dedicated
+    // Stage Directions beat, never to the optional per-line field.
+    execute_sql('UPDATE dgen_generation_lines SET action="" WHERE TRIM(COALESCE(action, ""))<>""');
+    execute_sql('UPDATE dgen_exchange_draft_lines SET stage_direction=NULL WHERE TRIM(COALESCE(stage_direction, ""))<>""');
+    execute_sql('UPDATE dgen_exchange_draft_line_versions SET stage_direction=NULL WHERE TRIM(COALESCE(stage_direction, ""))<>""');
 
     dgen_seed_default_templates();
 }

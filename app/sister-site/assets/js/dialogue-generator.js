@@ -512,7 +512,6 @@
           speaker_slot: slot,
           speaker: current?.speaker || speakerNameForSlot(slot),
           text,
-          action: current?.stage_direction || '',
           locked: false,
         }],
         source_type: 'manual',
@@ -543,7 +542,7 @@
       speakers: compactSpeakers(bundle.draft.speaker_map || speakerMapFromUi()),
       context: compactContext(bundle.draft.context_snapshot || selectedContext()),
       beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, beat_order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 400), adapted_beat: clipped(beat.adapted_beat, 400), is_locked: Boolean(Number(beat.is_locked)) })),
-      lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), is_locked: Boolean(Number(line.is_locked)) })),
+      lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), is_locked: Boolean(Number(line.is_locked)) })),
     };
   }
 
@@ -624,7 +623,7 @@
         speaker_map: Object.fromEntries(Object.entries(speakers).map(([slot, speaker]) => [slot, speaker.name])),
         context_ids: context.map((item) => item.id),
         beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original: clipped(beat.original_beat, 320), adapted: clipped(beat.adapted_beat, 320), locked: Boolean(Number(beat.is_locked)) })),
-        lines: (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), locked: Boolean(Number(line.is_locked)) })),
+        lines: (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), locked: Boolean(Number(line.is_locked)) })),
       };
     });
     return { scene: compactScene(), speaker_profiles: speakerProfiles, context_items: Array.from(contextItems.values()), exchanges };
@@ -758,7 +757,9 @@
         const lockedByKey = new Map((bundle.lines || []).filter((line) => Number(line.is_locked)).map((line) => [line.beat_key, line]));
         const normalized = lines.map((line) => {
           const locked = lockedByKey.get(String(line.beat_key));
-          return locked ? { beat_key: locked.beat_key, speaker_slot: locked.speaker_slot, speaker: locked.speaker, text: locked.body, action: locked.stage_direction || '', locked: true } : line;
+          if (locked) return { beat_key: locked.beat_key, speaker_slot: locked.speaker_slot, speaker: locked.speaker, text: locked.body, locked: true };
+          const { action: ignoredAction, stage_direction: ignoredStageDirection, ...clean } = line || {};
+          return clean;
         });
         groups.push({ draft_id: draftId, lines: normalized });
       }
@@ -770,7 +771,8 @@
     if (pending.type === 'line') {
       const lines = Array.isArray(parsed.lines) ? parsed.lines : [];
       if (lines.length !== 1 || String(lines[0].beat_key || '') !== pending.beatKey) throw new Error('AI line result did not return exactly the selected beat key.');
-      state.bundle = await api('save_lines', { draft_id: pending.draftId, lines, source_type: 'generated' });
+      const { action: ignoredAction, stage_direction: ignoredStageDirection, ...line } = lines[0];
+      state.bundle = await api('save_lines', { draft_id: pending.draftId, lines: [line], source_type: 'generated' });
       await refreshScene(pending.draftId);
       status('Dialogue line regenerated as a new version.', 'ok');
       return;
@@ -833,7 +835,7 @@
         </div>${versions}` : '';
         return `<article class="dgen-draft-line${selected ? ' is-selected' : ''}" data-line-beat="${esc(line.beat_key)}" data-line-id="${line.id}">
           <button type="button" class="dgen-row-select" data-line-select>${esc(slotLabel(line.speaker_slot))}</button>
-          <div class="dgen-line-content"><span class="dgen-beat-label">${esc(line.original_beat || '')}</span><small>${esc(line.adapted_beat || '')}</small><strong>${esc(line.speaker || slotLabel(line.speaker_slot))}</strong><p>${esc(line.body)}</p>${line.stage_direction ? `<em>${esc(line.stage_direction)}</em>` : ''}${Number(line.is_locked) ? '<span class="badge">Locked</span>' : ''}</div>
+          <div class="dgen-line-content"><span class="dgen-beat-label">${esc(line.original_beat || '')}</span><small>${esc(line.adapted_beat || '')}</small><strong>${esc(line.speaker || slotLabel(line.speaker_slot))}</strong><p>${esc(line.body)}</p>${Number(line.is_locked) ? '<span class="badge">Locked</span>' : ''}</div>
           ${tools}
         </article>`;
       }).join('') || '<p class="muted">No dialogue yet. Generate the stack after its adapted beats are ready.</p>';
@@ -1076,11 +1078,11 @@
           if (Number(line.is_locked)) throw new Error('Unlock the line before editing it.');
           const text = window.prompt('Dialogue line:', line.body);
           if (text == null || !text.trim()) return;
-          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: text.trim(), action: line.stage_direction || '', locked: false }], source_type: 'manual' });
+          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: text.trim(), locked: false }], source_type: 'manual' });
           await refreshScene(state.bundle?.draft?.id || draftId);
         }
         if (button.dataset.lineAction === 'lock') {
-          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: line.body, action: line.stage_direction || '', locked: !Number(line.is_locked) }], source_type: 'manual' });
+          await api('save_lines', { draft_id: draftId, lines: [{ beat_key: beatKey, speaker_slot: line.speaker_slot, speaker: line.speaker, text: line.body, locked: !Number(line.is_locked) }], source_type: 'manual' });
           await refreshScene(state.bundle?.draft?.id || draftId);
         }
         if (button.dataset.lineAction === 'regen') {

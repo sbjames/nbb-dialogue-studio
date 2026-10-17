@@ -18,6 +18,9 @@ assert_contains($schema, 'CREATE TABLE IF NOT EXISTS scene_exchange_beats', 'Sch
 assert_contains($schema, 'exchange_beat_id INT NULL', 'Dialogue rows can reference canonical beats');
 assert_contains($schema, 'uniq_exchange_dialogue_line_beat', 'One dialogue version cannot duplicate a beat');
 assert_contains($schema, 'CREATE TABLE IF NOT EXISTS dgen_prompt_versions', 'Dialogue prompts keep immutable versions');
+assert_contains($schema, 'CREATE TABLE IF NOT EXISTS dgen_exchange_draft_beat_field_versions', 'Draft structural and adapted beats keep navigable field versions');
+assert_contains($schema, 'original_beat_locked TINYINT(1)', 'Draft structural beats support independent field locking');
+assert_contains($schema, 'adapted_beat_locked TINYINT(1)', 'Draft adapted beats support independent field locking');
 
 assert_contains($repo, 'public static function exchangeBeats', 'Repository loads ordered exchange beats');
 assert_contains($repo, 'public static function saveExchangeBeats', 'Repository saves exchange beats transactionally');
@@ -39,6 +42,11 @@ assert_contains($generatorJs, "api('save_beats'", 'Dialogue Generator autosaves 
 assert_contains($generatorJs, "api('promote'", 'Dialogue Generator explicitly projects drafts to canonical exchanges');
 assert_contains($draftService, 'Repository::saveExchangeDialogue', 'Draft promotion uses the existing canonical dialogue save method');
 assert_contains($draftService, 'workflow_status="synced"', 'Drafts record canonical synchronization');
+assert_contains($draftApi, "'save_row_field_version'", 'Draft API stores individual generated field versions');
+assert_contains($draftApi, "'select_row_field_version'", 'Draft API selects current field versions');
+assert_contains($draftApi, "'apply_row_field_versions'", 'Draft API applies generated field versions in bulk');
+assert_contains($draftApi, "'set_row_lock'", 'Draft API persists exchange row locks');
+assert_contains($draftApi, "'set_row_field_lock'", 'Draft API persists exchange row field locks');
 assert_not_contains($draftApi, 'X-GPT-V2-Key', 'Internal draft endpoint does not alter GPT v2 authentication');
 assert_contains($generatorApi, 'dgen_bind_lines_to_beats', 'Generator validates one line per beat key');
 assert_contains($generatorApi, 'Repository::saveExchangeDialogue', 'Accept All persists an exchange dialogue version');

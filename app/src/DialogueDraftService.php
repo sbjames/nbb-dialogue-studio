@@ -84,6 +84,20 @@ final class DialogueDraftService
             'SELECT * FROM dgen_exchange_draft_beats WHERE draft_id=? ORDER BY is_active DESC, beat_order ASC, id ASC',
             [$draftId]
         );
+        $this->ensureBeatFieldVersions($beats);
+        foreach ($beats as &$beat) {
+            $beat['field_versions'] = [
+                'structural_beat' => rows(
+                    'SELECT * FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key="structural_beat" ORDER BY version_number ASC',
+                    [(int)$beat['id']]
+                ),
+                'adapted_beat' => rows(
+                    'SELECT * FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key="adapted_beat" ORDER BY version_number ASC',
+                    [(int)$beat['id']]
+                ),
+            ];
+        }
+        unset($beat);
         $lines = rows(
             'SELECT l.*, b.beat_key, b.beat_order, b.original_beat, b.adapted_beat,
                     (SELECT COUNT(*) FROM dgen_exchange_draft_line_versions v WHERE v.draft_line_id=l.id) AS version_count
@@ -171,6 +185,14 @@ final class DialogueDraftService
                 }
                 $beatOrder = $active ? $order++ : null;
                 if ($current) {
+                    $nextOriginal = trim((string)($beat['original_beat'] ?? $current['original_beat'] ?? ''));
+                    $nextAdapted = trim((string)($beat['adapted_beat'] ?? $current['adapted_beat'] ?? ''));
+                    if ((!empty($current['is_locked']) || !empty($current['original_beat_locked'])) && $nextOriginal !== (string)($current['original_beat'] ?? '')) {
+                        throw new RuntimeException('Unlock the structural beat before changing it.');
+                    }
+                    if ((!empty($current['is_locked']) || !empty($current['adapted_beat_locked'])) && $nextAdapted !== (string)($current['adapted_beat'] ?? '')) {
+                        throw new RuntimeException('Unlock the adapted beat before changing it.');
+                    }
                     $expected = (int)($beat['row_version'] ?? 0);
                     if ($expected > 0 && $expected !== (int)$current['row_version']) {
                         throw new RuntimeException('Beat ' . (string)$current['beat_key'] . ' changed in another tab.');
@@ -179,8 +201,8 @@ final class DialogueDraftService
                         $beat['source_beat_order'] ?? $current['source_beat_order'],
                         $beatOrder,
                         $this->slot($beat['speaker_slot'] ?? ''),
-                        trim((string)($beat['original_beat'] ?? $current['original_beat'] ?? '')),
-                        trim((string)($beat['adapted_beat'] ?? $current['adapted_beat'] ?? '')),
+                        $nextOriginal,
+                        $nextAdapted,
                         !empty($beat['is_locked']) ? 1 : 0,
                         $active ? 1 : 0,
                         (int)$current['id'],
@@ -253,12 +275,19 @@ final class DialogueDraftService
                     throw new RuntimeException('Every generated beat requires one dialogue line.');
                 }
                 $current = row('SELECT * FROM dgen_exchange_draft_lines WHERE draft_id=? AND draft_beat_id=? LIMIT 1', [$draftId, (int)$beat['id']]);
-                if ($current && !empty($current['is_locked']) && $body !== (string)$current['body']) {
-                    continue;
-                }
                 $slot = $this->slot($line['speaker_slot'] ?? $beat['speaker_slot'] ?? '');
                 $speaker = trim((string)($line['speaker'] ?? ''));
                 $stage = trim((string)($line['action'] ?? $line['stage_direction'] ?? ''));
+                if ($stage !== '') {
+                    throw new RuntimeException('Stage directions must be written as their own Stage Directions beat, not attached to dialogue.');
+                }
+                if ((!empty($beat['is_locked']) || ($current && !empty($current['is_locked'])))
+                    && (!$current
+                        || $body !== (string)$current['body']
+                        || $slot !== (string)($current['speaker_slot'] ?? '')
+                        || $speaker !== (string)($current['speaker'] ?? ''))) {
+                    continue;
+                }
                 $locked = array_key_exists('locked', $line)
                     ? (!empty($line['locked']) ? 1 : 0)
                     : ($current && !empty($current['is_locked']) ? 1 : 0);
@@ -348,10 +377,281 @@ final class DialogueDraftService
         execute_sql('UPDATE dgen_exchange_draft_line_versions SET is_selected=1 WHERE id=?', [$versionId]);
         execute_sql(
             'UPDATE dgen_exchange_draft_lines SET speaker_slot=?, speaker=?, body=?, stage_direction=?, status="edited", row_version=row_version+1 WHERE id=?',
-            [$version['speaker_slot'], $version['speaker'], $version['body'], $version['stage_direction'], $lineId]
+            [$version['speaker_slot'], $version['speaker'], $version['body'], null, $lineId]
         );
         execute_sql('UPDATE dgen_exchange_drafts SET workflow_status=IF(promoted_exchange_id IS NULL,"dialogue_ready","out_of_sync"), row_version=row_version+1 WHERE id=?', [$draftId]);
         return $this->load($draftId);
+    }
+
+    public function saveRowFieldVersion(
+        int $draftId,
+        string $beatKey,
+        string $fieldKey,
+        string $value,
+        string $sourceType = 'manual',
+        bool $makeCurrent = false,
+        string $speakerSlot = ''
+    ): array {
+        $this->requireDraft($draftId);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $versionId = $this->storeRowFieldVersion($draftId, $beatKey, $fieldKey, $value, $sourceType, $makeCurrent, $speakerSlot);
+            $pdo->commit();
+            return ['version_id' => $versionId, 'bundle' => $this->load($draftId)];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function setRowLock(int $draftId, string $beatKey, bool $locked): array
+    {
+        $this->requireDraft($draftId);
+        $beat = row('SELECT id FROM dgen_exchange_draft_beats WHERE draft_id=? AND beat_key=? AND is_active=1 LIMIT 1', [$draftId, $beatKey]);
+        if (!$beat) {
+            throw new RuntimeException('Exchange row not found.');
+        }
+        execute_sql('UPDATE dgen_exchange_draft_beats SET is_locked=?, row_version=row_version+1 WHERE id=?', [$locked ? 1 : 0, (int)$beat['id']]);
+        $this->markDraftChanged($draftId);
+        return $this->load($draftId);
+    }
+
+    public function setRowFieldLock(int $draftId, string $beatKey, string $fieldKey, bool $locked): array
+    {
+        $this->requireDraft($draftId);
+        $beat = row('SELECT id FROM dgen_exchange_draft_beats WHERE draft_id=? AND beat_key=? AND is_active=1 LIMIT 1', [$draftId, $beatKey]);
+        if (!$beat) {
+            throw new RuntimeException('Exchange row not found.');
+        }
+        if ($fieldKey === 'dialogue') {
+            $line = row('SELECT id FROM dgen_exchange_draft_lines WHERE draft_id=? AND draft_beat_id=? LIMIT 1', [$draftId, (int)$beat['id']]);
+            if (!$line) {
+                throw new RuntimeException('Add dialogue before locking this field.');
+            }
+            execute_sql('UPDATE dgen_exchange_draft_lines SET is_locked=?, row_version=row_version+1 WHERE id=?', [$locked ? 1 : 0, (int)$line['id']]);
+        } elseif ($fieldKey === 'structural_beat') {
+            execute_sql('UPDATE dgen_exchange_draft_beats SET original_beat_locked=?, row_version=row_version+1 WHERE id=?', [$locked ? 1 : 0, (int)$beat['id']]);
+        } elseif ($fieldKey === 'adapted_beat') {
+            execute_sql('UPDATE dgen_exchange_draft_beats SET adapted_beat_locked=?, row_version=row_version+1 WHERE id=?', [$locked ? 1 : 0, (int)$beat['id']]);
+        } else {
+            throw new RuntimeException('Unknown exchange row field.');
+        }
+        $this->markDraftChanged($draftId);
+        return $this->load($draftId);
+    }
+
+    public function selectRowFieldVersion(int $draftId, string $beatKey, string $fieldKey, int $versionId): array
+    {
+        $this->requireDraft($draftId);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $this->selectStoredRowFieldVersion($draftId, $beatKey, $fieldKey, $versionId);
+            $pdo->commit();
+            return $this->load($draftId);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    public function applyRowFieldVersions(int $draftId, array $changes): array
+    {
+        $this->requireDraft($draftId);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            foreach ($changes as $change) {
+                if (!is_array($change)) {
+                    continue;
+                }
+                $beatKey = trim((string)($change['beat_key'] ?? ''));
+                $fieldKey = trim((string)($change['field_key'] ?? ''));
+                $versionId = (int)($change['version_id'] ?? 0);
+                if ($versionId > 0) {
+                    $this->selectStoredRowFieldVersion($draftId, $beatKey, $fieldKey, $versionId);
+                    continue;
+                }
+                $this->storeRowFieldVersion(
+                    $draftId,
+                    $beatKey,
+                    $fieldKey,
+                    (string)($change['value'] ?? ''),
+                    (string)($change['source_type'] ?? 'ai_cluster'),
+                    true,
+                    (string)($change['speaker_slot'] ?? '')
+                );
+            }
+            $pdo->commit();
+            return $this->load($draftId);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    private function storeRowFieldVersion(
+        int $draftId,
+        string $beatKey,
+        string $fieldKey,
+        string $value,
+        string $sourceType,
+        bool $makeCurrent,
+        string $speakerSlot
+    ): int {
+        $allowed = ['structural_beat', 'dialogue', 'adapted_beat'];
+        if (!in_array($fieldKey, $allowed, true)) {
+            throw new RuntimeException('Unknown exchange row field.');
+        }
+        $beat = row('SELECT * FROM dgen_exchange_draft_beats WHERE draft_id=? AND beat_key=? AND is_active=1 LIMIT 1', [$draftId, $beatKey]);
+        if (!$beat) {
+            throw new RuntimeException('Exchange row not found.');
+        }
+        $value = trim($value);
+        $sourceType = trim($sourceType) !== '' ? mb_substr(trim($sourceType), 0, 40) : 'manual';
+        if ($fieldKey === 'dialogue') {
+            $line = row('SELECT * FROM dgen_exchange_draft_lines WHERE draft_id=? AND draft_beat_id=? LIMIT 1', [$draftId, (int)$beat['id']]);
+            if (($line && !empty($line['is_locked']) || !empty($beat['is_locked'])) && (!$line || $value !== (string)$line['body'])) {
+                throw new RuntimeException('Unlock this row before adding a different dialogue version.');
+            }
+            $slot = $this->slot($speakerSlot !== '' ? $speakerSlot : ($line['speaker_slot'] ?? $beat['speaker_slot'] ?? ''));
+            $speaker = trim((string)($line['speaker'] ?? ''));
+            if ($speaker === '' && $slot !== '') {
+                $draft = $this->requireDraft($draftId);
+                $map = json_decode((string)($draft['speaker_map_json'] ?? '{}'), true) ?: [];
+                $speaker = trim((string)($map[$slot]['name'] ?? ''));
+            }
+            if (!$line) {
+                execute_sql(
+                    'INSERT INTO dgen_exchange_draft_lines (draft_id, draft_beat_id, speaker_slot, speaker, body, stage_direction, is_locked, status) VALUES (?,?,?,?,?,NULL,0,?)',
+                    [$draftId, (int)$beat['id'], $slot, $speaker, $value, $sourceType === 'manual' ? 'edited' : 'generated']
+                );
+                $lineId = (int)db()->lastInsertId();
+                $makeCurrent = true;
+            } else {
+                $lineId = (int)$line['id'];
+            }
+            $existing = row('SELECT id FROM dgen_exchange_draft_line_versions WHERE draft_line_id=? AND body=? ORDER BY version_number DESC LIMIT 1', [$lineId, $value]);
+            if ($existing) {
+                $versionId = (int)$existing['id'];
+                if ($makeCurrent) {
+                    $this->selectStoredRowFieldVersion($draftId, $beatKey, $fieldKey, $versionId);
+                }
+                return $versionId;
+            }
+            if ($makeCurrent) {
+                execute_sql('UPDATE dgen_exchange_draft_line_versions SET is_selected=0 WHERE draft_line_id=?', [$lineId]);
+            }
+            $next = row('SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM dgen_exchange_draft_line_versions WHERE draft_line_id=?', [$lineId]);
+            execute_sql(
+                'INSERT INTO dgen_exchange_draft_line_versions (draft_line_id, version_number, speaker_slot, speaker, body, stage_direction, source_type, is_selected) VALUES (?,?,?,?,?,NULL,?,?)',
+                [$lineId, (int)($next['next_version'] ?? 1), $slot, $speaker, $value, $sourceType, $makeCurrent ? 1 : 0]
+            );
+            $versionId = (int)db()->lastInsertId();
+            if ($makeCurrent) {
+                execute_sql('UPDATE dgen_exchange_draft_lines SET speaker_slot=?, speaker=?, body=?, status="edited", row_version=row_version+1 WHERE id=?', [$slot, $speaker, $value, $lineId]);
+                $this->markDraftChanged($draftId);
+            }
+            return $versionId;
+        }
+
+        $column = $fieldKey === 'structural_beat' ? 'original_beat' : 'adapted_beat';
+        $fieldLocked = $fieldKey === 'structural_beat' ? !empty($beat['original_beat_locked']) : !empty($beat['adapted_beat_locked']);
+        if ((!empty($beat['is_locked']) || $fieldLocked) && $value !== (string)($beat[$column] ?? '')) {
+            throw new RuntimeException('Unlock this row before adding a different beat version.');
+        }
+        $existing = row('SELECT id FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key=? AND body=? ORDER BY version_number DESC LIMIT 1', [(int)$beat['id'], $fieldKey, $value]);
+        if ($existing) {
+            $versionId = (int)$existing['id'];
+            if ($makeCurrent) {
+                $this->selectStoredRowFieldVersion($draftId, $beatKey, $fieldKey, $versionId);
+            }
+            return $versionId;
+        }
+        if ($makeCurrent) {
+            execute_sql('UPDATE dgen_exchange_draft_beat_field_versions SET is_selected=0 WHERE draft_beat_id=? AND field_key=?', [(int)$beat['id'], $fieldKey]);
+        }
+        $next = row('SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key=?', [(int)$beat['id'], $fieldKey]);
+        execute_sql(
+            'INSERT INTO dgen_exchange_draft_beat_field_versions (draft_beat_id, field_key, version_number, body, source_type, is_selected) VALUES (?,?,?,?,?,?)',
+            [(int)$beat['id'], $fieldKey, (int)($next['next_version'] ?? 1), $value, $sourceType, $makeCurrent ? 1 : 0]
+        );
+        $versionId = (int)db()->lastInsertId();
+        if ($makeCurrent) {
+            execute_sql('UPDATE dgen_exchange_draft_beats SET ' . $column . '=?, row_version=row_version+1 WHERE id=?', [$value, (int)$beat['id']]);
+            $this->markDraftChanged($draftId);
+        }
+        return $versionId;
+    }
+
+    private function selectStoredRowFieldVersion(int $draftId, string $beatKey, string $fieldKey, int $versionId): void
+    {
+        $beat = row('SELECT * FROM dgen_exchange_draft_beats WHERE draft_id=? AND beat_key=? AND is_active=1 LIMIT 1', [$draftId, $beatKey]);
+        if (!$beat) {
+            throw new RuntimeException('Exchange row not found.');
+        }
+        if ($fieldKey === 'dialogue') {
+            $line = row('SELECT * FROM dgen_exchange_draft_lines WHERE draft_id=? AND draft_beat_id=? LIMIT 1', [$draftId, (int)$beat['id']]);
+            $version = $line ? row('SELECT * FROM dgen_exchange_draft_line_versions WHERE id=? AND draft_line_id=?', [$versionId, (int)$line['id']]) : null;
+            if (!$line || !$version) {
+                throw new RuntimeException('Dialogue version not found.');
+            }
+            if ((!empty($line['is_locked']) || !empty($beat['is_locked'])) && (string)$version['body'] !== (string)$line['body']) {
+                throw new RuntimeException('Unlock this row before changing dialogue versions.');
+            }
+            execute_sql('UPDATE dgen_exchange_draft_line_versions SET is_selected=0 WHERE draft_line_id=?', [(int)$line['id']]);
+            execute_sql('UPDATE dgen_exchange_draft_line_versions SET is_selected=1 WHERE id=?', [$versionId]);
+            execute_sql('UPDATE dgen_exchange_draft_lines SET speaker_slot=?, speaker=?, body=?, stage_direction=NULL, status="edited", row_version=row_version+1 WHERE id=?', [$version['speaker_slot'], $version['speaker'], $version['body'], (int)$line['id']]);
+            $this->markDraftChanged($draftId);
+            return;
+        }
+        if (!in_array($fieldKey, ['structural_beat', 'adapted_beat'], true)) {
+            throw new RuntimeException('Unknown exchange row field.');
+        }
+        $version = row('SELECT * FROM dgen_exchange_draft_beat_field_versions WHERE id=? AND draft_beat_id=? AND field_key=?', [$versionId, (int)$beat['id'], $fieldKey]);
+        if (!$version) {
+            throw new RuntimeException('Beat version not found.');
+        }
+        $column = $fieldKey === 'structural_beat' ? 'original_beat' : 'adapted_beat';
+        $fieldLocked = $fieldKey === 'structural_beat' ? !empty($beat['original_beat_locked']) : !empty($beat['adapted_beat_locked']);
+        if ((!empty($beat['is_locked']) || $fieldLocked) && (string)$version['body'] !== (string)($beat[$column] ?? '')) {
+            throw new RuntimeException('Unlock this row before changing beat versions.');
+        }
+        execute_sql('UPDATE dgen_exchange_draft_beat_field_versions SET is_selected=0 WHERE draft_beat_id=? AND field_key=?', [(int)$beat['id'], $fieldKey]);
+        execute_sql('UPDATE dgen_exchange_draft_beat_field_versions SET is_selected=1 WHERE id=?', [$versionId]);
+        execute_sql('UPDATE dgen_exchange_draft_beats SET ' . $column . '=?, row_version=row_version+1 WHERE id=?', [(string)$version['body'], (int)$beat['id']]);
+        $this->markDraftChanged($draftId);
+    }
+
+    private function ensureBeatFieldVersions(array $beats): void
+    {
+        foreach ($beats as $beat) {
+            foreach (['structural_beat' => 'original_beat', 'adapted_beat' => 'adapted_beat'] as $fieldKey => $column) {
+                $current = (string)($beat[$column] ?? '');
+                $selected = row('SELECT * FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key=? AND is_selected=1 ORDER BY version_number DESC LIMIT 1', [(int)$beat['id'], $fieldKey]);
+                if ($selected && (string)$selected['body'] === $current) {
+                    continue;
+                }
+                execute_sql('UPDATE dgen_exchange_draft_beat_field_versions SET is_selected=0 WHERE draft_beat_id=? AND field_key=?', [(int)$beat['id'], $fieldKey]);
+                $next = row('SELECT COALESCE(MAX(version_number),0)+1 AS next_version FROM dgen_exchange_draft_beat_field_versions WHERE draft_beat_id=? AND field_key=?', [(int)$beat['id'], $fieldKey]);
+                execute_sql(
+                    'INSERT INTO dgen_exchange_draft_beat_field_versions (draft_beat_id, field_key, version_number, body, source_type, is_selected) VALUES (?,?,?,?,"current_sync",1)',
+                    [(int)$beat['id'], $fieldKey, (int)($next['next_version'] ?? 1), $current]
+                );
+            }
+        }
+    }
+
+    private function markDraftChanged(int $draftId): void
+    {
+        execute_sql('UPDATE dgen_exchange_drafts SET workflow_status=IF(promoted_exchange_id IS NULL,workflow_status,"out_of_sync"), row_version=row_version+1 WHERE id=?', [$draftId]);
     }
 
     public function promote(int $draftId): array
@@ -432,7 +732,7 @@ final class DialogueDraftService
                         'speaker' => (string)$line['speaker'],
                         'beat_label' => (string)$line['adapted_beat'],
                         'line' => (string)$line['body'],
-                        'stage_direction' => (string)$line['stage_direction'],
+                        'stage_direction' => '',
                         'locked' => !empty($line['is_locked']),
                     ];
                 }
@@ -614,12 +914,12 @@ final class DialogueDraftService
                 }
                 execute_sql(
                     'INSERT INTO dgen_exchange_draft_lines (draft_id, draft_beat_id, speaker, body, stage_direction, is_locked, status) VALUES (?,?,?,?,?,?,?)',
-                    [$draftId, $draftBeatId, (string)$line['speaker'], (string)$line['body'], (string)($line['stage_direction'] ?? ''), !empty($line['is_locked']) ? 1 : 0, 'accepted']
+                    [$draftId, $draftBeatId, (string)$line['speaker'], (string)$line['body'], null, !empty($line['is_locked']) ? 1 : 0, 'accepted']
                 );
                 $lineId = (int)db()->lastInsertId();
                 execute_sql(
                     'INSERT INTO dgen_exchange_draft_line_versions (draft_line_id, version_number, speaker, body, stage_direction, source_type, is_selected) VALUES (?,1,?,?,?,?,1)',
-                    [$lineId, (string)$line['speaker'], (string)$line['body'], (string)($line['stage_direction'] ?? ''), 'backfill']
+                    [$lineId, (string)$line['speaker'], (string)$line['body'], null, 'backfill']
                 );
             }
         }

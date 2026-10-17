@@ -49,7 +49,10 @@ dist/*.zip
 dist/*.tar.gz
 *.zip
 *.tar.gz
-!exports/*.json
+
+# Writing exports and generated output are runtime data, not recovery source.
+/exports/
+/output/
 
 # --- PHP / tooling (defensive; project does not use these today) ---
 vendor/

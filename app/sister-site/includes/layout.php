@@ -123,11 +123,35 @@ function sister_site_page_end(): void
                   <label class="field">User template<textarea rows="10" data-ai-assist-user-template data-testid="ai-assist-user-template"></textarea></label>
                 </div>
                 <label class="field">Output contract<textarea rows="4" data-ai-assist-output-contract data-testid="ai-assist-output-contract"></textarea></label>
+                <section class="ai-assist-prompt-context" data-ai-assist-prompt-context>
+                  <div>
+                    <strong>Prompt context</strong>
+                    <p class="muted" data-ai-assist-prompt-context-summary>No context tree is attached to this prompt version.</p>
+                  </div>
+                  <div class="dialogue-actions">
+                    <button type="button" class="btn" data-ai-assist-open-prompt-context>Edit context tree</button>
+                    <button type="button" class="btn danger" data-ai-assist-clear-prompt-context>Detach</button>
+                  </div>
+                </section>
                 <label class="field">Change note<input data-ai-assist-change-note data-testid="ai-assist-change-note" placeholder="What changed in this version?"></label>
                 <div class="dialogue-actions">
+                  <button type="button" class="btn" data-ai-assist-reset-prompt-template>Reset prompt to default</button>
                   <button type="button" class="btn" data-ai-assist-editor-save-settings>Save prompt settings</button>
                   <button type="button" class="btn primary" data-ai-assist-save-version data-testid="ai-assist-save-version">Save as new version</button>
                 </div>
+              </section>
+            </div>
+            <div class="ai-assist-prompt-context-editor" data-ai-assist-prompt-context-editor hidden role="dialog" aria-modal="true" aria-labelledby="ai-assist-prompt-context-title">
+              <section class="ai-assist-prompt-context-panel">
+                <header class="ai-assist-header">
+                  <div>
+                    <p class="eyebrow">Prompt Context</p>
+                    <h3 id="ai-assist-prompt-context-title">Choose what this prompt sees</h3>
+                  </div>
+                  <button type="button" class="btn ghost ai-assist-close" data-ai-assist-close-prompt-context>Close</button>
+                </header>
+                <p class="muted">Build or select a reusable tree. “Attach to prompt” stages it for the next immutable prompt version.</p>
+                <div data-ai-assist-prompt-context-builder></div>
               </section>
             </div>
           </section>
@@ -300,7 +324,7 @@ function sister_site_page_end(): void
         syncSidebarState();
       })();
     </script>
-    <script src="../assets/js/app.js"></script>
+    <script src="<?= h(sister_site_asset_url('../assets/js/app.js')) ?>"></script>
     <script src="<?= h(sister_site_asset_url('assets/js/context-presets.js')) ?>"></script>
     <script src="<?= h(sister_site_asset_url('assets/js/quick-data-editor.js')) ?>"></script>
     <script src="<?= h(sister_site_asset_url('assets/js/sister-site.js')) ?>"></script>

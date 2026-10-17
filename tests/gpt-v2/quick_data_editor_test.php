@@ -152,7 +152,6 @@ try {
         'speaker_slot' => 'A',
         'speaker' => 'Alice',
         'text' => 'Open it.',
-        'action' => 'She taps the envelope.',
         'locked' => false,
     ]], true, null, 'manual');
 

@@ -69,8 +69,8 @@ function dgen_lines_text(array $lines, bool $lockedOnly = false): string
 function dgen_output_contract(): string
 {
     return "Return ONLY valid JSON. No markdown, no commentary. Format:\n"
-        . '{"title":"Exchange title","lines":[{"beat_key":"exact supplied beat_key","speaker_slot":"A","speaker":"Name","beat":"exact adapted beat","text":"Line text.","action":"optional stage direction","locked":false}],"notes":"Brief explanation."}'
-        . "\nReturn exactly one line for every supplied active beat_key, in the same order. Never invent, omit, or duplicate a beat_key.";
+        . '{"title":"Exchange title","lines":[{"beat_key":"exact supplied beat_key","speaker_slot":"A","speaker":"Name","beat":"exact adapted beat","text":"Line text.","locked":false}],"notes":"Brief explanation."}'
+        . "\nReturn exactly one line for every supplied active beat_key, in the same order. Never invent, omit, or duplicate a beat_key. Stage directions must be their own beat with Stage Directions as the speaker; put that direction in text. Never return action or stage_direction.";
 }
 
 function dgen_lines_for_editor(array $rows): array
@@ -98,7 +98,7 @@ function dgen_lines_for_editor(array $rows): array
             'speaker' => $speaker,
             'beat' => trim((string)($row['beat_label'] ?? $row['beat'] ?? '')),
             'text' => $text,
-            'action' => trim((string)($row['stage_direction'] ?? $row['action'] ?? '')),
+            'action' => '',
             'locked' => $locked,
             'status' => $locked ? 'locked' : 'generated',
         ];
@@ -175,6 +175,10 @@ function dgen_normalise_lines(array $parsed, array $speakers): array
         if ($speakerName === '' && is_array($selectedSpeaker)) {
             $speakerName = trim((string)($selectedSpeaker['name'] ?? ''));
         }
+        $attachedDirection = trim((string)($line['action'] ?? $line['stage_direction'] ?? ''));
+        if ($attachedDirection !== '') {
+            throw new RuntimeException('Stage directions must be written as their own Stage Directions beat, not attached to dialogue.');
+        }
         $lines[] = [
             'exchange_beat_id' => (int)($line['exchange_beat_id'] ?? $line['beat_id'] ?? 0),
             'beat_key' => trim((string)($line['beat_key'] ?? '')),
@@ -182,7 +186,7 @@ function dgen_normalise_lines(array $parsed, array $speakers): array
             'speaker' => $speakerName,
             'beat' => trim((string)($line['beat'] ?? '')),
             'text' => $text,
-            'action' => trim((string)($line['action'] ?? '')),
+            'action' => '',
             'locked' => false,
             'status' => 'generated',
         ];
@@ -520,6 +524,9 @@ try {
                 if (!is_array($line)) {
                     continue;
                 }
+                if (trim((string)($line['action'] ?? $line['stage_direction'] ?? '')) !== '') {
+                    throw new RuntimeException('Stage directions must be written as their own Stage Directions beat, not attached to dialogue.');
+                }
                 execute_sql(
                     'INSERT INTO dgen_generation_lines (generation_id, exchange_beat_id, line_order, speaker_slot, speaker, beat, text, action, is_locked, is_accepted) VALUES (?,?,?,?,?,?,?,?,?,1)',
                     [
@@ -530,7 +537,7 @@ try {
                         (string)($line['speaker'] ?? ''),
                         (string)($line['beat'] ?? ''),
                         (string)($line['text'] ?? ''),
-                        (string)($line['action'] ?? ''),
+                        '',
                         !empty($line['locked']) ? 1 : 0,
                     ]
                 );
@@ -543,7 +550,7 @@ try {
                 'speaker' => (string)($line['speaker'] ?? 'Unknown'),
                 'beat_label' => (string)($line['beat'] ?? ''),
                 'line' => (string)($line['text'] ?? ''),
-                'stage_direction' => (string)($line['action'] ?? ''),
+                'stage_direction' => '',
                 'locked' => !empty($line['locked']),
             ], $lines, array_keys($lines));
             $versionId = Repository::saveExchangeDialogue($exchangeId, 'Dialogue Generator ' . date('Y-m-d H:i'), $dialogueLines, 'local-llm', 'Accepted from Dialogue Generator generation #' . $generationId, true);

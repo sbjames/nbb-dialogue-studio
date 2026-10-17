@@ -169,6 +169,7 @@
           <button type="button" class="btn" data-context-collapse>Collapse all</button>
           <button type="button" class="btn" data-context-select-all>Select all</button>
           <button type="button" class="btn" data-context-clear>Clear</button>
+          <button type="button" class="btn" data-context-reset>Reset to default</button>
         </div>
         <div class="context-builder-grid">
           <section class="context-tree-panel" aria-labelledby="context-tree-heading">
@@ -191,6 +192,8 @@
         this.root.querySelector('.context-scene-picker').hidden = true;
         this.root.querySelector('.context-focus-picker').hidden = true;
       }
+      if (this.options.useLabel) this.root.querySelector('[data-context-use]').textContent = this.options.useLabel;
+      this.root.querySelector('[data-context-reset]').hidden = !this.options.resetConfig;
     }
 
     bind() {
@@ -248,6 +251,7 @@
         this.config.exclude_paths = [];
         this.markDirty();
       });
+      this.root.querySelector('[data-context-reset]').addEventListener('click', () => this.resetToDefault());
       this.root.querySelector('[data-context-preview]').addEventListener('click', () => this.preview());
       this.root.querySelector('[data-context-save]').addEventListener('click', () => this.save());
       this.root.querySelector('[data-context-archive]').addEventListener('click', () => this.archive());
@@ -495,6 +499,23 @@
       this.renderTree();
       window.clearTimeout(this.previewTimer);
       this.previewTimer = window.setTimeout(() => this.preview(), 180);
+    }
+
+    async resetToDefault() {
+      if (!this.options.resetConfig) return;
+      this.templateId = 0;
+      this.templateVersion = 0;
+      this.config = cloneConfig(this.options.resetConfig);
+      this.dirty = true;
+      this.packet = null;
+      this.root.querySelector('[data-context-template]').value = '';
+      this.root.querySelector('[data-context-name]').value = '';
+      this.root.querySelector('[data-context-description]').value = '';
+      this.root.querySelector('[data-context-change-note]').value = '';
+      this.root.querySelector('[data-context-archive]').disabled = true;
+      this.syncWindowControls();
+      await this.loadTree();
+      this.setStatus('Default prompt context restored. Attach it to stage this reset.', 'success');
     }
 
     expandSelected() {

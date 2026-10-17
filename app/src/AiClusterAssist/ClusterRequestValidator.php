@@ -99,6 +99,10 @@ final class ClusterRequestValidator
         $contextTemplateId = $this->positiveInt($payload['context_template_id'] ?? null);
         $contextTemplateVersion = $this->positiveInt($payload['context_template_version'] ?? null);
         $contextSelection = is_array($payload['context_selection'] ?? null) ? $payload['context_selection'] : null;
+        $beatKey = trim((string)($payload['beat_key'] ?? ''));
+        if ($beatKey !== '' && !preg_match('/^[A-Za-z0-9_-]{1,120}$/', $beatKey)) {
+            throw new \RuntimeException('Beat key is invalid.');
+        }
         if ($contextTemplateVersion !== null && $contextTemplateId === null) {
             throw new \RuntimeException('Context template version requires a saved template.');
         }
@@ -125,6 +129,7 @@ final class ClusterRequestValidator
             'context_template_id' => $contextTemplateId,
             'context_template_version' => $contextTemplateVersion,
             'context_selection' => $contextSelection,
+            'beat_key' => $beatKey !== '' ? $beatKey : null,
         ];
     }
 

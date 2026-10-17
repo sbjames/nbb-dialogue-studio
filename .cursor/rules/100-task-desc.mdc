@@ -23,4 +23,3 @@ Extra constraints:
 - assume a second, more expensive model will do the actual edit
 - optimize for safe file selection, not broad exploration
 - Start the output with a clear goal description
-```

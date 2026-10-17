@@ -57,12 +57,24 @@ final class ClusterResponseValidator
                 continue;
             }
 
-            $value = str_replace(["\r\n", "\r"], "\n", (string)($item['value'] ?? $item['text'] ?? $item['proposed_value'] ?? ''));
             $field = $allowed[$fieldKey];
+            $rawValue = $item['value'] ?? $item['text'] ?? $item['proposed_value'] ?? '';
+            if (($field['format'] ?? 'plain_text') === 'json' && (is_array($rawValue) || is_object($rawValue))) {
+                $value = json_encode($rawValue, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            } else {
+                $value = str_replace(["\r\n", "\r"], "\n", (string)$rawValue);
+            }
             if (($field['format'] ?? 'plain_text') === 'short_text') {
                 $value = trim(preg_replace('/\s+/', ' ', $value) ?? $value);
             } else {
                 $value = trim($value);
+            }
+            if (($field['format'] ?? 'plain_text') === 'json') {
+                try {
+                    json_decode($value, true, 512, JSON_THROW_ON_ERROR);
+                } catch (\JsonException) {
+                    throw new \RuntimeException('Provider returned invalid JSON for a cluster field.');
+                }
             }
             if (mb_strlen($value) > (int)($field['max_length'] ?? 4000)) {
                 throw new \RuntimeException('Provider returned a proposal longer than the field allows.');

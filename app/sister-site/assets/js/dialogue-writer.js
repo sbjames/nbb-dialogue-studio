@@ -481,12 +481,14 @@
   function renderCard(draft, bundle, ui) {
     const beats = activeBeats(bundle);
     const slots = visibleSlots(bundle, ui);
-    return `<div class="dw-card" data-a-stop>
+    return `<div class="dw-card" data-a-stop data-ai-cluster-scope="exchange-${Number(bundle.draft.id)}">
       <input class="dw-card-title" value="${esc(bundle.draft.title)}" data-in="title" placeholder="Exchange title">
       <div class="dw-divider"></div>
       <div class="dw-card-toolbar">
         <button type="button" class="dw-tbtn" data-a="toggle-setup">Characters <span style="font-size:10px;">${ui.setupOpen ? '▴' : '▾'}</span></button>
         <button type="button" class="dw-tbtn${ui.fieldsOpen ? ' is-open' : ''}" data-a="toggle-fields">Fields <span style="font-size:10px;">${ui.fieldsOpen ? '▴' : '▾'}</span></button>
+        <button type="button" class="dw-tbtn ai" data-ai-exchange-assist-open data-ai-cluster-key="exchange.setup" data-ai-cluster-entity-type="exchange_draft" data-ai-cluster-entity-id="${Number(bundle.draft.id)}" data-ai-cluster-parent-scene-id="${Number(state.sceneId)}" aria-label="Open Exchange Assist" title="Open Exchange Assist">${ICON.sparkSm} Assist</button>
+        <button type="button" class="dw-tbtn ai" data-a-stop data-ai-exchange-rows-assist-open data-ai-cluster-key="exchange.rows" data-ai-cluster-entity-type="exchange_draft" data-ai-cluster-entity-id="${Number(bundle.draft.id)}" data-ai-cluster-parent-scene-id="${Number(state.sceneId)}" aria-label="Open Exchange Rows Assist" title="Open Exchange Rows Assist">${ICON.sparkSm} Rows</button>
         <a class="dw-tbtn" href="exchange-recipe-editor.php">${ICON.pencilSm} Edit</a>
         <button type="button" class="dw-tbtn" data-a="save-ex">${ui.saveFlash ? 'Saved' : 'Save'}</button>
         <button type="button" class="dw-tbtn" data-a="remap">Remap</button>
@@ -518,8 +520,8 @@
         </div>
         ${slots.length < 4 ? '<button type="button" class="dw-addspeaker" data-a="add-speaker">+ Add speaker (up to 4)</button>' : ''}
       </div>` : ''}
-      ${ui.fieldsOpen ? renderExchangeFields(bundle) : ''}
-      ${ui.beatsOpen ? beats.map((beat, index) => renderBeat(bundle, ui, beat, index, beats.length, slots)).join('') : ''}
+      <div${ui.fieldsOpen ? '' : ' hidden'}>${renderExchangeFields(bundle)}</div>
+      <div${ui.beatsOpen ? '' : ' hidden'}>${beats.map((beat, index) => renderBeat(bundle, ui, beat, index, beats.length, slots)).join('')}</div>
     </div>`;
   }
 
@@ -529,19 +531,19 @@
 
   function renderExchangeFields(bundle) {
     const fields = exchangeFields(bundle);
-    const textArea = (field, clusterField, label, value, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-in="${esc(field)}" data-ai-cluster-field="${esc(clusterField)}" placeholder="${esc(placeholder || '')}">${esc(value || '')}</textarea>${draftFieldAiButton(field, label, true)}</label>`;
-    return `<div class="dw-setup dw-ex-field-panel" data-ai-cluster-scope="exchange-${Number(bundle.draft.id)}">
+    const controlAttrs = ` data-dw-draft-id="${Number(bundle.draft.id)}"`;
+    const textArea = (field, clusterField, label, value, placeholder) => `<label class="dw-scene-field is-wide">${esc(label)}<textarea rows="2" data-in="${esc(field)}" data-ai-cluster-field="${esc(clusterField)}"${controlAttrs} placeholder="${esc(placeholder || '')}">${esc(value || '')}</textarea>${draftFieldAiButton(field, label, true)}</label>`;
+    return `<div class="dw-setup dw-ex-field-panel">
       <div class="dw-scene-editor-head">
         <div>
           <h3>Exchange fields</h3>
-          <p>Quick notes for this exchange only. These guide AI Assist and are saved with the draft.</p>
+          <p>Build this exchange with its own chat, context packet, and field-by-field AI proposals. Changes are saved with the draft.</p>
         </div>
-        <button type="button" class="dw-btn-teal" data-ai-cluster-open data-ai-cluster-key="exchange.setup" data-ai-cluster-entity-type="exchange_draft" data-ai-cluster-entity-id="${Number(bundle.draft.id)}" data-ai-cluster-parent-scene-id="${Number(state.sceneId)}">${ICON.sparkSm} Exchange Assist</button>
       </div>
       <div class="dw-scene-editor-grid">
         <label class="dw-scene-field is-wide">Exchange title
           <div class="dw-scene-field-row">
-            <input data-in="title" data-ai-cluster-field="title" value="${esc(bundle.draft.title || '')}" placeholder="Exchange title">
+            <input data-in="title" data-ai-cluster-field="title"${controlAttrs} value="${esc(bundle.draft.title || '')}" placeholder="Exchange title">
             ${draftFieldAiButton('title', 'Exchange title', false)}
           </div>
         </label>
@@ -556,8 +558,12 @@
     const selected = ui.selectedBeatKey === beat.beat_key;
     const locked = Number(beat.is_locked) === 1;
     const line = lineByBeatKey(bundle, beat.beat_key);
+    const structuralLocked = locked || Number(beat.original_beat_locked) === 1;
+    const dialogueLocked = locked || Number(line?.is_locked) === 1;
+    const adaptedLocked = locked || Number(beat.adapted_beat_locked) === 1;
     const hasVersions = Number(line?.version_count || 0) > 1;
-    return `<div class="dw-beat${selected ? ' is-selected' : ''}" data-key="${esc(beat.beat_key)}" data-a="select-beat">
+    const rowControlAttrs = ` data-dw-draft-id="${Number(bundle.draft.id)}" data-dw-beat-key="${esc(beat.beat_key)}"`;
+    return `<div class="dw-beat${selected ? ' is-selected' : ''}" data-key="${esc(beat.beat_key)}" data-a="select-beat" data-ai-cluster-scope="exchange-beat-${Number(bundle.draft.id)}-${esc(beat.beat_key)}">
       <div class="dw-beat-head">
         <span class="dw-beat-num">${index + 1}</span>
         <select class="dw-beat-slot" data-a="beat-slot" data-a-stop>
@@ -566,21 +572,22 @@
         </select>
         <label class="dw-beat-lock${locked ? ' is-locked' : ''}" title="Lock this beat" data-a-stop><input type="checkbox" data-a="beat-lock"${locked ? ' checked' : ''}> Lock</label>
       </div>
-      ${ui.showDialog !== false ? `<div class="dw-beat-linewrap">
+      <div class="dw-beat-linewrap"${ui.showDialog !== false ? '' : ' hidden'}>
         ${hasVersions ? `<button type="button" class="dw-cyc" title="Previous version" data-a="line-prev">${ICON.prev}</button>` : ''}
-        <textarea rows="2" class="dw-beat-line" data-in="beat-line" data-a-stop placeholder="Dialogue line…">${esc(line?.body || '')}</textarea>
+        <textarea rows="2" class="dw-beat-line" data-in="beat-line" data-ai-cluster-field="dialogue"${rowControlAttrs} data-a-stop placeholder="Dialogue line…"${dialogueLocked ? ' disabled' : ''}>${esc(line?.body || '')}</textarea>
         ${hasVersions ? `<button type="button" class="dw-cyc" title="Next version" data-a="line-next">${ICON.next}</button>` : ''}
-      </div>` : ''}
-      ${ui.showStructural !== false || ui.showAdapted !== false ? `<div class="dw-beat-grid${ui.showStructural === false || ui.showAdapted === false ? ' is-single' : ''}">
-        ${ui.showStructural !== false ? `<label>Structural beat<textarea rows="2" data-in="beat-original" data-a-stop>${esc(beat.original_beat || '')}</textarea></label>` : ''}
-        ${ui.showAdapted !== false ? `<label>Adapted beat<textarea rows="2" data-in="beat-adapted" data-a-stop>${esc(beat.adapted_beat || '')}</textarea></label>` : ''}
-      </div>` : ''}
+      </div>
+      <div class="dw-beat-grid${ui.showStructural === false || ui.showAdapted === false ? ' is-single' : ''}"${ui.showStructural !== false || ui.showAdapted !== false ? '' : ' hidden'}>
+        <label${ui.showStructural !== false ? '' : ' hidden'}>Structural beat<textarea rows="2" data-in="beat-original" data-ai-cluster-field="structural_beat"${rowControlAttrs} data-a-stop${structuralLocked ? ' disabled' : ''}>${esc(beat.original_beat || '')}</textarea></label>
+        <label${ui.showAdapted !== false ? '' : ' hidden'}>Adapted beat<textarea rows="2" data-in="beat-adapted" data-ai-cluster-field="adapted_beat"${rowControlAttrs} data-a-stop${adaptedLocked ? ' disabled' : ''}>${esc(beat.adapted_beat || '')}</textarea></label>
+      </div>
       ${selected ? `<div class="dw-beat-tools">
         <div class="dw-beat-tools-row">
           <button type="button" class="dw-icobtn" title="Add above" data-a="beat-above">${ICON.insertAbove}</button>
           <button type="button" class="dw-icobtn" title="Add below" data-a="beat-below">${ICON.insertBelow}</button>
           <button type="button" class="dw-icobtn" title="Move up" data-a="beat-up"${index === 0 ? ' disabled' : ''}>${ICON.moveUp}</button>
           <button type="button" class="dw-icobtn" title="Move down" data-a="beat-down"${index === count - 1 ? ' disabled' : ''}>${ICON.moveDown}</button>
+          <button type="button" class="dw-btn-teal slim" data-a-stop data-ai-exchange-row-assist-open data-ai-cluster-key="exchange.beat" data-ai-cluster-entity-type="exchange_draft" data-ai-cluster-entity-id="${Number(bundle.draft.id)}" data-ai-cluster-parent-scene-id="${Number(state.sceneId)}" data-ai-cluster-beat-key="${esc(beat.beat_key)}" aria-label="Open Row Assist" title="Open Row Assist">${ICON.sparkSm} Row Assist</button>
           <button type="button" class="dw-btn-solid" data-a="beat-ai">Adapt beat</button>
           <button type="button" class="dw-btn-teal" data-a="beat-line-to-beats">Dialog to beat</button>
           <button type="button" class="dw-btn-teal" data-a="beat-adapted-to-structural">Adapted to structural</button>
@@ -629,7 +636,6 @@
             <div class="dw-bubble" data-a="toggle-expand"><p>${esc(line.body)}</p></div>
             ${hasVersions ? `<button type="button" class="dw-line-cyc" title="Next version" data-a="line-next">${ICON.next}</button>` : ''}
           </div>
-          ${line.stage_direction ? `<div class="dw-stage"><p>[${esc(line.stage_direction)}]</p></div>` : ''}
         </div>
       </div>
       ${expanded ? `<div class="dw-edit" data-a-stop>
@@ -659,7 +665,6 @@
               </select>
             </label>
           </div>
-          <label>Stage direction<textarea rows="2" data-in="line-stage" placeholder="Optional physical action or delivery note.">${esc(line.stage_direction || '')}</textarea></label>
           <label>AI notes for this line<textarea rows="2" data-in="line-notes" placeholder="Anything the AI should emphasize when regenerating this line."></textarea></label>
           <div class="dw-more-actions">
             <button type="button" class="dw-more-ai" data-a="beat-line-to-beats">AI: Beats from Lines</button>
@@ -791,7 +796,6 @@
         speaker_slot: slot,
         speaker: patch?.speaker != null ? patch.speaker : (line?.speaker || speakerNameForSlot(bundle, slot)),
         text,
-        action: patch?.action != null ? patch.action : (line?.stage_direction || ''),
         locked: patch?.locked != null ? patch.locked : false,
       }],
       source_type: 'manual',
@@ -853,7 +857,7 @@
       speakers: compactSpeakers(speakerMapOf(bundle)),
       context: compactContext(bundle.draft.context_snapshot || []),
       beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, beat_order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 400), adapted_beat: clipped(beat.adapted_beat, 400), is_locked: Boolean(Number(beat.is_locked)) })),
-      lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), is_locked: Boolean(Number(line.is_locked)) })),
+      lines: includeLines === false ? [] : (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), is_locked: Boolean(Number(line.is_locked)) })),
     };
   }
 
@@ -890,7 +894,7 @@
       },
       speakers: compactSpeakers(speakerMapOf(bundle)),
       beats: activeBeats(bundle).map((beat) => ({ order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original_beat: clipped(beat.original_beat, 220), adapted_beat: clipped(beat.adapted_beat, 220) })),
-      lines: (bundle.lines || []).map((line) => ({ speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 220), action: clipped(line.stage_direction, 120) })),
+      lines: (bundle.lines || []).map((line) => ({ speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 220) })),
       instruction: 'Rewrite only requested_field. Keep the result concise, playable, and useful for generating this exchange.',
     };
   }
@@ -968,7 +972,7 @@
         speaker_map: Object.fromEntries(Object.entries(speakers).map(([slot, speaker]) => [slot, speaker.name])),
         context_ids: context.map((item) => item.id),
         beats: activeBeats(bundle).map((beat) => ({ beat_key: beat.beat_key, order: Number(beat.beat_order), speaker_slot: beat.speaker_slot || null, original: clipped(beat.original_beat, 320), adapted: clipped(beat.adapted_beat, 320), locked: Boolean(Number(beat.is_locked)) })),
-        lines: (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), action: clipped(line.stage_direction, 160), locked: Boolean(Number(line.is_locked)) })),
+        lines: (bundle.lines || []).map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: clipped(line.body, 260), locked: Boolean(Number(line.is_locked)) })),
       };
     });
     return { scene: compactScene(), speaker_profiles: speakerProfiles, context_items: Array.from(contextItems.values()), exchanges };
@@ -1139,7 +1143,9 @@
         const lockedByKey = new Map((bundle.lines || []).filter((line) => Number(line.is_locked)).map((line) => [line.beat_key, line]));
         const normalized = lines.map((line) => {
           const locked = lockedByKey.get(String(line.beat_key));
-          return locked ? { beat_key: locked.beat_key, speaker_slot: locked.speaker_slot, speaker: locked.speaker, text: locked.body, action: locked.stage_direction || '', locked: true } : line;
+          if (locked) return { beat_key: locked.beat_key, speaker_slot: locked.speaker_slot, speaker: locked.speaker, text: locked.body, locked: true };
+          const { action: ignoredAction, stage_direction: ignoredStageDirection, ...clean } = line || {};
+          return clean;
         });
         groups.push({ draft_id: draftId, lines: normalized });
       }
@@ -1151,7 +1157,8 @@
     if (pending.type === 'line') {
       const lines = Array.isArray(parsed.lines) ? parsed.lines : [];
       if (lines.length !== 1 || String(lines[0].beat_key || '') !== pending.beatKey) throw new Error('AI line result did not return exactly the selected beat key.');
-      await api('save_lines', { draft_id: pending.draftId, lines, source_type: 'generated' });
+      const { action: ignoredAction, stage_direction: ignoredStageDirection, ...line } = lines[0];
+      await api('save_lines', { draft_id: pending.draftId, lines: [line], source_type: 'generated' });
       await refresh(pending.draftId);
       status('Dialogue line regenerated as a new version.', 'ok');
       return;
@@ -1193,10 +1200,13 @@
   /* ---------- events ---------- */
 
   function draftIdOf(target) {
+    const directId = Number(target.dataset?.dwDraftId || 0);
+    if (directId) return directId;
     const section = target.closest('[data-ex]');
     return section ? Number(section.dataset.ex) : 0;
   }
   function beatKeyOf(target) {
+    if (target.dataset?.dwBeatKey) return target.dataset.dwBeatKey;
     const holder = target.closest('[data-key]');
     return holder ? holder.dataset.key : '';
   }
@@ -1530,7 +1540,7 @@
           const lock = target.checked;
           const updated = await api('save_lines', {
             draft_id: draftId,
-            lines: lines.map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: line.body, action: line.stage_direction || '', locked: lock })),
+            lines: lines.map((line) => ({ beat_key: line.beat_key, speaker_slot: line.speaker_slot, speaker: line.speaker, text: line.body, locked: lock })),
             source_type: 'manual',
           });
           state.bundles.set(draftId, updated);
@@ -1585,19 +1595,9 @@
       if (field === 'beat-line' || field === 'line-text') {
         const line = lineByBeatKey(bundle, beatKey);
         if (line) line.body = target.value;
-        else if (bundle.lines) bundle.lines.push({ beat_key: beatKey, speaker_slot: beat?.speaker_slot || '', speaker: speakerNameForSlot(bundle, beat?.speaker_slot || ''), body: target.value, stage_direction: '', is_locked: 0, version_count: 1, versions: [] });
+        else if (bundle.lines) bundle.lines.push({ beat_key: beatKey, speaker_slot: beat?.speaker_slot || '', speaker: speakerNameForSlot(bundle, beat?.speaker_slot || ''), body: target.value, is_locked: 0, version_count: 1, versions: [] });
         scheduleLine(draftId, beatKey);
         return;
-      }
-      if (field === 'line-stage') {
-        const line = lineByBeatKey(bundle, beatKey);
-        if (!line) return;
-        line.stage_direction = target.value;
-        const key = `stage:${draftId}:${beatKey}`;
-        clearTimeout(state.timers.get(key));
-        state.timers.set(key, window.setTimeout(() => {
-          saveLine(draftId, beatKey, { text: line.body, action: target.value }).catch((error) => status(error.message, 'bad'));
-        }, 700));
       }
     });
 
@@ -1636,6 +1636,45 @@
       } catch (error) { status(error.message, 'bad'); }
     });
   }
+
+  window.NbbDialogueWriterRows = {
+    getRow(draftId, beatKey) {
+      const bundle = state.bundles.get(Number(draftId));
+      return {
+        beat: activeBeats(bundle).find((item) => item.beat_key === beatKey) || null,
+        line: lineByBeatKey(bundle, beatKey),
+      };
+    },
+    replaceBundle(draftId, bundle) {
+      state.bundles.set(Number(draftId), bundle);
+      render(true);
+      return bundle;
+    },
+    cancelPending(draftId, beatKey = '') {
+      const id = Number(draftId);
+      const prefixes = beatKey ? [`beats:${id}`, `line:${id}:${beatKey}`] : [`beats:${id}`, `line:${id}:`];
+      Array.from(state.timers.keys()).forEach((key) => {
+        if (!prefixes.some((prefix) => key === prefix || (!beatKey && key.startsWith(prefix)))) return;
+        clearTimeout(state.timers.get(key));
+        state.timers.delete(key);
+      });
+    },
+    async refreshDraft(draftId) {
+      const bundle = await api('load', { draft_id: Number(draftId) });
+      state.bundles.set(Number(draftId), bundle);
+      render(true);
+      return bundle;
+    },
+    async rowAction(draftId, beatKey, action) {
+      if (action === 'move-up') await moveBeat(draftId, beatKey, -1);
+      else if (action === 'move-down') await moveBeat(draftId, beatKey, 1);
+      else if (action === 'insert-above') await insertBeat(draftId, beatKey, 0);
+      else if (action === 'insert-below') await insertBeat(draftId, beatKey, 1);
+      else if (action === 'archive') await archiveBeat(draftId, beatKey);
+      else throw new Error('Unknown exchange row action.');
+      return state.bundles.get(Number(draftId));
+    },
+  };
 
   bind();
   const initialSceneId = (() => {

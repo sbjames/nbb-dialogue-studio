@@ -68,6 +68,16 @@ scripts/local_stop.sh
 
 Logs and generated files live under `.local-dev/`.
 
+## Clear generated clutter
+
+Preview old deployment packages, test reports, and OS metadata with:
+
+```bash
+bash scripts/clean_local.sh
+```
+
+Add `--apply` to remove the listed items. This keeps `.local-dev/` (including the database and saved dumps), exports, secrets, and installed test tools. Avoid running cleanup during deployment or browser tests.
+
 ## Deploying after local UI work
 
 Local development and production deployment are separate.

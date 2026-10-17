@@ -120,6 +120,12 @@ assert_contains($docs, '| Existing character edit fields | matching `character.*
 assert_contains($docs, '| Scene dialogue line editor | `dialogue.text`', 'Inventory includes dialogue editor lines');
 
 $definitions = FieldRegistry::definitions();
+$dialogueContract = (string)($definitions['exchange_draft.dialogue']['locked_output_contract'] ?? '');
+$lineContract = (string)($definitions['exchange_draft.line']['locked_output_contract'] ?? '');
+if (str_contains($dialogueContract, '"action"') || str_contains($lineContract, '"action"') || !str_contains($dialogueContract, 'Stage directions must be their own beat')) {
+    fwrite(STDERR, "Exchange draft dialogue contract allows attached stage directions\n");
+    exit(1);
+}
 $seen = [];
 foreach ($definitions as $key => $definition) {
     if (isset($seen[$key])) {

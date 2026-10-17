@@ -213,7 +213,7 @@ final class PromptRepository
     }
 
     /** @return array<string,mixed> */
-    public function createPromptForField(string $fieldKey, string $name, string $description, string $outputMode, string $system, string $user, string $contract, string $note, string $createdBy): array
+    public function createPromptForField(string $fieldKey, string $name, string $description, string $outputMode, string $system, string $user, string $contract, string $note, string $createdBy, array $params = []): array
     {
         $name = trim($name);
         if ($name === '') {
@@ -236,7 +236,7 @@ final class PromptRepository
                 [$promptKey, $name, $description, $fieldKey, $outputMode, $createdBy]
             );
             $promptId = (int)$pdo->lastInsertId();
-            $paramsJson = '{}';
+            $paramsJson = json_encode($params, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
             $checksum = hash('sha256', $system . "\n--\n" . $user . "\n--\n" . $contract . "\n--\n" . $paramsJson);
             \execute_sql(
                 'INSERT INTO ai_assist_prompt_versions (prompt_id, version_number, system_template, user_template, output_contract, model_params_json, change_note, status, checksum, created_by)

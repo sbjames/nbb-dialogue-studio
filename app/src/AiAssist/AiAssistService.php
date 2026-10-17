@@ -233,7 +233,8 @@ final class AiAssistService
                 (string)($payload['user_template'] ?? ''),
                 (string)($payload['output_contract'] ?? ''),
                 (string)($payload['change_note'] ?? ''),
-                $createdBy
+                $createdBy,
+                is_array($payload['model_params'] ?? null) ? $payload['model_params'] : []
             );
             return $this->promptLibrary($fieldKey, (int)$prompt['id']);
         }

@@ -5,16 +5,4 @@ alwaysApply: true
 
 # File routing — read before search
 
-Before any `grep`, `glob`, semantic search, or broad file reads:
-
-1. Read [`CODE_MAP.md`](../../CODE_MAP.md) at the repo root.
-2. Pick **one** task area from the quick router.
-3. Open only files listed under that area's **Read first** and **Likely edit**.
-4. Skip everything under **Global ignore** and **Do not open unless needed**.
-
-## AGENTS.md scope
-
-- Root [`AGENTS.md`](../../AGENTS.md) — always applies.
-- [`app/sister-site/AGENTS.md`](../../app/sister-site/AGENTS.md) — only for sister-site tasks.
-
-Do not search the whole repo to discover scope. Use the map first.
+Read [`CODE_MAP.md`](../../CODE_MAP.md), choose one task area, and open only its relevant files. Follow [`AGENTS.md`](../../AGENTS.md); use the scoped sister-site rules only for sister-site UI work. These files are the canonical project guidance.

@@ -9,6 +9,7 @@ use App\AiAssist\Database;
 use App\AiAssist\DynamicContextService;
 use App\AiAssist\DynamicContextTemplateRepository;
 use App\AiAssist\DynamicContextTree;
+use App\AiAssist\PromptRepository;
 use App\AiClusterAssist\ClusterAssistService;
 use App\AiClusterAssist\ClusterDefinitionRepository;
 
@@ -46,6 +47,7 @@ $genericTemplateId = 0;
 $ruleSetId = 0;
 $canonItemId = 0;
 $contextItemId = 0;
+$attachedPromptId = 0;
 try {
     execute_sql(
         'INSERT INTO rule_sets (slug, title, rules_text, status, is_active) VALUES (?, ?, ?, "active", 1)',
@@ -270,9 +272,47 @@ try {
     $genericTemplateId = (int)$savedGeneric['id'];
     $resolvedGeneric = $service->preview(['scene_id' => $sceneIds[1], 'focused_exchange_order' => 3, 'template_id' => $genericTemplateId]);
     dynamic_assert($resolvedGeneric['packet_type'] === 'focused_exchange_context_window', 'Saved generic template resolves around the new focused exchange');
+
+    $promptRepository = new PromptRepository();
+    $basePrompt = $promptRepository->promptsForField('cluster.exchange_setup')[0] ?? null;
+    dynamic_assert(is_array($basePrompt), 'Exchange Assist has a base prompt');
+    $baseVersion = $promptRepository->requireVersion((int)$basePrompt['id'], null);
+    $attachedPrompt = $promptRepository->createPromptForField(
+        'cluster.exchange_setup',
+        'Attached context test ' . $stamp,
+        'Prompt-owned context fixture',
+        (string)$basePrompt['output_mode'],
+        (string)$baseVersion['system_template'],
+        (string)$baseVersion['user_template'],
+        (string)$baseVersion['output_contract'],
+        'Attach context tree',
+        'test',
+        ['cluster_context' => ['context_template_id' => $genericTemplateId, 'context_template_version' => (int)$savedGeneric['current_version_number']]]
+    );
+    $attachedPromptId = (int)$attachedPrompt['id'];
+    $compiledAttached = $compile->invoke($clusterService, [
+        'schema_version' => 1,
+        'mode' => 'generate_cluster',
+        'cluster_key' => 'exchange.setup',
+        'entity_type' => 'exchange_draft',
+        'entity_id' => $draftId,
+        'parent_scene_id' => $sceneIds[0],
+        'fields' => $unsavedFields,
+        'locked_fields' => [],
+        'message' => 'Use the context attached to this prompt.',
+        'prompt_id' => $attachedPromptId,
+    ]);
+    $attachedInput = json_decode((string)$compiledAttached['field_value'], true, 512, JSON_THROW_ON_ERROR);
+    dynamic_assert(
+        (int)($attachedInput['canonical_context']['selected_context_packet']['template']['id'] ?? 0) === $genericTemplateId,
+        'Cluster prompt versions automatically resolve their attached context tree'
+    );
     $templates->archive($templateId);
     dynamic_assert(!array_filter($templates->activeTemplates(), static fn(array $row): bool => (int)$row['id'] === $templateId), 'Archive removes template from active choices without deleting versions');
 } finally {
+    if ($attachedPromptId > 0) {
+        execute_sql('DELETE FROM ai_assist_prompts WHERE id = ?', [$attachedPromptId]);
+    }
     if ($genericTemplateId > 0) {
         execute_sql('DELETE FROM ai_assist_dynamic_context_templates WHERE id = ?', [$genericTemplateId]);
     }
@@ -301,6 +341,9 @@ assert_contains($schema, 'ai_assist_dynamic_context_template_versions', 'Schema 
 assert_contains($page, 'data-context-presets-page', 'Dedicated context presets page has the shared mount point');
 assert_contains($javascript, 'indeterminate', 'Tree implements tri-state checkbox state');
 assert_contains($javascript, 'Expand selected', 'Tree exposes selected-branch expansion');
+assert_contains($javascript, 'data-context-reset', 'Tree can expose an optional reset-to-default control');
+assert_contains($javascript, 'resetToDefault', 'Prompt context reset restores its supplied starter configuration');
 assert_contains($clusterService, 'selected_context_packet', 'Cluster AI payload includes the resolved selected context packet');
+assert_contains($clusterService, "model_params_json", 'Cluster AI can resolve context attached to a prompt version');
 
 pass('Dynamic context templates and scene-relative packet resolution');
